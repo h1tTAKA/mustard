@@ -130,5 +130,35 @@ const { createCrewControl, repoOf, botOf } = require("./crew-control.cjs");
   for (const [t, d] of [["bot_item_list", repo], ["bot_item_add", join(relbot, "memory")], ["bot_item_delete", relbot]]) assert.ok((await bc.call(t, { title: "x" }, d)).isError, t);
   assert.strictEqual(bcalls.length, 0);
 
+  // 봇 자동화(#1406) — 같은 봇 판정, 정한 칸만(bot·op 못 바꿈), 시각은 로컬 글자, 목록엔 마지막 실행만
+  const acalls = [];
+  const autos = [{ id: "a_1", name: "아침", prompt: "PR 확인", when: { kind: "once", at: new Date(2026, 11, 2, 9, 0).getTime() }, enabled: true, nextAt: new Date(2026, 11, 2, 9, 0).getTime(),
+    runs: [{ at: 1, status: "quiet" }, { at: new Date(2026, 11, 1, 9, 1).getTime(), status: "done", result: "x".repeat(500) }] }];
+  const ac = createCrewControl({ appBase: () => base, uiToken: "SECRET", fetch: async (url, init) => {
+    acalls.push({ url: url.replace(base, ""), method: init.method, body: init.body && JSON.parse(init.body) });
+    return { ok: true, status: 200, json: async () => (init.method === "GET" ? { ok: true, automations: autos } : { ok: true, automation: autos[0] }) };
+  } });
+  r = JSON.parse((await ac.call("bot_automation_list", {}, relbot)).content[0].text);
+  assert.match(r.now, /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/);
+  assert.deepStrictEqual([r.automations[0].when.at, r.automations[0].next, r.automations[0].lastRun.at, r.automations[0].lastRun.result.length, r.automations[0].prompt], ["2026-12-02 09:00", "2026-12-02 09:00", "2026-12-01 09:01", 300, undefined]);
+  assert.strictEqual(acalls[0].url, "/api/crew/bots/automations?bot=rel");
+  r = JSON.parse((await ac.call("bot_automation_list", { id: "a_1" }, relbot)).content[0].text);
+  assert.ok(r.prompt === "PR 확인" && r.runs.length === 2 && r.runs[0].status === "done", "하나 = 할 일 글 + 최근 실행(최신 먼저)");
+  assert.ok((await ac.call("bot_automation_list", { id: "nope" }, relbot)).isError);
+  acalls.length = 0;
+  await ac.call("bot_automation_add", { name: "아침", prompt: "p", when: { kind: "daily", times: ["09:00"] }, bot: "other", op: "remove", enabled: false }, relbot);
+  await ac.call("bot_automation_set", { id: "a_1", enabled: false, bot: "other" }, relbot);
+  assert.match((await ac.call("bot_automation_remove", { id: "a_1" }, relbot)).content[0].text, /Removed a_1/);
+  assert.ok(JSON.parse((await ac.call("bot_automation_run", { id: "a_1" }, relbot)).content[0].text).started);
+  assert.deepStrictEqual(acalls.filter((c) => c.method === "POST").map((c) => c.body), [
+    { name: "아침", prompt: "p", when: { kind: "daily", times: ["09:00"] }, bot: "rel", op: "add" },
+    { id: "a_1", enabled: false, bot: "rel", op: "set" },
+    { id: "a_1", bot: "rel", op: "remove" },
+    { id: "a_1", bot: "rel", op: "run" },
+  ]);
+  acalls.length = 0;
+  for (const [t, d] of [["bot_automation_list", repo], ["bot_automation_add", join(relbot, "memory")], ["bot_automation_delete", relbot]]) assert.ok((await ac.call(t, { id: "a_1" }, d)).isError, t);
+  assert.strictEqual(acalls.length, 0);
+
   console.log("crew-control ok");
 })().catch((e) => { console.error(e); process.exit(1); });

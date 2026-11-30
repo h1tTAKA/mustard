@@ -7,6 +7,8 @@
 // 대화방 답글(replyTo)은 안 엶 — 서버가 답글을 관문 결정(질문 답·막힘 재시작·반려)으로 처리해서(리뷰).
 // bot_item_*(#1404) — 봇 대화에서 그 봇의 할 일 티켓만. 봇 = cwd 실경로가 봇 폴더(botsDir 바로 아래)일 때 그 폴더 이름. 아니면 거부.
 //  한계: cwd를 속이면 다른 봇 티켓을 고칠 수 있음 — 열린 건 티켓 만들기·상태·댓글뿐(삭제 없음).
+// bot_automation_*(#1406) — 같은 봇 판정으로 그 봇의 자동화만(목록·만들기·바꾸기·지우기·지금 실행). 시각은 이 컴퓨터 로컬.
+//  한계: 자동화 실행 대화도 같은 봇 폴더라 도구가 열림 — 실행 안에서 자동화를 고치거나 돌리지 말라는 건 실행 안내 글로만.
 const { existsSync, realpathSync } = require("node:fs");
 const { basename, dirname, join } = require("node:path");
 const { homedir } = require("node:os");
@@ -65,9 +67,41 @@ function createCrewControl({ appBase, uiToken, fetch = globalThis.fetch }) {
     } catch (e) { return fail(`Item error: ${String(e?.message || e)}`); }
   }
 
+  // 로컬 "YYYY-MM-DD HH:MM" — 봇이 읽고 그대로 once.at에 다시 넣을 수 있는 모양
+  const local = (t) => { if (!t) return null; const d = new Date(t), z = (n) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())} ${z(d.getHours())}:${z(d.getMinutes())}`; };
+  const whenOut = (w) => (w.kind === "once" ? { kind: "once", at: local(w.at) } : w);
+  const runOut = (r) => ({ at: local(r.at), status: r.status, ...(r.reason ? { reason: r.reason } : {}), ...(r.result ? { result: r.result.slice(0, 300) } : {}), ...(r.manual ? { manual: true } : {}) });
+  const autoOut = (a, full) => ({
+    id: a.id, name: a.name, when: whenOut(a.when), enabled: a.enabled, ...(a.paused ? { paused: a.paused } : {}), next: local(a.nextAt),
+    ...(full ? { prompt: a.prompt, runs: a.runs.slice(-10).reverse().map(runOut) } : { lastRun: a.runs.length ? runOut(a.runs[a.runs.length - 1]) : null }),
+  });
+  async function botAutomations(tool, args, bot) {
+    try {
+      const list = async () => (await api("GET", `/api/crew/bots/automations?bot=${encodeURIComponent(bot)}`)).automations;
+      if (tool === "bot_automation_list") {
+        const all = await list();
+        if (args.id !== undefined) { const a = all.find((x) => x.id === args.id); return a ? text(autoOut(a, true)) : fail(`No automation ${args.id}.`); }
+        return text({ now: local(Date.now()), automations: all.map((a) => autoOut(a, false)) }); // 목록엔 마지막 실행만(전체는 id로)
+      }
+      const fields = { bot_automation_add: ["name", "prompt", "when"], bot_automation_set: ["id", "name", "prompt", "when", "enabled"], bot_automation_remove: ["id"], bot_automation_run: ["id"] }[tool];
+      if (!fields) return fail(`Unknown tool: ${tool}`);
+      const op = tool.slice("bot_automation_".length);
+      const { automation } = await api("POST", "/api/crew/bots/automations", { ...pick(args, fields), bot, op });
+      if (op === "remove") return text(`Removed ${args.id}.`);
+      const a = (await list()).find((x) => x.id === automation.id) || automation; // 다음 시각은 목록이 계산
+      return text(op === "run" ? { id: a.id, name: a.name, started: true, note: "Running in its own chat; the result comes back to you with your owner's next message." } : autoOut(a, false));
+    } catch (e) { return fail(`Automation error: ${String(e?.message || e)}`); }
+  }
+
+  async function botTools(tool, args, cwd) {
+    const bot = botOf(cwd);
+    if (!bot) return fail("Bot tools work only in a bot's Home Chat (its home folder).");
+    return tool.startsWith("bot_automation_") ? botAutomations(tool, args, bot) : botItems(tool, args, cwd);
+  }
+
   async function call(tool, args, cwd) {
     args = args || {};
-    if (tool.startsWith("bot_")) return botItems(tool, args, cwd); // 봇 폴더는 레포가 아님 — 레포 확인 전에
+    if (tool.startsWith("bot_")) return botTools(tool, args, cwd); // 봇 폴더는 레포가 아님 — 레포 확인 전에
     if (inCrewWorktree(cwd)) return fail("Crew tools are not available inside a Crew run (a crew member cannot direct other crew members).");
     const root = repoOf(cwd);
     if (!root) return fail("Run this from inside a git repo opened in Mustard.");

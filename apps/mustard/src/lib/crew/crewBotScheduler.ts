@@ -64,7 +64,7 @@ export async function launch(bot: Bot, a: Automation, due: number | null, now = 
     const chat = createChat(home, asProvider(bot.provider), { ...(bot.model ? { model: bot.model } : {}), title: `⏱ ${a.name}`.slice(0, 60), origin: "automation" });
     attachChat(bot.id, a.id, r.id, chat.id);
     const when = new Date(due ?? now).toTimeString().slice(0, 5);
-    const head = `[Mustard: automation ${JSON.stringify(a.name)} — ${due === null ? `run now by your owner at ${when}` : `scheduled for ${when}`}. Your owner set this up earlier; do it now. Nobody is watching this chat: don't ask questions; if you can't go on, say why. End with a short report (a few lines) for your owner. If there is nothing worth reporting, reply with exactly NO_REPLY.]`;
+    const head = `[Mustard: automation ${JSON.stringify(a.name)} — ${due === null ? `run now by your owner at ${when}` : `scheduled for ${when}`}. Your owner set this up earlier; do it now. Nobody is watching this chat: don't ask questions; if you can't go on, say why. Don't add, change or run automations here. End with a short report (a few lines) for your owner. If there is nothing worth reporting, reply with exactly NO_REPLY.]`;
     const sent = await sendChat(home, chat.id, `${head}\n\n${a.prompt}`, [], "");
     if (!sent.ok) { endRun(bot.id, a.id, r.id, "failed", Date.now(), { reason: sent.error || "could not start" }); void closeChat(home, chat.id); return { ok: false, error: sent.error }; }
     return { ok: true };
