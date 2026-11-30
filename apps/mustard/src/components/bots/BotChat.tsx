@@ -15,7 +15,7 @@ async function openHome(bot: Bot, fresh: boolean): Promise<Meta | null> {
   if (!fresh) {
     const r = await fetch(`/api/chat/sessions?root=${encodeURIComponent(root)}`).then((x) => x.json()).catch(() => null);
     if (!r?.ok) return null;
-    const open = (r.chats as Meta[]).sort((a, b) => b.updatedAt - a.updatedAt)[0];
+    const open = (r.chats as (Meta & { origin?: string })[]).filter((c) => !c.origin).sort((a, b) => b.updatedAt - a.updatedAt)[0]; // 자동화 실행 대화(#1406)는 Home Chat 아님
     if (open) return open;
   }
   const c = await post("/api/chat/sessions", { root, op: "create", provider: bot.provider, ...(bot.model ? { model: bot.model } : {}), mode: getSetting(CHATKEYS.newChatMode, CHAT_DEFAULTS.newChatMode) });

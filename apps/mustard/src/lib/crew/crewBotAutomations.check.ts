@@ -2,7 +2,7 @@
 import assert from "node:assert";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { applyAutomationOp, beginRun, cleanWhen, dueSlot, endRun, listAutomations, nextAfter, nextRun, attachChat, FAIL_STOP } from "./crewBotAutomations.ts";
+import { applyAutomationOp, takeResultHeader, beginRun, cleanWhen, dueSlot, endRun, listAutomations, nextAfter, nextRun, attachChat, FAIL_STOP } from "./crewBotAutomations.ts";
 import { applyBotOp, botHome } from "./crewBots.ts";
 
 assert.ok(process.env.MUSTARD_CREW_DIR && process.env.MUSTARD_BOTS_DIR, "임시 디렉터리 둘 다 필수(실 데이터 보호)");
@@ -74,6 +74,16 @@ for (let i = 0; i < 19; i++) applyAutomationOp(bot, { op: "add", name: `n${i}`, 
 assert.throws(() => applyAutomationOp(bot, { op: "add", name: "x", prompt: "p", when: { kind: "every", hours: 4 } }, mon), /at most 20/);
 assert.throws(() => applyAutomationOp(bot, { op: "set", id: "nope", enabled: false }), /no automation/);
 assert.throws(() => listAutomations("nobody"), /not a bot/);
+
+// 결과 머리말 — 아직 안 간 "끝" 결과만, 한 번만, 결과당 400자·최신 10개
+const hx = listAutomations(bot)[1];
+for (let i = 0; i < 12; i++) { const x = beginRun(bot, hx.id, null, mon + i)!; endRun(bot, hx.id, x.id, "done", mon + 100 + i, { result: i === 11 ? "긴 " + "가".repeat(500) : `결과 ${i}` }); }
+const q = beginRun(bot, hx.id, null, mon)!; endRun(bot, hx.id, q.id, "quiet", mon + 200);
+const head = takeResultHeader(botHome(bot));
+assert.ok(head.startsWith("[Mustard: since your last message, 12 automation results arrived.") && head.includes("(+2 earlier results)") && head.includes('"n0"'), "머리말·개수·이름 JSON 따옴표");
+assert.ok(!head.includes("결과 0\n") && head.includes("결과 2") && head.includes("가".repeat(390)) && !head.includes("가".repeat(401)), "최신 10개·400자");
+assert.strictEqual(takeResultHeader(botHome(bot)), "", "한 번만");
+assert.strictEqual(takeResultHeader(join(botHome(bot), "..", "nobody")), "", "봇 아님");
 
 // 빠진 칸 채워 읽기 / 깨진 파일은 안 덮어씀
 writeFileSync(join(botHome(bot), "automations.json"), JSON.stringify({ items: [{ id: "a_h", when: { kind: "every", hours: 2, start: "00:00", end: "23:59", days: [0, 1, 2, 3, 4, 5, 6] } }] }));

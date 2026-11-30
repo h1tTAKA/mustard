@@ -11,7 +11,8 @@ export type ChatItem =
   | { k: "done"; inTok?: number; outTok?: number; cost?: number; ms?: number; ctx?: number; win?: number } // ctx = 이번 턴 입력 전체(캐시 포함), win = 컨텍스트 창
   | { k: "error"; text: string }
   | { k: "stopped" }
-  | { k: "bg"; text: string; state?: "failed" | "stopped" }; // #1374 백그라운드 작업(서브 에이전트·명령) 끝 알림 — text = 작업 설명
+  | { k: "bg"; text: string; state?: "failed" | "stopped" } // #1374 백그라운드 작업(서브 에이전트·명령) 끝 알림 — text = 작업 설명
+  | { k: "note"; title: string; text: string; at: number; tone?: "warn"; code?: "paused" }; // #1406 봇 자동화 결과 노트 — 사람만 보는 카드(봇은 다음 메시지 머리말로 받음)
 
 export interface Timeline { items: ChatItem[]; streaming: string; busy: boolean; flushed?: number }
 export type SaveImage = (base64: string, mime: string) => string; // 저장하고 이미지 id(파일명)를 돌려줌
