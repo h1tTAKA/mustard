@@ -70,15 +70,19 @@ export function applyOps(memory: string, ops: TidyOps, today: string): { after: 
     return i;
   };
   const drop = new Set<number>(), archive: string[] = [];
+  // 뺄 줄 + 그 아래 딸린 이어진 줄(들여쓰기, 글머리 없음) — 남겨 두면 윗줄에 잘못 붙음(리뷰)
+  const isCont = (l: string | undefined) => l !== undefined && /^\s+\S/.test(l) && !/^\s*[-*]\s/.test(l);
+  const withCont = (i: number) => { const out = [i]; for (let j = i + 1; isCont(lines[j]); j++) out.push(j); return out; };
+  const text = (i: number) => withCont(i).map((j) => lines[j].trim()).join(" ");
   for (const m of ops.merge) {
     if (!m.drop.length) throw new Error("mergeNeedsTwo");
     const k = take(m.keep);
-    for (const i of m.drop.map(take)) { drop.add(i); archive.push(`- ${today} merged into ${JSON.stringify(lines[k].trim())}: ${lines[i].trim()}`); }
+    for (const i of m.drop.map(take)) { withCont(i).forEach((j) => drop.add(j)); archive.push(`- ${today} merged into ${JSON.stringify(lines[k].trim())}: ${text(i)}`); }
   }
   for (const r of ops.retire) {
     const i = take(r.ref);
-    drop.add(i);
-    archive.push(`- ${today} retired${r.why ? ` (${r.why.replace(/\s+/g, " ").trim()})` : ""}: ${lines[i].trim()}`);
+    withCont(i).forEach((j) => drop.add(j));
+    archive.push(`- ${today} retired${r.why ? ` (${r.why.replace(/\s+/g, " ").trim()})` : ""}: ${text(i)}`);
   }
   if (drop.size > Math.floor(facts * MAX_REMOVE)) throw new Error("tooManyRemoved");
   const after = lines.filter((_, i) => !drop.has(i)).join("\n");

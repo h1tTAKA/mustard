@@ -29,6 +29,8 @@ const ref = (n: number) => [...inp.refs.keys()].find((k) => k.startsWith(`L${n}#
 assert.ok(ref(5) && ref(6) && !ref(4) && !ref(8), "보호·비밀 줄엔 ref 없음");
 assert.ok(inp.text.includes("[locked] - 2026-11-30 Owner prefers short answers"), "선호 문장도 잠금");
 const fenced = tidyInput("- a\n```\n- in code\n```\n- b\n  continued line");
+const cont = applyOps("- 2026-01-01 one\n- 2026-01-02 two\n  more about two\n- 2026-01-03 three\n- 2026-01-04 four\n- 2026-01-05 five\n- 2026-01-06 six\n- 2026-01-07 seven\n- 2026-01-08 eight", { merge: [], retire: [{ ref: [...tidyInput("- 2026-01-01 one\n- 2026-01-02 two\n  more about two\n- 2026-01-03 three\n- 2026-01-04 four\n- 2026-01-05 five\n- 2026-01-06 six\n- 2026-01-07 seven\n- 2026-01-08 eight").refs.keys()][1], why: "" }] }, "d")!;
+assert.ok(!cont.after.includes("more about two") && cont.archive[0].includes("two more about two"), "뺀 줄의 이어진 줄도 같이 빠짐");
 assert.ok(fenced.facts === 3 && fenced.refs.size === 2 && fenced.text.includes("[locked] continued line") && !fenced.text.includes("in code"), "코드 울타리 안은 사실 아님, 이어진 줄은 잠금");
 assert.ok(isProtected("- 2026-01-01 Always run tests first") && isProtected("decision: use SQLite") && !isProtected("- 2026-01-01 The always-on server"), "보호 판정");
 
