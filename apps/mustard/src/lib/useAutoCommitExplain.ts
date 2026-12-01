@@ -77,7 +77,8 @@ export function useAutoCommitExplain(root: string, providerId: AgentProviderKind
         const texts = f.texts.filter((x): x is string => !!x);
         if (!texts.length || !alive) return;
         const item = { key: diffItemKey(hash, f.path), kind: "diff", target: `${f.path} @${hash.slice(0, 7)}`, tool: info || "diff", ts: opts.ts ?? (opts.commitMs ? Math.min(opts.commitMs, Date.now()) : Date.now()), expl: texts.join(DIFF_SEP) }; // #1074 자르지 않음 · #1244 카드 시각 = 커밋 시각(늦게 끝나도 그 커밋 자리에, 유저 결정 — #1090 '끝난 순서대로 맨 위'에서 바뀜)
-        void post("/api/repo/stream", { root, items: [item], replace: true }) // 늘 교체 — 같은 커밋을 다시 돌아도(끄고 켬·재시도) 카드가 두 번 안 생김(#1409 리뷰). key = diff|hash|file.catch(() => { /* 기록 실패 — 화면엔 이벤트로 뜸 */ });
+        // 늘 교체 — 같은 커밋을 다시 돌아도(끄고 켬·재시도) 카드가 두 번 안 생김(#1409 리뷰). key = diff|hash|file
+        void post("/api/repo/stream", { root, items: [item], replace: true }).catch(() => { /* 기록 실패 — 화면엔 이벤트로 뜸 */ });
         window.dispatchEvent(new CustomEvent(CATCHUP_ITEM_EVENT, { detail: { root, item } }));
       };
       const ready: FileJob[] = []; // 이미 다 설명된 파일
