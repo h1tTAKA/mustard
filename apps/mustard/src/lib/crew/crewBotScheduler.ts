@@ -10,7 +10,7 @@ import type { ChatItem } from "@/lib/chat/chatTimeline";
 import { attachChat, beginRun, dueSlot, endRun, listAutomations, MISSED_GRACE_MS, nextAfter, type Automation } from "./crewBotAutomations";
 import { botHome, listBots, type Bot } from "./crewBots";
 
-const TICK_MS = 30_000, FIRST_MS = 15_000, WATCH_MAX_MS = 6 * 3600_000;
+const TICK_MS = 30_000, FIRST_MS = 15_000, WATCH_MAX_MS = 6 * 3600_000, LAUNCH_WAIT_MS = 60_000;
 type G = { started?: boolean; busy?: boolean; timer?: ReturnType<typeof setInterval> };
 const g = ((globalThis as unknown as { __mustardBotSched?: G }).__mustardBotSched ??= {});
 
@@ -52,7 +52,9 @@ async function step(bot: Bot, a0: Automation, now: number) {
     if (due === null) return;
   }
   if (a.runs.some((r) => r.status === "running")) { beginRun(bot.id, a.id, due, now, "still-running"); return; } // 겹침 방지
-  await launch(bot, a, due, now);
+  // 시작이 멈춰도(SNA 무응답) 다른 자동화를 막지 않게 60초만 기다림 — 대화는 이미 연결돼 있어 끝 판정은 다음 tick이 이어 봄(리뷰)
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([launch(bot, a, due, now), new Promise((res) => { timer = setTimeout(res, LAUNCH_WAIT_MS); })]).finally(() => clearTimeout(timer));
 }
 
 // 실행 시작(due = null이면 주인이 "지금 실행" — 슬롯·한 번 소모 안 함)

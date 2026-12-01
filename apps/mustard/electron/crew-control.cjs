@@ -8,7 +8,7 @@
 // bot_item_*(#1404) — 봇 대화에서 그 봇의 할 일 티켓만. 봇 = cwd 실경로가 봇 폴더(botsDir 바로 아래)일 때 그 폴더 이름. 아니면 거부.
 //  한계: cwd를 속이면 다른 봇 티켓을 고칠 수 있음 — 열린 건 티켓 만들기·상태·댓글뿐(삭제 없음).
 // bot_automation_*(#1406) — 같은 봇 판정으로 그 봇의 자동화만(목록·만들기·바꾸기·지우기·지금 실행). 시각은 이 컴퓨터 로컬.
-//  한계: 자동화 실행 대화도 같은 봇 폴더라 도구가 열림 — 실행 안에서 자동화를 고치거나 돌리지 말라는 건 실행 안내 글로만.
+//  자동화 실행 대화도 같은 봇 폴더라 여기선 구분 못 함 — 실행 대화의 만들기·바꾸기·돌리기는 앱 권한 단계(chatSessions ask)가 거절.
 const { existsSync, realpathSync } = require("node:fs");
 const { basename, dirname, join } = require("node:path");
 const { homedir } = require("node:os");

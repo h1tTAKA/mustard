@@ -404,6 +404,9 @@ async function reattach(root: string) {
 
 // 정책 → 허용이면 바로, 아니면 채팅에 카드(최대 10분, 넘으면 거절). 채팅은 사람이 직접 모는 자리라 Crew의 '사람만'(push 등)도 묻기로.
 function ask(c: Chat, tool: string, input: Record<string, unknown>): Promise<boolean> {
+  // #1406 자동화 실행 대화(지켜보는 사람 없음, 외부 글을 읽음)는 자동화를 만들·바꾸·돌리지 못함 — 지시문 문구만으론 못 믿음(리뷰)
+  // 한계: Claude 훅·권한 요청을 거치는 도구만. 권한을 안 묻고 MCP를 부르는 AI는 지시문만 지킴.
+  if (c.origin === "automation" && /bot_automation_(add|set|remove|run)$/.test(tool)) return Promise.resolve(false);
   if (c.mode === "full") return Promise.resolve(true); // 전부 허용 모드
   if (decide(tool, input, c.cwd, readPerms()) === "allow") return Promise.resolve(true);
   const permId = randomUUID();
@@ -496,14 +499,15 @@ export async function sendChat(root: string, id: string, text: string, images: {
   const ids = images.map((im) => saveImage(im.base64, im.mime)).filter(Boolean);
   pushItem(c, { k: "user", text, ...(ids.length ? { images: ids } : {}) });
   // #1406 봇 Home Chat — 지난 메시지 뒤에 온 자동화 결과를 이번 메시지 앞에 한 번 실어 봇에게(화면엔 노트로 이미 보임)
-  const pre = isBotHome(c.root) && !c.origin ? takeResultHeader(c.root) : "";
+  const pre = isBotHome(c.root) && !c.origin ? takeResultHeader(c.root) : null;
   c.updatedAt = Date.now(); c.archived = false;
   if (!c.title) c.title = text.replace(/\s+/g, " ").trim().slice(0, 40) || "image";
   setBusy(c, true);
   persist(c, true);
   try {
     await ensureAgent(c, origin);
-    await (await getSnaClient()).agent.send(c.sid!, pre + (text || "(image)"), images.length ? { images: images.map((im) => ({ base64: im.base64, mimeType: im.mime })) } : undefined);
+    await (await getSnaClient()).agent.send(c.sid!, (pre?.text ?? "") + (text || "(image)"), images.length ? { images: images.map((im) => ({ base64: im.base64, mimeType: im.mime })) } : undefined);
+    pre?.mark(); // 보낸 뒤에만 "보냄" — 보내기가 실패하면 다음 메시지에 다시 실림(리뷰)
     return { ok: true };
   } catch (e) {
     const why = String((e as Error)?.message ?? e).slice(0, 400);
