@@ -73,24 +73,26 @@ export function applyOps(memory: string, ops: TidyOps, today: string): { after: 
   // 아래에 들여쓴 줄(이어진 글·하위 글머리)이 딸린 줄은 빼지 않음 — 이어진 줄이 남아 엉뚱한 줄에 붙거나, 비밀·코드 울타리가 섞일 수 있음(리뷰)
   // 빈 줄 건너 다음 줄이 들여쓴 줄(이어진 글·하위 글머리)이거나, 바로 아래 줄이 글머리 없는 글(들여쓰지 않은 이어진 글)이면 딸린 줄이 있음
   const hasCont = (i: number) => {
-    if (lines[i + 1] !== undefined && isFact(lines[i + 1]) && !/^\s*[-*]\s/.test(lines[i + 1])) return true; // 표·제목·울타리는 이어진 글 아님
+    if (/^\s*[-*]\s/.test(lines[i]) && lines[i + 1] !== undefined && isFact(lines[i + 1]) && !/^\s*[-*]\s/.test(lines[i + 1])) return true; // 글머리 줄 바로 아래 글머리 없는 글 = 그 줄의 이어진 글(표·제목·울타리 아님). 글머리 없이 쓴 기억은 줄마다 따로
     let j = i + 1; while (j < lines.length && !lines[j].trim()) j++;
     return j < lines.length && /^\s+\S/.test(lines[j]);
   };
-  const removable = (i: number) => { if (hasCont(i)) throw new Error("hasContinuation"); return i; };
+  const removable = (i: number) => !hasCont(i); // 못 빼는 줄은 그 연산만 건너뜀(한 줄 때문에 그날 정리 전체를 버리지 않게, 리뷰)
   for (const m of ops.merge) {
     if (!m.drop.length) throw new Error("mergeNeedsTwo");
     const k = take(m.keep);
-    for (const i of m.drop.map(take).map(removable)) { drop.add(i); archive.push(`- ${today} merged into ${JSON.stringify(lines[k].trim())}: ${lines[i].trim()}`); }
+    for (const i of m.drop.map(take)) { if (!removable(i)) continue; drop.add(i); archive.push(`- ${today} merged into ${JSON.stringify(lines[k].trim())}: ${lines[i].trim()}`); }
   }
   for (const r of ops.retire) {
-    const i = removable(take(r.ref));
+    const i = take(r.ref);
+    if (!removable(i)) continue;
     drop.add(i);
     archive.push(`- ${today} retired${r.why ? ` (${r.why.replace(/\s+/g, " ").trim()})` : ""}: ${lines[i].trim()}`);
   }
   if (drop.size > Math.floor(facts * MAX_REMOVE)) throw new Error("tooManyRemoved");
   const after = lines.filter((_, i) => !drop.has(i)).join("\n");
-  return { after, archive, merged: ops.merge.length, retired: ops.retire.length };
+  if (!drop.size) return null; // 다 건너뜀 — 할 것 없음
+  return { after, archive, merged: archive.filter((a) => a.includes(" merged into ")).length, retired: archive.filter((a) => a.includes(" retired")).length };
 }
 
 // ── 파일 ──

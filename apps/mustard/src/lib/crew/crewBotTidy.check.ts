@@ -32,11 +32,15 @@ const fenced = tidyInput("- a\n```\n- in code\n```\n- b\n  continued line");
 const cm = "- 2026-01-01 one\n- 2026-01-02 two\n  more about two\n  token sk-abcdefghijklmnopqrstuv\n- 2026-01-03 three\n- 2026-01-04 four\n- 2026-01-05 five\n- 2026-01-06 six\n- 2026-01-07 seven\n- 2026-01-08 eight";
 const ci = tidyInput(cm);
 assert.ok(!ci.text.includes("sk-abc") && ci.text.includes("[locked] [secret hidden]"), "이어진 줄의 비밀도 가림");
-assert.throws(() => applyOps(cm, { merge: [], retire: [{ ref: [...ci.refs.keys()][1], why: "" }] }, "d"), /hasContinuation/, "이어진 줄이 딸린 줄은 안 뺌");
+assert.strictEqual(applyOps(cm, { merge: [], retire: [{ ref: [...ci.refs.keys()][1], why: "" }] }, "d"), null, "이어진 줄이 딸린 줄은 안 뺌(건너뜀)");
 const sub = "- 2026-01-01 one\n- 2026-01-02 parent\n\n  - 2026-01-02 child\n- 2026-01-03 three\n- 2026-01-04 four\n- 2026-01-05 five\n- 2026-01-06 six\n- 2026-01-07 seven";
 const lazy = "- 2026-01-01 x\n- 2026-01-02 a\nmore about a\n- 2026-01-03 three\n- 2026-01-04 four\n- 2026-01-05 five\n- 2026-01-06 six\n- 2026-01-07 seven";
-assert.throws(() => applyOps(lazy, { merge: [], retire: [{ ref: [...tidyInput(lazy).refs.keys()][1], why: "" }] }, "d"), /hasContinuation/, "들여쓰지 않은 이어진 글이 딸린 줄도 안 뺌");
-assert.throws(() => applyOps(sub, { merge: [], retire: [{ ref: [...tidyInput(sub).refs.keys()][1], why: "" }] }, "d"), /hasContinuation/, "하위 글머리가 딸린 줄도 안 뺌");
+const lr = [...tidyInput(lazy).refs.keys()];
+const lz = applyOps(lazy, { merge: [], retire: [{ ref: lr[1], why: "" }, { ref: lr[4], why: "" }] }, "d")!;
+assert.ok(lz.after.includes("- 2026-01-02 a") && !lz.after.includes("2026-01-04 four") && lz.retired === 1, "들여쓰지 않은 이어진 글이 딸린 줄은 건너뛰고 나머지는 적용");
+const plain = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight";
+assert.ok(!applyOps(plain, { merge: [], retire: [{ ref: [...tidyInput(plain).refs.keys()][2], why: "" }] }, "d")!.after.includes("three"), "글머리 없는 기억은 줄마다 따로");
+assert.strictEqual(applyOps(sub, { merge: [], retire: [{ ref: [...tidyInput(sub).refs.keys()][1], why: "" }] }, "d"), null, "하위 글머리가 딸린 줄도 안 뺌");
 assert.ok(fenced.facts === 3 && fenced.refs.size === 2 && fenced.text.includes("[locked] continued line") && !fenced.text.includes("in code"), "코드 울타리 안은 사실 아님, 이어진 줄은 잠금");
 assert.ok(isProtected("- 2026-01-01 Always run tests first") && isProtected("decision: use SQLite") && !isProtected("- 2026-01-01 The always-on server"), "보호 판정");
 
