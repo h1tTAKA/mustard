@@ -66,8 +66,9 @@ function buildRows(items: ChatItem[], open: Set<string>, unfoldAll: boolean): Ro
   return rows;
 }
 
-export default function ChatSession({ root, meta, providers, onMeta, onAppCommand, prefill, onPrefillTaken }: {
+export default function ChatSession({ root, meta, providers, onMeta, onAppCommand, prefill, onPrefillTaken, emptyText }: {
   root: string; meta: Meta; providers: typeof PROVIDERS; onMeta: (m: Partial<Meta>) => void; onAppCommand: (c: AppCommand) => void;
+  emptyText?: { title: string; sub: string }; // #1416 빈 채팅 가운데 문구(봇 대화는 실행 AI 이름 대신 봇 이름·설명)
   prefill?: { text: string; seq: number }; onPrefillTaken?: () => void; // #1414 밖에서 입력창에 넣을 글(봇 제안 [시작]) — 넣으면 바로 비움(다시 그려져도 또 안 들어가게)
 }) {
   const t = useT();
@@ -308,8 +309,8 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
           // 빈 채팅 — 입력 카드는 늘 아래, 가운데엔 아이콘 원 + 제목 + 부제
           <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
             <span className="flex size-12 items-center justify-center rounded-full bg-mustard-500/10 text-mustard-600 dark:bg-mustard-400/10 dark:text-mustard-400"><IconMessageCircle size={24} stroke={1.6} aria-hidden /></span>
-            <p className="text-sm font-medium text-zinc-800 dark:text-zinc-100">{t("achat.emptyTitle", { agent: P(meta.provider).label })}</p>
-            <p className="max-w-sm text-balance text-xs text-zinc-500 dark:text-zinc-400">{t("achat.emptySub", { agent: P(meta.provider).label })}</p>
+            <p className="text-sm font-medium text-zinc-800 dark:text-zinc-100">{emptyText?.title ?? t("achat.emptyTitle", { agent: P(meta.provider).label })}</p>
+            <p className="max-w-sm text-balance text-xs text-zinc-500 dark:text-zinc-400">{emptyText?.sub ?? t("achat.emptySub", { agent: P(meta.provider).label })}</p>
           </div>
         ) : (
           <div className={`${COL} flex flex-col gap-5 pb-5 pt-10`}>
