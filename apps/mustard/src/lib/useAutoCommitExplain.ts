@@ -10,6 +10,7 @@ import { buildSessionItem } from "@/lib/sessionCard";
 import { useCatchupRepoPrefs } from "@/lib/useCatchupRepoPrefs";
 import { beginBusy } from "@/lib/catchupBusy";
 import { isFailedNote, RUNTIME_FAIL_PREFIXES } from "@/lib/failText";
+import { translate } from "@mustard/core/messages";
 
 // #1056 캐치업 연동 — 파일 하나 설명이 끝나면 캐치업 카드(kind diff)로. key에 hash·파일을 담아 카드에서 diff를 열 수 있게.
 export const CATCHUP_ITEM_EVENT = "nunopi:catchup-item"; // detail = { root, item } — 같은 창 캐치업이 즉시 추가
@@ -25,7 +26,8 @@ const EXPLAIN_CONCURRENCY = 4; // #1090 덩어리 설명 동시 호출 수(AI CL
 // 설명 가치 없는 파일 — 문서·lockfile·이미지 등(삭제 파일은 상태 D로 따로 거름).
 const SKIP_FILE = /\.(md|mdx|markdown|txt|rst|adoc|lock|png|jpe?g|gif|webp|avif|bmp|ico|svg|pdf|zip|gz|tgz|7z|rar|mp3|wav|ogg|flac|m4a|aac|mp4|mov|webm|avi|mkv|woff2?|ttf|otf|eot|wasm|exe|dll|so|dylib|bin)$|(^|\/)(package-lock\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?)$/i;
 
-const post = (url: string, body: unknown) => fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).then((r) => r.json());
+// #1409 60초 제한 — 서버가 멈춘 요청 하나가 그 줄(diff·세션)을 창이 닫힐 때까지 막지 않게(리뷰)
+const post = (url: string, body: unknown) => fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(60_000) }).then((r) => r.json());
 
 export function useAutoCommitExplain(root: string, providerId: AgentProviderKind, providerSettings: ProviderSettings) {
   const repoPrefs = useCatchupRepoPrefs(root); // #1239 이 레포만 끈 분석
@@ -96,7 +98,13 @@ export function useAutoCommitExplain(root: string, providerId: AgentProviderKind
             if (!alive || !cfg.current.diffOn) return; // 재시도 대기 뒤에도 다시 확인
             const endBusy = beginBusy(root, "diff"); // #1240 머리 줄 "만드는 중"(AI 호출 동안만)
             try { const text = await explainDiffText(h.diffText, pid, ps, loc).finally(endBusy); saveNote(file.store, h.diffText, text); file.texts[i] = diffMark(h) + text; break; }
-            catch { if (wait < 0) break; await new Promise((r) => setTimeout(r, wait)); } // 끝내 실패 — 카드엔 빠지고 복구 주기에서 다시
+            catch (e) {
+              // #1409 끝내 실패(또는 10분 시간 초과 — 다시 해도 또 10분일 가능성이 큼) → 실패 문구로 카드에 남김.
+              // 예전엔 카드에서 조용히 빠져 다시 안 봄(리뷰) — 실패 문구면 복구 주기(repairFailed)가 5·10분 뒤 다시(카드당 3번).
+              const why = String((e as Error)?.message ?? e);
+              if (wait < 0 || why === "timed out") { file.texts[i] = diffMark(h) + translate(loc, "provider.runtimeFailed", { msg: why.slice(0, 200) }); break; }
+              await new Promise((r) => setTimeout(r, wait));
+            }
           }
           if (--file.left === 0) emit(file); // 이 파일 끝 → 바로 카드
         }
@@ -160,7 +168,7 @@ export function useAutoCommitExplain(root: string, providerId: AgentProviderKind
     const repairTries = new Map<string, { n: number; next: number }>(); // key → 시도 수·다음 시도 시각(계속 실패하는 파일이 30초마다 도는 것 방지)
     const repairFailed = async () => {
       if (!cfg.current.diffOn) return;
-      const found = await Promise.all(RUNTIME_FAIL_PREFIXES.map((q) => fetch(`/api/repo/stream?root=${encodeURIComponent(root)}&q=${encodeURIComponent(q)}`).then((r) => r.json()).catch(() => null))); // #1095 언어별 실패 문구
+      const found = await Promise.all(RUNTIME_FAIL_PREFIXES.map((q) => fetch(`/api/repo/stream?root=${encodeURIComponent(root)}&q=${encodeURIComponent(q)}`, { signal: AbortSignal.timeout(60_000) }).then((r) => r.json()).catch(() => null))); // #1095 언어별 실패 문구
       const bad = found.flatMap((j) => (j?.items ?? []) as { key: string; kind: string; tool: string; ts: number; expl: string }[]).filter((x, i, a) => a.findIndex((y) => y.key === x.key) === i).filter((x) => {
         if (x.kind !== "diff" || !x.expl.split(DIFF_SEP).some(isFailedNote)) return false; // 설명 구간이 실패 문구로 시작할 때만(본문에 그 말이 나올 뿐인 카드 제외)
         const t = repairTries.get(x.key);
@@ -225,7 +233,7 @@ export function useAutoCommitExplain(root: string, providerId: AgentProviderKind
             if (!alive) return;
             const handled = c.ts < sessSince || (st.queued ?? []).includes(c.hash); // 이미 줄에 넣었던 커밋(아직 안 본 건 아래 평소 흐름이)
             if (!handled || (st.noSession ?? []).includes(c.hash) || (st.hasCard ?? []).includes(c.hash) || (st.pending ?? []).some((p) => p.hash === c.hash)) continue;
-            const got = await fetch(`/api/repo/stream?root=${encodeURIComponent(root)}&key=${encodeURIComponent(`session|${c.hash}`)}`).then((r) => r.json()).catch(() => null);
+            const got = await fetch(`/api/repo/stream?root=${encodeURIComponent(root)}&key=${encodeURIComponent(`session|${c.hash}`)}`, { signal: AbortSignal.timeout(60_000) }).then((r) => r.json()).catch(() => null);
             if (got?.ok !== true) continue; // 확인 못 함 — 이번엔 건너뛰고 30분 뒤에
             if (got.item) { has.push(c.hash); continue; } // 이미 카드 있음 — 다음엔 조회 안 함
             if (add.length >= 20) break;

@@ -108,13 +108,14 @@ export async function POST(
         }
       };
       try {
-        // 시간 제한 없음 — 클라이언트가 fetch를 abort하면 request.signal이 fire되어
+        // 클라이언트가 fetch를 abort하면(또는 서버 상한) signal이 fire되어
         // provider가 진행 중인 CLI 프로세스/HTTP 요청을 중단한다.
         // #1078 질문 화면 — 캐치업(1차) + 이 레포 에이전트 전체 대화 기록(대조·보충) 읽기 범위
         const workspace = resolveWorkspace(providerRequest, request.headers.get("sec-fetch-site"));
         const askRequest = workspace?.transcripts.length ? { ...providerRequest, code: providerRequest.code + transcriptNote(workspace.transcripts) } : providerRequest;
         const callOptions = {
-          signal: request.signal,
+          // #1409 서버 자체 상한 40분 — 클라이언트 끊김이 안 전해져도 AI 자리(SNA 4칸)를 영원히 잡지 않게(리뷰). 가장 긴 호출(PR 전체 리뷰 30분)보다 길게.
+          signal: AbortSignal.any([request.signal, AbortSignal.timeout(40 * 60_000)]),
           onProgress: (line: string) => send({ type: "progress", line }),
           // 모델 추론(thinking) 누적 — 답변과 별개로 흘려 대기 구간 활동 표시.
           onThinking: (line: string) => send({ type: "thinking", line }),
