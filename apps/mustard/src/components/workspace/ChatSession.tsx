@@ -264,12 +264,14 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
         <div key={i} className={`flex flex-col gap-1 rounded-lg border px-3 py-2 ${it.tone === "warn" ? "border-amber-500/30 bg-amber-500/[.06]" : "border-black/[.08] bg-zinc-50 dark:border-white/[.08] dark:bg-white/[.03]"}`}>
           <div className="flex min-w-0 items-center gap-1.5 text-[12px] text-zinc-500 dark:text-zinc-400">
             <IconClockPlay size={14} stroke={1.8} className={`shrink-0 ${it.tone === "warn" ? "text-amber-500" : ""}`} aria-hidden />
-            <span className="min-w-0 truncate font-medium text-zinc-700 dark:text-zinc-200">{it.title}</span>
+            <span className="min-w-0 truncate font-medium text-zinc-700 dark:text-zinc-200">{it.code === "look" || it.code === "lookOff" ? t("bots.look.title") : it.title}</span>
             <span className="shrink-0 tabular-nums">· {new Date(it.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span>
           </div>
           {it.code === "paused" ? <p className="text-[12.5px] text-zinc-600 dark:text-zinc-300">{t("bots.auto.pausedNote")}</p>
+            : it.code === "look" ? <p className="text-[12.5px] text-zinc-600 dark:text-zinc-300">{t("bots.look.note", { n: it.text })}</p>
+            : it.code === "lookOff" ? <p className="text-[12.5px] text-zinc-600 dark:text-zinc-300">{t("bots.look.offNote", { why: it.text })}</p>
             : it.text && <div className="max-h-60 overflow-y-auto text-[13px] leading-relaxed text-zinc-700 [overflow-wrap:anywhere] dark:text-zinc-200">{it.tone === "warn" ? <span className="whitespace-pre-wrap">{t("bots.auto.failedNote", { why: it.text })}</span> : <Markdown>{it.text}</Markdown>}</div>}
-          {it.tone !== "warn" && <p className="text-[11px] text-zinc-400 dark:text-zinc-500">{t("bots.auto.noteHint")}</p>}
+          {it.tone !== "warn" && it.code !== "look" && <p className="text-[11px] text-zinc-400 dark:text-zinc-500">{t("bots.auto.noteHint")}</p>}
         </div>);
       case "stopped": return <div key={i} className="text-[12.5px] text-zinc-400 dark:text-zinc-500">{t("achat.stopped")}</div>;
       case "bg": return <div key={i} className="truncate text-[12.5px] text-zinc-400 dark:text-zinc-500">{t(it.state === "failed" ? "achat.bgFailed" : it.state === "stopped" ? "achat.bgStopped" : "achat.bgDone")}{it.text && ` · ${it.text}`}</div>;
