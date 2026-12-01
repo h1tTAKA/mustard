@@ -86,8 +86,9 @@ function pollEvents(bot: Bot, a: Automation, now: number) {
     noteEvents(bot.id, a.id, { seen: events.filter((x) => seen.has(x.id) || freshIds.has(x.id)).map((x) => x.id), error: null }); // 창 안의 본 것은 끝으로(밀려나지 않게)
     if (!fresh.length) return;
     // due = 지금(대기면 이걸로 끝). 되돌리기 때문에 시작이 끝날 때까지 기다림(tick 밖이라 다른 자동화는 안 막힘).
-    // 한계: 시작이 아예 멈추면(SNA 무응답) 그 실행은 "실행 중"으로 남아 감시 상한(6시간)에 실패 처리 — 그동안 이 자동화는 쉬고, 그 이벤트는 다시 안 옴(시각 자동화와 같은 한계).
-    const r = await launch(bot, a, now, now, fresh);
+    // 한계: 시작이 아예 멈추면(SNA 무응답) 감시 상한(6시간)까지 기다린 뒤 조회 막음을 풂 — 그 실행은 watch가 실패로 끝내고, 그 이벤트는 다시 안 옴.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const r = await Promise.race([launch(bot, a, now, now, fresh), new Promise<{ ok: true }>((res) => { timer = setTimeout(() => res({ ok: true }), WATCH_MAX_MS); })]).finally(() => clearTimeout(timer));
     if (!r.ok) noteEvents(bot.id, a.id, { unseen: [...freshIds] }); // 시작 실패 — 다음 조회에 다시(연속 실패 5번이면 자동화가 멈춤)
   })().catch((e) => console.error("[bots] events", bot.id, a.id, e)).finally(() => g.polling!.delete(key));
 }
