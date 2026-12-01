@@ -10,6 +10,7 @@ import { buildSessionItem } from "@/lib/sessionCard";
 import { useCatchupRepoPrefs } from "@/lib/useCatchupRepoPrefs";
 import { beginBusy } from "@/lib/catchupBusy";
 import { isFailedNote, RUNTIME_FAIL_PREFIXES } from "@/lib/failText";
+import { translate } from "@mustard/core/messages";
 
 // #1056 캐치업 연동 — 파일 하나 설명이 끝나면 캐치업 카드(kind diff)로. key에 hash·파일을 담아 카드에서 diff를 열 수 있게.
 export const CATCHUP_ITEM_EVENT = "nunopi:catchup-item"; // detail = { root, item } — 같은 창 캐치업이 즉시 추가
@@ -25,7 +26,9 @@ const EXPLAIN_CONCURRENCY = 4; // #1090 덩어리 설명 동시 호출 수(AI CL
 // 설명 가치 없는 파일 — 문서·lockfile·이미지 등(삭제 파일은 상태 D로 따로 거름).
 const SKIP_FILE = /\.(md|mdx|markdown|txt|rst|adoc|lock|png|jpe?g|gif|webp|avif|bmp|ico|svg|pdf|zip|gz|tgz|7z|rar|mp3|wav|ogg|flac|m4a|aac|mp4|mov|webm|avi|mkv|woff2?|ttf|otf|eot|wasm|exe|dll|so|dylib|bin)$|(^|\/)(package-lock\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?)$/i;
 
-const post = (url: string, body: unknown) => fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).then((r) => r.json());
+// #1409 60초 제한 — 서버가 멈춘 요청 하나가 그 줄(diff·세션)을 창이 닫힐 때까지 막지 않게(리뷰)
+// git-show는 큰 커밋에서 느릴 수 있어 3분(60초면 같은 커밋에서 계속 실패해 뒤 커밋까지 막힘, 리뷰)
+const post = (url: string, body: unknown, ms = url.endsWith("/git-show") ? 180_000 : 60_000) => fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(ms) }).then((r) => r.json());
 
 export function useAutoCommitExplain(root: string, providerId: AgentProviderKind, providerSettings: ProviderSettings) {
   const repoPrefs = useCatchupRepoPrefs(root); // #1239 이 레포만 끈 분석
@@ -66,6 +69,7 @@ export function useAutoCommitExplain(root: string, providerId: AgentProviderKind
     // #1093 opts — 복구용: only = 그 파일만, ts = 원래 카드 시각 유지, replace = 같은 key 카드 교체.
     const explainCommit = async (hash: string, info: string, opts: { only?: string; ts?: number; replace?: boolean; commitMs?: number } = {}) => {
       const list = await post("/api/repo/git-show", { path: root, hash });
+      if (list?.ok !== true) throw new Error(list?.error || "git-show failed"); // 실패를 "파일 없음"으로 보고 완료 처리하지 않게(리뷰)
       const files = ((list?.files ?? []) as { status: string; path: string }[]).filter((f) => f.status !== "D" && !SKIP_FILE.test(f.path) && (!opts.only || f.path === opts.only));
       type FileJob = { path: string; store: string; texts: (string | null)[]; left: number };
       const jobs: { file: FileJob; i: number; h: ReturnType<typeof groupHunks>[number] }[] = [];
@@ -73,20 +77,24 @@ export function useAutoCommitExplain(root: string, providerId: AgentProviderKind
         const texts = f.texts.filter((x): x is string => !!x);
         if (!texts.length || !alive) return;
         const item = { key: diffItemKey(hash, f.path), kind: "diff", target: `${f.path} @${hash.slice(0, 7)}`, tool: info || "diff", ts: opts.ts ?? (opts.commitMs ? Math.min(opts.commitMs, Date.now()) : Date.now()), expl: texts.join(DIFF_SEP) }; // #1074 자르지 않음 · #1244 카드 시각 = 커밋 시각(늦게 끝나도 그 커밋 자리에, 유저 결정 — #1090 '끝난 순서대로 맨 위'에서 바뀜)
-        void post("/api/repo/stream", { root, items: [item], replace: !!opts.replace }).catch(() => { /* 기록 실패 — 화면엔 이벤트로 뜸 */ });
+        // 늘 교체 — 같은 커밋을 다시 돌아도(끄고 켬·재시도) 카드가 두 번 안 생김(#1409 리뷰). key = diff|hash|file
+        void post("/api/repo/stream", { root, items: [item], replace: true }).catch(() => { /* 기록 실패 — 화면엔 이벤트로 뜸 */ });
         window.dispatchEvent(new CustomEvent(CATCHUP_ITEM_EVENT, { detail: { root, item } }));
       };
+      const ready: FileJob[] = []; // 이미 다 설명된 파일
       for (const f of files) { // #1074 커밋당 파일·구간 상한 없음 — 큰 커밋도 바뀐 코드 전부 캐치업에(유저 요청)
         if (!alive || !cfg.current.diffOn) return false; // #1239 도중에 (레포에서) diff 분석 끄면 멈춤 — 끝나지 않았다고 알림(done에 안 넣게, 리뷰)
         const d = await post("/api/repo/git-show", { path: root, hash, file: f.path });
+        if (d?.ok !== true) throw new Error(d?.error || "git-show failed"); // 파일 하나 실패도 조용히 빠지지 않게(리뷰)
         const raw = String(d?.diff ?? "");
         if (!raw.trim() || /^Binary files /m.test(raw)) continue;
         const store = noteStoreKey(root, f.path, hash, undefined, cfg.current.locale); const have = loadNotes(store);
         const hunks = groupHunks(parseDiff(raw));
         const file: FileJob = { path: f.path, store, texts: hunks.map((h) => (have[h.diffText] ? diffMark(h) + have[h.diffText] : null)), left: 0 };
         hunks.forEach((h, i) => { if (!file.texts[i]) { file.left++; jobs.push({ file, i, h }); } }); // 이미 설명된 구간(버튼·재시도)은 건너뜀
-        if (!file.left) emit(file);
+        if (!file.left) ready.push(file);
       }
+      ready.forEach(emit); // 파일을 다 읽은 뒤에 냄 — 도중 git-show가 실패해 다시 돌 때 같은 카드가 두 번 생기지 않게(리뷰)
       let next = 0;
       const worker = async () => {
         while (alive && cfg.current.diffOn && next < jobs.length) { // 도중에 끄면 남은 구간 안 함
@@ -96,7 +104,13 @@ export function useAutoCommitExplain(root: string, providerId: AgentProviderKind
             if (!alive || !cfg.current.diffOn) return; // 재시도 대기 뒤에도 다시 확인
             const endBusy = beginBusy(root, "diff"); // #1240 머리 줄 "만드는 중"(AI 호출 동안만)
             try { const text = await explainDiffText(h.diffText, pid, ps, loc).finally(endBusy); saveNote(file.store, h.diffText, text); file.texts[i] = diffMark(h) + text; break; }
-            catch { if (wait < 0) break; await new Promise((r) => setTimeout(r, wait)); } // 끝내 실패 — 카드엔 빠지고 복구 주기에서 다시
+            catch (e) {
+              // #1409 끝내 실패(또는 10분 시간 초과 — 다시 해도 또 10분일 가능성이 큼) → 실패 문구로 카드에 남김.
+              // 예전엔 카드에서 조용히 빠져 다시 안 봄(리뷰) — 실패 문구면 복구 주기(repairFailed)가 5·10분 뒤 다시(카드당 3번).
+              const why = String((e as Error)?.message ?? e);
+              if (wait < 0 || why === "timed out") { file.texts[i] = diffMark(h) + translate(loc, "provider.runtimeFailed", { msg: why.slice(0, 200) }); break; }
+              await new Promise((r) => setTimeout(r, wait));
+            }
           }
           if (--file.left === 0) emit(file); // 이 파일 끝 → 바로 카드
         }
@@ -157,12 +171,13 @@ export function useAutoCommitExplain(root: string, providerId: AgentProviderKind
 
     // #1093 복구 — 실패 문구가 설명으로 저장된 diff 카드를 찾아 그 파일만 다시(캐시된 정상 구간은 재사용, 실패 구간만 AI).
     //  카드 시각은 원래대로(목록 제자리), 같은 key로 교체. 한 주기에 최대 5개(새 커밋 설명이 밀리지 않게).
+    const commitFails = new Map<string, { n: number; first: number }>(); // #1409 커밋별 실패 수·첫 실패 시각(이 창 동안)
     const repairTries = new Map<string, { n: number; next: number }>(); // key → 시도 수·다음 시도 시각(계속 실패하는 파일이 30초마다 도는 것 방지)
     const repairFailed = async () => {
       if (!cfg.current.diffOn) return;
-      const found = await Promise.all(RUNTIME_FAIL_PREFIXES.map((q) => fetch(`/api/repo/stream?root=${encodeURIComponent(root)}&q=${encodeURIComponent(q)}`).then((r) => r.json()).catch(() => null))); // #1095 언어별 실패 문구
+      const found = await Promise.all(RUNTIME_FAIL_PREFIXES.map((q) => fetch(`/api/repo/stream?root=${encodeURIComponent(root)}&q=${encodeURIComponent(q)}`, { signal: AbortSignal.timeout(60_000) }).then((r) => r.json()).catch(() => null))); // #1095 언어별 실패 문구
       const bad = found.flatMap((j) => (j?.items ?? []) as { key: string; kind: string; tool: string; ts: number; expl: string }[]).filter((x, i, a) => a.findIndex((y) => y.key === x.key) === i).filter((x) => {
-        if (x.kind !== "diff" || !x.expl.split(DIFF_SEP).some(isFailedNote)) return false; // 설명 구간이 실패 문구로 시작할 때만(본문에 그 말이 나올 뿐인 카드 제외)
+        if (x.kind !== "diff" || !x.expl.split(DIFF_SEP).some((p) => isFailedNote(p.replace(/^\[\[L \d+-\d+\]\]\n/, "")))) return false; // 구간 표지 떼고 봄(#1409 리뷰 — 표지 붙은 실패 문구도 다시) // 설명 구간이 실패 문구로 시작할 때만(본문에 그 말이 나올 뿐인 카드 제외)
         const t = repairTries.get(x.key);
         return !t || (t.n < 3 && Date.now() >= t.next); // 카드당 최대 3번, 5분·10분 간격
       }).slice(0, 5);
@@ -190,7 +205,15 @@ export function useAutoCommitExplain(root: string, providerId: AgentProviderKind
         for (const c of fresh) {
           if (!alive) return;
           const branch = c.branch || head; // #1068 그 커밋을 만들 때 브랜치(reflog)
-          if (cfg.current.diffOn && !c.merge && !(await explainCommit(c.hash, [branch, c.subject].filter(Boolean).join(" · ").slice(0, 200), { commitMs: c.ms ?? c.ts * 1000 }))) return; // 도중에 끔 — 이 커밋부터 다음 주기에(리뷰)
+          // #1409 한 커밋이 계속 실패하면(git-show 시간 초과 등) 건너뜀 — 뒤 커밋까지 영원히 막지 않게(리뷰)
+          let ok = true;
+          try { ok = !(cfg.current.diffOn && !c.merge) || await explainCommit(c.hash, [branch, c.subject].filter(Boolean).join(" · ").slice(0, 200), { commitMs: c.ms ?? c.ts * 1000 }); }
+          catch (e) { // 3번 넘게, 첫 실패에서 10분 넘게 계속 실패할 때만 건너뜀 — 서버 재시작 같은 잠깐 끊김은 그냥 다시(리뷰)
+            const f = commitFails.get(c.hash) ?? { n: 0, first: Date.now() }; f.n++; commitFails.set(c.hash, f);
+            if (f.n < 3 || Date.now() - f.first < 10 * 60_000) throw e;
+            console.warn("[catchup] 커밋 설명이 10분 넘게 계속 실패 — 건너뜀", c.hash, e);
+          }
+          if (!ok) return; // 도중에 끔 — 이 커밋부터 다음 주기에(리뷰)
           if (!alive) return; // 중간에 꺼졌으면 처리 완료로 안 적음(다음에 이어서)
           const cur = read() ?? st; // 세션 줄이 그새 쓴 것 위에 — 내 칸(since·done)만 바꿈
           write({ ...cur, since: Math.max(cur.since, c.ts), done: [...cur.done, c.hash].slice(-50) }); // 같은 초 커밋은 done으로 중복 차단
@@ -225,7 +248,7 @@ export function useAutoCommitExplain(root: string, providerId: AgentProviderKind
             if (!alive) return;
             const handled = c.ts < sessSince || (st.queued ?? []).includes(c.hash); // 이미 줄에 넣었던 커밋(아직 안 본 건 아래 평소 흐름이)
             if (!handled || (st.noSession ?? []).includes(c.hash) || (st.hasCard ?? []).includes(c.hash) || (st.pending ?? []).some((p) => p.hash === c.hash)) continue;
-            const got = await fetch(`/api/repo/stream?root=${encodeURIComponent(root)}&key=${encodeURIComponent(`session|${c.hash}`)}`).then((r) => r.json()).catch(() => null);
+            const got = await fetch(`/api/repo/stream?root=${encodeURIComponent(root)}&key=${encodeURIComponent(`session|${c.hash}`)}`, { signal: AbortSignal.timeout(60_000) }).then((r) => r.json()).catch(() => null);
             if (got?.ok !== true) continue; // 확인 못 함 — 이번엔 건너뛰고 30분 뒤에
             if (got.item) { has.push(c.hash); continue; } // 이미 카드 있음 — 다음엔 조회 안 함
             if (add.length >= 20) break;
