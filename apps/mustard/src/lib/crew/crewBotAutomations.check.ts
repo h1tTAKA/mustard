@@ -83,8 +83,11 @@ const pre = takeResultHeader(botHome(bot))!;
 const head = pre.text;
 assert.ok(head.startsWith("[Mustard: since your last message, 12 automation results arrived.") && head.includes("(+2 earlier results)") && head.includes('"n0"'), "머리말·개수·이름 JSON 따옴표");
 assert.ok(!head.includes('"결과 0"') && head.includes('"결과 2"') && head.includes("가".repeat(390)) && !head.includes("가".repeat(401)), "최신 10개·400자·결과도 JSON 따옴표");
-assert.ok(takeResultHeader(botHome(bot)), "보내기 성공(mark) 전엔 다시 실림");
-pre.mark();
+assert.strictEqual(takeResultHeader(botHome(bot)), null, "보내는 중엔 다음 메시지에 또 안 실림");
+pre.release();
+const again = takeResultHeader(botHome(bot))!;
+assert.ok(again.text === head, "보내기 실패(release) 뒤엔 다시 실림");
+again.mark();
 assert.strictEqual(takeResultHeader(botHome(bot)), null, "mark 뒤엔 한 번만");
 assert.strictEqual(takeResultHeader(join(botHome(bot), "..", "nobody")), null, "봇 아님");
 // 결과 속 가짜 머리줄은 따옴표 안에 갇힘

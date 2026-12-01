@@ -510,6 +510,7 @@ export async function sendChat(root: string, id: string, text: string, images: {
     pre?.mark(); // 보낸 뒤에만 "보냄" — 보내기가 실패하면 다음 메시지에 다시 실림(리뷰)
     return { ok: true };
   } catch (e) {
+    pre?.release();
     const why = String((e as Error)?.message ?? e).slice(0, 400);
     pushItem(c, { k: "error", text: why }); setBusy(c, false); persist(c);
     return { ok: false, error: why };

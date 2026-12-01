@@ -81,7 +81,7 @@ export async function launch(bot: Bot, a: Automation, due: number | null, now = 
 function watch(bot: Bot, a: Automation, runId: string, chatId: string | undefined, startedAt: number, now: number) {
   const home = botHome(bot.id);
   const st = chatId ? chatState(home, chatId) : null;
-  if (!st) { if (now - startedAt > 60_000) finish(bot, a, runId, chatId, "failed", { reason: "run chat missing" }); return; }
+  if (!st) { if (now - startedAt > 10 * 60_000) finish(bot, a, runId, chatId, "failed", { reason: "run chat missing" }); return; } // 대화는 시작 직후 붙음 — 10분 넘게 없으면 시작 도중 꺼진 것
   const lastUser = st.items.map((i) => i.k).lastIndexOf("user");
   const after = st.items.slice(lastUser + 1);
   const end = [...after].reverse().find((i) => i.k === "done" || i.k === "error" || i.k === "stopped");
