@@ -866,7 +866,16 @@ async function snapshotAssigned() {
     for (const d of require("node:fs").readdirSync(join(nunopi, "crew"))) {
       try { const list = JSON.parse(readFileSync(join(nunopi, "crew", d, "triggers.json"), "utf8")); for (const t of list) if (t?.kind === "tracker-assigned" && t.enabled !== false) want.add(t.provider); } catch { /* 트리거 없는 레포 */ }
     }
-  } catch { return; }
+  } catch { /* Crew 폴더 없음 */ }
+  // #1408 봇 자동화 이벤트(Linear·Jira 나에게 배정)도 같은 목록을 읽음
+  const botsDir = process.env.MUSTARD_BOTS_DIR || join(nunopi, "bots");
+  try {
+    for (const d of require("node:fs").readdirSync(botsDir)) {
+      if (d.startsWith(".")) continue; // 휴지통(.deleted-*) 봇은 안 봄(리뷰)
+      try { const j = JSON.parse(readFileSync(join(botsDir, d, "automations.json"), "utf8")); for (const a of j.items || []) if (a?.enabled && a.when?.kind === "event" && (a.when.source === "linear" || a.when.source === "jira")) want.add(a.when.source); } catch { /* 자동화 없는 봇 */ }
+    }
+  } catch { /* 봇 폴더 없음 */ }
+  if (!want.size) return;
   for (const p of want) {
     const c = trackerClient(p);
     if (!c) continue;
