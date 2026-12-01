@@ -63,7 +63,7 @@ export default function BotChat({ bot, view, onCloseView, prefill, onPrefillTake
   return (
     <div className="relative min-h-0 flex-1 bg-white dark:bg-[var(--s-pane)]">
       <ChatSession key={chat.id} root={bot.home} meta={chat} providers={PROVIDERS} onMeta={(m) => setChat((c) => (c && c.id === chat.id ? { ...c, ...m } : c))} onAppCommand={appCommand} prefill={prefill} onPrefillTaken={onPrefillTaken}
-        emptyText={{ title: t("bots.chat.emptyTitle", { name: botName(t, bot) }), sub: botDesc(t, bot) }} />
+        emptyText={{ title: t("bots.chat.emptyTitle", { name: botName(t, bot) }), sub: botDesc(t, bot) || t("bots.chat.emptySub") }} />
     </div>
   );
 }
