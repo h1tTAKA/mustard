@@ -11,6 +11,7 @@ import { attachChat, beginRun, dueSlot, endRun, listAutomations, MISSED_GRACE_MS
 import { fetchEvents, whyFailed, type BotEvent, type EventWhen } from "./crewBotEvents";
 import { botHome, listBots, type Bot } from "./crewBots";
 import { tickTidy } from "./crewBotTidyRun";
+import { tickLook } from "./crewBotLookRun";
 
 const TICK_MS = 30_000, FIRST_MS = 15_000, WATCH_MAX_MS = 6 * 3600_000, LAUNCH_WAIT_MS = 60_000;
 const POLL_MS = 60_000, EVENTS_PER_RUN = 5, EVENT_RUNS_PER_HOUR = 6, CAPPED = "too many event runs this hour; waiting (is it waking itself?)";
@@ -30,6 +31,7 @@ export async function tick(now = Date.now()) {
   try {
     for (const bot of listBots()) {
       tickTidy(bot, now); // #1412 밤 기억 정리(기다리지 않음)
+      try { tickLook(bot, now); } catch (e) { console.error("[bots] look", bot.id, e); } // #1414 둘러보기(시작은 기다리지 않음)
       if (!existsSync(join(botHome(bot.id), "automations.json"))) continue;
       let items: Automation[];
       try { items = listAutomations(bot.id); } catch { continue; } // 깨진 파일 — 그 봇만 건너뜀

@@ -9,6 +9,7 @@ import { useFullscreen } from "@mustard/nunopi";
 import BotSidebar, { type BotProject } from "./BotSidebar";
 import BotInfo from "./BotInfo";
 import BotItems from "./BotItems";
+import BotSuggestions from "./BotSuggestions";
 import BotAutomations from "./BotAutomations";
 import BotChat from "./BotChat";
 import BotDialog, { type BotFields, type CreateResult } from "./BotDialog";
@@ -42,6 +43,8 @@ export default function BotHome({ modeSwitch, active, projects, onOpenProject }:
   const [tab, setTabState] = useState<Tab>(() => { try { const v = localStorage.getItem(TAB_KEY) as Tab; return TABS.includes(v) ? v : "items"; } catch { return "items"; } });
   // 가운데에 연 자동화 실행 대화(#1406) — 봇이 바뀌면 안 보임(botId로 짝지음)
   const [view, setView] = useState<{ botId: string; chatId: string } | null>(null);
+  // 제안 [시작](#1414) — Home Chat 입력창에 넣을 글(봇과 짝지음, seq로 같은 글도 다시)
+  const [prefill, setPrefill] = useState<{ botId: string; text: string; seq: number } | null>(null);
   const setTab = (v: Tab) => { setTabState(v); try { localStorage.setItem(TAB_KEY, v); } catch { /* ignore */ } };
   const toast = useToast();
   // 설정 중 봇이 사라지면(다른 창 삭제) 설정 상태도 비움 — 안 비우면 Esc가 막히고, 같은 id로 다시 만든 봇에 창이 저절로 열림(리뷰)
@@ -68,7 +71,7 @@ export default function BotHome({ modeSwitch, active, projects, onOpenProject }:
   const openNew = () => setCreating(true);
   const left = <BotSidebar bots={bots} error={error} selected={bot?.id ?? null} onSelect={pick} onNew={openNew} onRetry={reload} projects={projects} onOpenProject={onOpenProject} />;
   const center = bot ? (
-    <BotChat key={bot.id} bot={bot} view={view?.botId === bot.id ? view.chatId : null} onCloseView={() => setView(null)} /> // #1401 Home Chat
+    <BotChat key={bot.id} bot={bot} view={view?.botId === bot.id ? view.chatId : null} onCloseView={() => setView(null)} prefill={prefill?.botId === bot.id ? prefill : undefined} onPrefillTaken={() => setPrefill(null)} /> // #1401 Home Chat
 ) : bots && bots.length === 0 ? (
     // 봇 없음 — 가운데는 조용히 한 줄 + [새 봇](만들기는 창으로)
     <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
@@ -89,7 +92,12 @@ export default function BotHome({ modeSwitch, active, projects, onOpenProject }:
     <>
       <div role="tablist" className="flex shrink-0 items-center gap-1 border-b border-zinc-200 px-2 py-1.5 dark:border-zinc-800">{TABS.map(tabBtn)}</div>
       {tab === "items"
-        ? <BotItems key={bot.id} botId={bot.id} botName={botName(t, bot)} active={active} />
+        ? (
+          <div className="flex min-h-0 flex-1 flex-col">
+            <BotSuggestions key={bot.id} botId={bot.id} active={active} onStart={(text) => { setView(null); setPrefill({ botId: bot.id, text, seq: Date.now() }); }} />
+            <BotItems key={bot.id} botId={bot.id} botName={botName(t, bot)} active={active} />
+          </div>
+        )
         : tab === "auto" ? <BotAutomations key={bot.id} botId={bot.id} active={active} onOpenChat={(chatId) => setView({ botId: bot.id, chatId })} />
         : <BotInfo bot={bot} onDelete={remove} onEdit={() => setEditing(bot.id)} />}
     </>

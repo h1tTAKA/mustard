@@ -66,8 +66,9 @@ function buildRows(items: ChatItem[], open: Set<string>, unfoldAll: boolean): Ro
   return rows;
 }
 
-export default function ChatSession({ root, meta, providers, onMeta, onAppCommand }: {
+export default function ChatSession({ root, meta, providers, onMeta, onAppCommand, prefill, onPrefillTaken }: {
   root: string; meta: Meta; providers: typeof PROVIDERS; onMeta: (m: Partial<Meta>) => void; onAppCommand: (c: AppCommand) => void;
+  prefill?: { text: string; seq: number }; onPrefillTaken?: () => void; // #1414 밖에서 입력창에 넣을 글(봇 제안 [시작]) — 넣으면 바로 비움(다시 그려져도 또 안 들어가게)
 }) {
   const t = useT();
   const id = meta.id;
@@ -80,6 +81,7 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
   const [atBottom, setAtBottom] = useState(true);
   const [queue, setQueue] = useState<Queued[]>([]);
   const [draft, setDraft] = useState<string | undefined>(undefined);
+  useEffect(() => { if (prefill) { setDraft(prefill.text); onPrefillTaken?.(); } }, [prefill?.seq]); // eslint-disable-line react-hooks/exhaustive-deps, react-hooks/set-state-in-effect -- seq가 바뀔 때만 한 번
   const [note, setNote] = useState("");
   const [copied, setCopied] = useState<string | null>(null);
   const [find, setFind] = useState<{ q: string; idx: number; n: number } | null>(null);
@@ -264,14 +266,16 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
         <div key={i} className={`flex flex-col gap-1 rounded-lg border px-3 py-2 ${it.tone === "warn" ? "border-amber-500/30 bg-amber-500/[.06]" : "border-black/[.08] bg-zinc-50 dark:border-white/[.08] dark:bg-white/[.03]"}`}>
           <div className="flex min-w-0 items-center gap-1.5 text-[12px] text-zinc-500 dark:text-zinc-400">
             <IconClockPlay size={14} stroke={1.8} className={`shrink-0 ${it.tone === "warn" ? "text-amber-500" : ""}`} aria-hidden />
-            <span className="min-w-0 truncate font-medium text-zinc-700 dark:text-zinc-200">{it.code === "tidy" || it.code === "tidyOff" ? t("bots.tidy.title") : it.title}</span>
+            <span className="min-w-0 truncate font-medium text-zinc-700 dark:text-zinc-200">{it.code === "tidy" || it.code === "tidyOff" ? t("bots.tidy.title") : it.code === "look" || it.code === "lookOff" ? t("bots.look.title") : it.title}</span>
             <span className="shrink-0 tabular-nums">· {new Date(it.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span>
           </div>
           {it.code === "paused" ? <p className="text-[12.5px] text-zinc-600 dark:text-zinc-300">{t("bots.auto.pausedNote")}</p>
             : it.code === "tidy" ? <p className="text-[12.5px] text-zinc-600 dark:text-zinc-300">{t("bots.tidy.note", { merged: it.text.split(",")[0] ?? 0, retired: it.text.split(",")[1] ?? 0 })}</p>
             : it.code === "tidyOff" ? <p className="text-[12.5px] text-zinc-600 dark:text-zinc-300">{t("bots.tidy.offNote", { why: it.text })}</p>
+            : it.code === "look" ? <p className="text-[12.5px] text-zinc-600 dark:text-zinc-300">{t("bots.look.note", { n: it.text })}</p>
+            : it.code === "lookOff" ? <p className="text-[12.5px] text-zinc-600 dark:text-zinc-300">{t("bots.look.offNote", { why: it.text })}</p>
             : it.text && <div className="max-h-60 overflow-y-auto text-[13px] leading-relaxed text-zinc-700 [overflow-wrap:anywhere] dark:text-zinc-200">{it.tone === "warn" ? <span className="whitespace-pre-wrap">{t("bots.auto.failedNote", { why: it.text })}</span> : <Markdown>{it.text}</Markdown>}</div>}
-          {it.tone !== "warn" && it.code !== "tidy" && <p className="text-[11px] text-zinc-400 dark:text-zinc-500">{t("bots.auto.noteHint")}</p>}
+          {it.tone !== "warn" && it.code !== "tidy" && it.code !== "look" && <p className="text-[11px] text-zinc-400 dark:text-zinc-500">{t("bots.auto.noteHint")}</p>}
         </div>);
       case "stopped": return <div key={i} className="text-[12.5px] text-zinc-400 dark:text-zinc-500">{t("achat.stopped")}</div>;
       case "bg": return <div key={i} className="truncate text-[12.5px] text-zinc-400 dark:text-zinc-500">{t(it.state === "failed" ? "achat.bgFailed" : it.state === "stopped" ? "achat.bgStopped" : "achat.bgDone")}{it.text && ` · ${it.text}`}</div>;
