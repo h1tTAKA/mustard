@@ -2,7 +2,7 @@
 import assert from "node:assert";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { applyOps, commitTidy, derived, isProtected, parseOps, readMemory, readTidy, setTidyMode, tidyInput, undoTidy, writeTidy } from "./crewBotTidy.ts";
+import { applyOps, commitTidy, isProtected, parseOps, readMemory, readTidy, setTidyMode, tidyInput, undoTidy, writeTidy } from "./crewBotTidy.ts";
 import { applyBotOp, botHome } from "./crewBots.ts";
 
 assert.ok(process.env.MUSTARD_CREW_DIR && process.env.MUSTARD_BOTS_DIR, "임시 디렉터리 둘 다 필수(실 데이터 보호)");
@@ -33,30 +33,24 @@ assert.ok(fenced.facts === 3 && fenced.refs.size === 2 && fenced.text.includes("
 assert.ok(isProtected("- 2026-01-01 Always run tests first") && isProtected("decision: use SQLite") && !isProtected("- 2026-01-01 The always-on server"), "보호 판정");
 
 // 답 읽기
-assert.deepStrictEqual(parseOps('ok {"merge":[{"refs":["L5#x","L6#y"],"text":"t"}],"retire":[{"ref":"L10#z","why":"old"}]} done'), { merge: [{ refs: ["L5#x", "L6#y"], text: "t" }], retire: [{ ref: "L10#z", why: "old" }] });
+assert.deepStrictEqual(parseOps('ok {"merge":[{"keep":"L5#x","drop":["L6#y"]}],"retire":[{"ref":"L10#z","why":"old"}]} done'), { merge: [{ keep: "L5#x", drop: ["L6#y"] }], retire: [{ ref: "L10#z", why: "old" }] });
 assert.throws(() => parseOps("nothing"), /noJson/);
 assert.strictEqual(applyOps(mem, { merge: [], retire: [] }, "2026-12-02"), null, "할 것 없음");
 
-// 적용 — 합친 줄은 첫 자리에 오늘 날짜로, 뺀 줄은 archive
-const r = applyOps(mem, { merge: [{ refs: [ref(6), ref(5)], text: "- 2026-11-28 Repo uses pnpm workspaces" }], retire: [{ ref: ref(10), why: "staging removed" }] }, "2026-12-02")!;
+// 적용 — 남길 줄(keep)은 그대로, 뺀 줄은 archive
+const r = applyOps(mem, { merge: [{ keep: ref(6), drop: [ref(5)] }], retire: [{ ref: ref(10), why: "staging removed" }] }, "2026-12-02")!;
 const after = r.after.split("\n");
-assert.strictEqual(after[4], "- 2026-11-28 Repo uses pnpm workspaces", "첫 ref 자리, 날짜는 합친 줄 중 최근 것·글머리는 앱이 붙임");
-assert.ok(!r.after.includes("Project uses pnpm") && !r.after.includes("staging") && r.after.includes("ghp_") && r.after.includes("| table"), "뺀 줄만 빠짐, 나머지 그대로");
-assert.ok(r.merged === 1 && r.retired === 1 && r.archive.length === 3 && r.archive[2].includes("retired (staging removed)"));
+assert.strictEqual(after[4], "- 2026-11-27 Project uses pnpm workspaces", "남길 줄은 글자 그대로(새 글 없음)");
+assert.ok(!r.after.includes("Repo uses pnpm") && !r.after.includes("staging") && r.after.includes("ghp_") && r.after.includes("| table"), "뺀 줄만 빠짐, 나머지 그대로");
+assert.ok(r.merged === 1 && r.retired === 1 && r.archive.length === 2 && r.archive[0].includes('merged into "- 2026-11-27 Project uses pnpm workspaces": - 2026-11-28 Repo uses pnpm') && r.archive[1].includes("retired (staging removed)"));
 
 // 거절
 assert.throws(() => applyOps(mem, { merge: [], retire: [{ ref: "L4#0000", why: "" }] }, "d"), /unknownRef/, "보호 줄");
 assert.throws(() => applyOps(mem, { merge: [], retire: [{ ref: ref(5).replace(/#.*/, "#ffff"), why: "" }] }, "d"), /unknownRef/, "지문 안 맞음(그사이 바뀜)");
-assert.throws(() => applyOps(mem, { merge: [{ refs: [ref(5), ref(6)], text: "Repo uses pnpm" }], retire: [{ ref: ref(5), why: "" }] }, "d"), /refTwice/);
-assert.throws(() => applyOps(mem, { merge: [{ refs: [ref(5)], text: "x" }], retire: [] }, "d"), /mergeNeedsTwo/);
-assert.throws(() => applyOps(mem, { merge: [{ refs: [ref(5), ref(6)], text: "key sk-abcdefghijklmnopqrstu" }], retire: [] }, "d"), /secret/);
+assert.throws(() => applyOps(mem, { merge: [{ keep: ref(6), drop: [ref(5)] }], retire: [{ ref: ref(5), why: "" }] }, "d"), /refTwice/);
+assert.throws(() => applyOps(mem, { merge: [{ keep: ref(5), drop: [] }], retire: [] }, "d"), /mergeNeedsTwo/);
+assert.throws(() => applyOps(mem, { merge: [{ keep: "L4#0000", drop: [ref(5)] }], retire: [] }, "d"), /unknownRef/, "보호 줄은 keep도 못 함");
 assert.throws(() => applyOps(mem, { merge: [], retire: [ref(5), ref(6), ref(9)].map((x) => ({ ref: x, why: "" })) }, "d"), /tooManyRemoved/, "8줄의 25% = 2줄까지");
-assert.throws(() => applyOps(mem, { merge: [{ refs: [ref(5), ref(6)], text: "always use npm" }], retire: [] }, "d"), /mergeProtected/, "정리가 규칙 줄을 만들지 못함");
-assert.throws(() => applyOps(mem, { merge: [{ refs: [ref(5), ref(6)], text: "Deploy key lives in the staging vault" }], retire: [] }, "d"), /mergeNotDerived/, "원래 줄과 상관없는 글은 거절");
-assert.throws(() => applyOps(mem, { merge: [{ refs: [ref(5), ref(6)], text: "Repo uses npm workspaces" }], retire: [] }, "d"), /mergeNotDerived/, "낱말이 바뀌면(pnpm → npm) 거절");
-assert.ok(derived("Repo and project use pnpm workspaces", ["- 2026-11-28 Repo uses pnpm", "- 2026-11-27 Project uses pnpm workspaces"]) === false, "use(새 낱말)는 거절 — 원래 낱말만");
-assert.ok(derived("Repo and project uses pnpm workspaces", ["- 2026-11-28 Repo uses pnpm", "- 2026-11-27 Project uses pnpm workspaces"]), "이음말 and는 허용");
-assert.ok(derived("레포는 pnpm 워크스페이스를 씀", ["- 2026-11-28 레포는 pnpm을 씀", "- 2026-11-27 프로젝트는 pnpm 워크스페이스를 씀"]), "한국어는 원래 글 안에 있으면 통과");
 
 // 파일 — 적용·archive·되돌리기
 writeFileSync(join(botHome(bot), "MEMORY.md"), mem);

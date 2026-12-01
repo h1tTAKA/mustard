@@ -1,4 +1,4 @@
-// 봇 기억 정리(#1412 H6c) — MEMORY.md의 겹친 줄 합치기·낡은 줄 빼기. 서버 전용.
+// 봇 기억 정리(#1412 H6c) — MEMORY.md의 겹친 줄 정리(한 줄만 남김)·낡은 줄 빼기. 서버 전용. 정리는 줄을 빼기만 함 — 새 글은 안 씀.
 // AI에겐 줄마다 ref(L<줄번호>#<지문 4자>)를 붙여 보여 주고, 답은 ref 연산 JSON만 받음(파일 전체를 다시 쓰게 하지 않음 — 몰래 바꾸거나 잃지 않게).
 // 앱이 검증: ref·지문 맞음, 보호 줄(주인 규칙·선호·결정)·비밀 줄 아님, 빼는 줄 ≤ 25%. 뺀 줄은 memory/archive.md로. 되돌리기는 정리 직후 그대로일 때만.
 import { createHash } from "node:crypto";
@@ -9,10 +9,10 @@ import { botHome, listBots } from "./crewBots.ts";
 export type TidyMode = "night" | "week" | "off";
 export type TidyEntry = { at: number; merged: number; retired: number; before: string; after: string; undone?: boolean };
 export type TidyState = { mode: TidyMode; lastAt: number; lastDay: string; failStreak: number; error?: string; ownerCounts?: Record<string, number>; history: TidyEntry[] }; // ownerCounts = 마지막 정리 때 대화별 주인 메시지 수
-export type TidyOps = { merge: { refs: string[]; text: string }[]; retire: { ref: string; why: string }[] };
+// merge = 겹친 줄 중 가장 잘 쓴 한 줄(keep)을 그대로 두고 나머지(drop)를 뺌 — AI가 새 글을 쓰지 못함(리뷰: 새로 쓴 글은 사실이 몰래 바뀌는지 가려낼 수 없음)
+export type TidyOps = { merge: { keep: string; drop: string[] }[]; retire: { ref: string; why: string }[] };
 
 export const MIN_FACTS = 5, MAX_REMOVE = 0.25, HISTORY_KEEP = 14, FAIL_STOP = 5;
-const TEXT_MAX = 400;
 
 // 사실 줄 = 제목·표·코드 울타리·주석·구분선·빈 줄이 아닌 줄
 const isFact = (l: string) => !!l.trim() && !/^\s*(#|\||```|<!--|---|\*\*\*|===)/.test(l);
@@ -51,22 +51,9 @@ export function parseOps(answer: string): TidyOps {
   try { j = JSON.parse(answer.slice(a, b + 1)); } catch { throw new Error("badJson"); }
   const arr = (v: unknown) => (Array.isArray(v) ? v : []);
   return {
-    merge: arr(j.merge).map((m) => ({ refs: arr((m as Record<string, unknown>)?.refs).map(String), text: String((m as Record<string, unknown>)?.text ?? "") })),
+    merge: arr(j.merge).map((m) => ({ keep: String((m as Record<string, unknown>)?.keep ?? ""), drop: arr((m as Record<string, unknown>)?.drop).map(String) })),
     retire: arr(j.retire).map((r) => ({ ref: String((r as Record<string, unknown>)?.ref ?? ""), why: String((r as Record<string, unknown>)?.why ?? "").slice(0, 200) })),
   };
-}
-
-// 합친 글이 원래 줄들에서 나왔나 — 글자 두 개씩 묶음(언어 무관)의 70% 이상이 원래 줄들에 있어야 함
-const grams = (t: string) => { const x = t.toLowerCase().replace(/^(?:[-*]\s+)?(?:\d{4}-\d{2}-\d{2}\s+)?/, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim(); const g = new Set<string>(); for (let i = 0; i < x.length - 1; i++) g.add(x.slice(i, i + 2)); return g; };
-// + 낱말 검사: 원래 줄에 없는 낱말은 이음말(and·both·also…)만 허용 — 숫자·이름·버전이 바뀌면 거절(pnpm → npm 같은, 리뷰).
-// 빈칸으로 안 나뉘는 말(한·중·일)은 원래 줄 글 안에 들어 있으면 통과.
-const GLUE = new Set(["and", "or", "the", "a", "an", "of", "in", "on", "for", "to", "with", "both", "also", "but", "is", "are", "was", "were", "be", "it", "its", "as", "by", "at", "from", "that", "this", "which", "not", "no", "all", "each", "only", "now"]);
-const wordsOf = (t: string) => t.toLowerCase().replace(/^(?:[-*]\s+)?(?:\d{4}-\d{2}-\d{2}\s+)?/, "").match(/[\p{L}\p{N}][\p{L}\p{N}._/-]*/gu) ?? [];
-export function derived(text: string, sources: string[]): boolean {
-  const t = grams(text), src = new Set(sources.flatMap((l) => [...grams(l)]));
-  if (!t.size || [...t].filter((x) => src.has(x)).length / t.size < 0.7) return false;
-  const srcWords = new Set(sources.flatMap(wordsOf)), srcText = sources.join(" ").toLowerCase();
-  return wordsOf(text).every((w) => srcWords.has(w) || GLUE.has(w) || (/[^\x00-\x7f]/.test(w) && srcText.includes(w)));
 }
 
 // 연산 적용(순수). 결과 null = 할 것 없음. 틀리면 throw(코드 = 실패 이유).
@@ -82,19 +69,11 @@ export function applyOps(memory: string, ops: TidyOps, today: string): { after: 
     used.add(ref);
     return i;
   };
-  const drop = new Set<number>(), put = new Map<number, string>(), archive: string[] = [];
+  const drop = new Set<number>(), archive: string[] = [];
   for (const m of ops.merge) {
-    const text = m.text.replace(/\s+/g, " ").trim().replace(/^(?:[-*]\s+)?(?:\d{4}-\d{2}-\d{2}\s+)?/, ""); // 날짜·글머리는 앱이 붙임
-    if (m.refs.length < 2) throw new Error("mergeNeedsTwo");
-    if (!text || text.length > TEXT_MAX) throw new Error("mergeText");
-    if (isSecret(text)) throw new Error("secret");
-    if (isProtected(text)) throw new Error("mergeProtected"); // 정리가 새 규칙·선호 줄을 만들지 못하게(리뷰)
-    const idx = m.refs.map(take).sort((x, y) => x - y);
-    if (!derived(text, idx.map((i) => lines[i]))) throw new Error("mergeNotDerived"); // 합친 글은 원래 줄들에서 나와야 함 — 새 사실 끼워 넣기 방지(리뷰)
-    const date = idx.map((i) => /\d{4}-\d{2}-\d{2}/.exec(lines[i])?.[0] ?? "").sort().at(-1) || today; // 합친 줄 중 가장 최근 날짜(정리한 날 아님, 리뷰)
-    put.set(idx[0], `- ${date} ${text}`);
-    for (const i of idx.slice(1)) drop.add(i);
-    for (const i of idx) archive.push(`- ${today} merged into ${JSON.stringify(text)}: ${lines[i].trim()}`);
+    if (!m.drop.length) throw new Error("mergeNeedsTwo");
+    const k = take(m.keep);
+    for (const i of m.drop.map(take)) { drop.add(i); archive.push(`- ${today} merged into ${JSON.stringify(lines[k].trim())}: ${lines[i].trim()}`); }
   }
   for (const r of ops.retire) {
     const i = take(r.ref);
@@ -102,7 +81,7 @@ export function applyOps(memory: string, ops: TidyOps, today: string): { after: 
     archive.push(`- ${today} retired${r.why ? ` (${r.why.replace(/\s+/g, " ").trim()})` : ""}: ${lines[i].trim()}`);
   }
   if (drop.size > Math.floor(facts * MAX_REMOVE)) throw new Error("tooManyRemoved");
-  const after = lines.flatMap((l, i) => (drop.has(i) ? [] : [put.get(i) ?? l])).join("\n");
+  const after = lines.filter((_, i) => !drop.has(i)).join("\n");
   return { after, archive, merged: ops.merge.length, retired: ops.retire.length };
 }
 
