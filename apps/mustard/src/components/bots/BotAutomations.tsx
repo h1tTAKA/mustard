@@ -16,6 +16,11 @@ type T = ReturnType<typeof useT>;
 // 언제 요약 — "평일 09:00, 14:00" / "3시간마다 · 08:00–20:00" / "12월 2일 오전 9:00"
 function whenText(t: T, w: When): string {
   if (w.kind === "once") return w.at ? when(w.at) : t("bots.auto.badWhen"); // at 0 = 손으로 고친 파일의 틀린 언제(멈춤)
+  if (w.kind === "event") { // #1408 "GitHub o/r · 새 이슈 · "@mustard" 포함" / "Linear · 나에게 배정"
+    const what = w.source === "github" && w.event === "labeled" ? t("bots.auto.ev.labeled", { label: w.label ?? "" }) : t(`bots.auto.ev.${w.event}`);
+    const src = w.source === "github" ? `GitHub ${w.repo}` : w.source === "linear" ? "Linear" : "Jira";
+    return [w.once ? t("bots.auto.ev.wait") : "", src, what, w.source === "github" && w.branch ? w.branch : "", w.contains ? t("bots.auto.ev.contains", { text: w.contains }) : ""].filter(Boolean).join(" · ");
+  }
   const names = t("bots.auto.dayNames").split(",");
   const d = w.days.join("");
   const days = d === "0123456" ? "" : d === "12345" ? t("bots.auto.weekdays") : d === "06" ? t("bots.auto.weekends") : w.days.map((x) => names[x]).join("·");
@@ -44,6 +49,7 @@ const running = (a: Automation) => a.runs.some((r) => r.status === "running");
 // 목록 둘째 줄 — 실행 중 / 다음 시각 / 멈춘 이유
 function stateText(t: T, a: Row): string {
   if (running(a)) return t("bots.auto.run.running");
+  if (a.enabled && a.when.kind === "event") return a.error ? t("bots.auto.ev.error", { why: a.error }) : a.when.once && a.when.until ? t("bots.auto.ev.until", { at: when(a.when.until) }) : t("bots.auto.ev.waiting");
   if (a.enabled) return a.nextAt ? t("bots.auto.next", { at: when(a.nextAt) }) : "";
   return t(`bots.auto.paused.${a.paused ?? "manual"}`);
 }

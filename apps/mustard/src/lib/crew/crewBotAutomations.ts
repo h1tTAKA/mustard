@@ -1,5 +1,5 @@
 // 봇 자동화(#1406 H6) — 봇 폴더의 automations.json. 서버 전용.
-// 자동화 = 이름 · 할 일 글(prompt) · 언제(when) · 켜짐 · 실행 기록. 언제 = 매일(요일·시각 여러 개) / N시간마다(시작~끝) / 한 번.
+// 자동화 = 이름 · 할 일 글(prompt) · 언제(when) · 켜짐 · 실행 기록. 언제 = 매일(요일·시각 여러 개) / N시간마다(시작~끝) / 한 번 / 이벤트(#1408).
 // 시각은 컴퓨터 로컬. since(이 시각 이후 슬롯만 — 켤 때·바꿀 때 = 지금)와 last(마지막으로 처리한 슬롯)로 옛 슬롯 폭주·중복을 막음.
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
@@ -9,7 +9,12 @@ import { botHome, listBots } from "./crewBots.ts";
 export type When =
   | { kind: "daily"; times: string[]; days: number[] }            // days: 0=일 … 6=토
   | { kind: "every"; hours: number; start: string; end: string; days: number[] }
-  | { kind: "once"; at: number };
+  | { kind: "once"; at: number }
+  // #1408 이벤트 — GitHub(gh 폴링)·트래커(나에게 배정). once = 다음 한 번만(대기), until = 대기 마감(그때까지 없으면 "안 생김"으로 한 번)
+  | { kind: "event"; source: "github"; repo: string; event: GithubEvent; label?: string; branch?: string; contains?: string; once?: boolean; until?: number }
+  | { kind: "event"; source: "linear" | "jira"; event: "assigned"; contains?: string; once?: boolean; until?: number };
+export const GITHUB_EVENTS = ["issue_opened", "pr_opened", "comment", "ci_failed", "pr_merged", "labeled"] as const;
+export type GithubEvent = (typeof GITHUB_EVENTS)[number];
 export type RunStatus = "running" | "done" | "quiet" | "skipped" | "failed"; // quiet = 할 말 없음(NO_REPLY)
 export type AutomationRun = { id: string; due: number; at: number; status: RunStatus; reason?: string; chatId?: string; result?: string; endedAt?: number; manual?: boolean; carried?: boolean };
 export type Automation = {
@@ -17,9 +22,10 @@ export type Automation = {
   createdAt: number; updatedAt: number; since: number; last: number; failStreak: number;
   paused?: "failing" | "ended"; // 스스로 멈춘 이유(연속 실패·한 번 실행 끝)
   runs: AutomationRun[];
+  seen?: string[]; primed?: boolean; error?: string; // #1408 이벤트 — 본 id(최근 300)·처음 보기 끝남·마지막 조회 실패 한 줄
 };
 
-export const MAX_AUTOMATIONS = 20, RUNS_KEEP = 50, ONCE_MAX_DAYS = 90, FAIL_STOP = 5, MISSED_GRACE_MS = 60 * 60_000;
+export const MAX_AUTOMATIONS = 20, RUNS_KEEP = 50, ONCE_MAX_DAYS = 90, FAIL_STOP = 5, MISSED_GRACE_MS = 60 * 60_000, WAIT_DEFAULT_DAYS = 30, SEEN_KEEP = 300;
 const NAME_MAX = 80, PROMPT_MAX = 4000, RESULT_MAX = 8000, DAY = 86_400_000;
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6];
@@ -56,8 +62,38 @@ export function cleanWhen(w: unknown, now: number): When {
     if (at > now + ONCE_MAX_DAYS * DAY) throw new Error(`once can be at most ${ONCE_MAX_DAYS} days ahead`);
     return { kind: "once", at };
   }
-  throw new Error("when.kind must be daily, every or once");
+  if (o.kind === "event") {
+    const opt = (v: unknown, max: number, what: string) => {
+      if (v === undefined || v === "") return undefined;
+      const x = typeof v === "string" ? v.trim() : "";
+      if (!x || x.length > max) throw new Error(`${what} must be text up to ${max} characters`);
+      return x;
+    };
+    const contains = opt(o.contains, 200, "contains");
+    const once = o.once === true;
+    let until: number | undefined;
+    if (once) { // 대기 — 마감 기본 30일, 최대 90일
+      until = o.until === undefined ? now + WAIT_DEFAULT_DAYS * DAY : typeof o.until === "string" ? new Date(o.until).getTime() : Number(o.until);
+      if (!Number.isFinite(until) || until <= now) throw new Error("until must be a future time");
+      if (until > now + ONCE_MAX_DAYS * DAY) throw new Error(`until can be at most ${ONCE_MAX_DAYS} days ahead`);
+    }
+    const tail = { ...(contains ? { contains } : {}), ...(once ? { once, until } : {}) };
+    if (o.source === "linear" || o.source === "jira") {
+      if (o.event !== "assigned") throw new Error(`${o.source} events: assigned`);
+      return { kind: "event", source: o.source, event: "assigned", ...tail };
+    }
+    if (o.source !== "github") throw new Error("event source must be github, linear or jira");
+    const repo = typeof o.repo === "string" ? o.repo.trim().replace(/^https:\/\/github\.com\//, "").replace(/\.git$|\/$/g, "") : "";
+    if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) throw new Error("github events need repo as owner/name");
+    if (!GITHUB_EVENTS.includes(o.event as GithubEvent)) throw new Error(`github event must be one of ${GITHUB_EVENTS.join(", ")}`);
+    const label = opt(o.label, 100, "label"), branch = opt(o.branch, 200, "branch");
+    if (o.event === "labeled" && !label) throw new Error("labeled needs a label");
+    return { kind: "event", source: "github", repo, event: o.event as GithubEvent, ...(o.event === "labeled" ? { label } : {}), ...(o.event === "ci_failed" && branch ? { branch } : {}), ...tail };
+  }
+  throw new Error("when.kind must be daily, every, once or event");
 }
+// 한 번 하면 끝나는 것 — 한 번(once)·대기(이벤트 once)
+export const oneShot = (w: When) => w.kind === "once" || (w.kind === "event" && !!w.once);
 
 const minutes = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3));
 const atLocal = (day: Date, min: number) => new Date(day.getFullYear(), day.getMonth(), day.getDate(), Math.floor(min / 60), min % 60).getTime();
@@ -66,6 +102,7 @@ const atLocal = (day: Date, min: number) => new Date(day.getFullYear(), day.getM
 // 한계: 서머타임으로 없는 시각은 Date가 앞으로 밀어 줌, 겹친 시각은 첫 번째 — 따로 처리 안 함(참고 제품과 같은 결과).
 export function nextAfter(w: When, t: number): number | null {
   if (w.kind === "once") return w.at > t ? w.at : null;
+  if (w.kind === "event") return w.once && w.until && w.until > t ? w.until : null; // 이벤트는 시각이 없음 — 대기만 마감이 슬롯(그때까지 안 생기면 실행)
   const mins = w.kind === "daily" ? w.times.map(minutes) : (() => { const out: number[] = []; for (let m = minutes(w.start); m <= minutes(w.end); m += w.hours * 60) out.push(m); return out; })();
   const d0 = new Date(t);
   for (let i = 0; i <= 8; i++) {
@@ -91,6 +128,7 @@ function whenOk(w: unknown): w is When {
   if (o.kind === "daily") return Array.isArray(o.times) && o.times.length > 0 && o.times.every((t) => typeof t === "string" && HHMM.test(t)) && intList(o.days);
   if (o.kind === "every") return Number.isInteger(o.hours) && (o.hours as number) >= 1 && typeof o.start === "string" && HHMM.test(o.start) && typeof o.end === "string" && HHMM.test(o.end) && intList(o.days);
   if (o.kind === "once") return Number.isFinite(o.at);
+  if (o.kind === "event") return (o.source === "github" && typeof o.repo === "string" && GITHUB_EVENTS.includes(o.event as GithubEvent)) || ((o.source === "linear" || o.source === "jira") && o.event === "assigned");
   return false;
 }
 
@@ -109,6 +147,7 @@ function read(bot: string): Store {
       createdAt: Number(a.createdAt) || 0, updatedAt: Number(a.updatedAt) || 0,
       since: Number(a.since) || 0, last: Number(a.last) || 0, failStreak: Number(a.failStreak) || 0,
       runs: Array.isArray(a.runs) ? a.runs.filter((r) => r && typeof r.id === "string") : [],
+      ...(Array.isArray(a.seen) ? { seen: a.seen.filter((x): x is string => typeof x === "string").slice(-SEEN_KEEP) } : {}),
     }));
     return { items };
   } catch { throw new Error("automations.json unreadable"); } // 깨진 파일 위에 빈 목록을 덮어쓰지 않음
@@ -139,13 +178,14 @@ export function applyAutomationOp(bot: string, op: AutomationOp, now = Date.now(
   if (op.op !== "set") throw new Error("unknown op");
   if (op.name !== undefined) { const n = line(op.name); if (!n) throw new Error("name required"); a.name = n; }
   if (op.prompt !== undefined) { const p = clip(op.prompt, PROMPT_MAX); if (!p) throw new Error("prompt required"); a.prompt = p; }
-  if (op.when !== undefined) { a.when = cleanWhen(op.when, now); a.since = now; a.last = 0; delete a.paused; } // 언제가 바뀌면 지금부터(옛 슬롯 안 따라잡음)
+  if (op.when !== undefined) { a.when = cleanWhen(op.when, now); a.since = now; a.last = 0; delete a.paused; delete a.seen; delete a.primed; delete a.error; } // 언제가 바뀌면 지금부터(옛 슬롯·이벤트 안 따라잡음)
   if (op.enabled !== undefined) {
     const on = op.enabled === true;
     if (on && a.paused === "ended") throw new Error("this one-time automation already ran; add a new one");
     if (on && a.when.kind === "once" && a.when.at === 0) throw new Error("this automation's when is invalid; set a new when"); // 손으로 고친 틀린 언제(리뷰)
     if (on && a.when.kind === "once" && a.when.at <= now) throw new Error("this one-time automation's time has passed; set a new when"); // 켜도 다음 시각이 없어 조용히 안 돎(리뷰)
-    if (on && !a.enabled) { a.since = now; a.failStreak = 0; delete a.paused; } // 다시 켜면 멈춘 동안 슬롯은 건너뜀
+    if (on && a.when.kind === "event" && a.when.once && (a.when.until ?? 0) <= now) throw new Error("this wait's deadline has passed; set a new when");
+    if (on && !a.enabled) { a.since = now; a.failStreak = 0; delete a.paused; delete a.primed; } // 다시 켜면 멈춘 동안 슬롯·이벤트는 건너뜀(이벤트는 처음 보기부터)
     a.enabled = on;
   }
   a.updatedAt = now;
@@ -169,8 +209,8 @@ export function beginRun(bot: string, id: string, due: number | null, now: numbe
     if (due !== null) a.last = Math.max(a.last, due);
     const r: AutomationRun = { id: `r_${randomUUID().slice(0, 8)}`, due: due ?? now, at: now, status: skip ? "skipped" : "running", ...(skip ? { reason: skip, endedAt: now } : {}), ...(due === null ? { manual: true } : {}) };
     a.runs.push(r);
-    // 한 번 자동화는 슬롯을 처리하면(건너뜀 포함) 끝 — 놓쳐 건너뛴 것도 다시 오지 않음
-    if (due !== null && a.when.kind === "once") { a.enabled = false; a.paused = "ended"; }
+    // 한 번·대기 자동화는 슬롯(대기는 이벤트나 마감)을 처리하면(건너뜀 포함) 끝 — 놓쳐 건너뛴 것도 다시 오지 않음
+    if (due !== null && oneShot(a.when)) { a.enabled = false; a.paused = "ended"; }
     return r;
   });
 }
@@ -188,6 +228,14 @@ export function endRun(bot: string, id: string, runId: string, status: Exclude<R
     a.failStreak = status === "failed" ? a.failStreak + 1 : 0;
     if (a.failStreak >= FAIL_STOP && a.enabled) { a.enabled = false; a.paused = "failing"; return { stopped: true }; }
     return { stopped: false };
+  });
+}
+// #1408 이벤트 조회 결과 — 본 id 더하기(최근 300), 처음 보기 끝, 조회 실패 한 줄(null = 지움)
+export function noteEvents(bot: string, id: string, n: { seen?: string[]; primed?: boolean; error?: string | null }) {
+  mutate(bot, id, (a) => {
+    if (n.seen?.length) a.seen = [...new Set([...(a.seen ?? []), ...n.seen])].slice(-SEEN_KEEP);
+    if (n.primed) a.primed = true;
+    if (n.error === null) delete a.error; else if (n.error) a.error = n.error.slice(0, 300);
   });
 }
 export function markCarried(bot: string, id: string, runIds: string[]) {
