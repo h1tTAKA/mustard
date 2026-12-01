@@ -871,6 +871,7 @@ async function snapshotAssigned() {
   const botsDir = process.env.MUSTARD_BOTS_DIR || join(nunopi, "bots");
   try {
     for (const d of require("node:fs").readdirSync(botsDir)) {
+      if (d.startsWith(".")) continue; // 휴지통(.deleted-*) 봇은 안 봄(리뷰)
       try { const j = JSON.parse(readFileSync(join(botsDir, d, "automations.json"), "utf8")); for (const a of j.items || []) if (a?.enabled && a.when?.kind === "event" && (a.when.source === "linear" || a.when.source === "jira")) want.add(a.when.source); } catch { /* 자동화 없는 봇 */ }
     }
   } catch { /* 봇 폴더 없음 */ }

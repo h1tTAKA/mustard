@@ -24,6 +24,7 @@ assert.throws(() => cleanWhen({ kind: "cron" }, mon), /daily, every, once or eve
 // ── 이벤트 when(#1408) ──
 assert.deepStrictEqual(cleanWhen({ kind: "event", source: "github", repo: "https://github.com/o/r.git", event: "issue_opened", contains: " @mustard ", label: "x" }, mon), { kind: "event", source: "github", repo: "o/r", event: "issue_opened", contains: "@mustard" }, "주소 → owner/name, 이 이벤트에 안 맞는 칸 버림");
 assert.throws(() => cleanWhen({ kind: "event", source: "github", repo: "o", event: "issue_opened" }, mon), /owner\/name/);
+assert.throws(() => cleanWhen({ kind: "event", source: "github", repo: "../user", event: "comment" }, mon), /owner\/name/, ".. 경로 거절");
 assert.throws(() => cleanWhen({ kind: "event", source: "github", repo: "o/r", event: "push" }, mon), /one of/);
 assert.throws(() => cleanWhen({ kind: "event", source: "github", repo: "o/r", event: "labeled" }, mon), /needs a label/);
 assert.throws(() => cleanWhen({ kind: "event", source: "slack", event: "x" }, mon), /github, linear or jira/);
@@ -85,7 +86,9 @@ let e1 = listAutomations(bot).find((x) => x.id === ev.id)!;
 assert.ok(e1.primed && e1.seen?.join() === "i1,i2" && e1.error === "gh not logged in" && dueSlot(e1, mon + 1e9) === null);
 noteEvents(bot, ev.id, { seen: ["i2", "i3"], error: null });
 e1 = listAutomations(bot).find((x) => x.id === ev.id)!;
-assert.ok(e1.seen?.join() === "i1,i2,i3" && !e1.error, "본 것 합침(중복 없음)·실패 지움");
+assert.ok(e1.seen?.join() === "i1,i2,i3" && !e1.error, "본 것 합침(중복 없음, 다시 본 건 끝으로)·실패 지움");
+noteEvents(bot, ev.id, { seen: ["i1"] }); noteEvents(bot, ev.id, { unseen: ["i2"] });
+assert.strictEqual(listAutomations(bot).find((x) => x.id === ev.id)!.seen?.join(), "i3,i1", "다시 본 건 끝으로, unseen은 뺌");
 applyAutomationOp(bot, { op: "set", id: ev.id, enabled: false }, mon);
 e1 = applyAutomationOp(bot, { op: "set", id: ev.id, enabled: true }, mon + 5)!;
 assert.ok(!e1.primed, "다시 켜면 처음 보기부터(꺼진 동안 생긴 건 안 돎)");

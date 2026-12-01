@@ -84,7 +84,7 @@ export function cleanWhen(w: unknown, now: number): When {
     }
     if (o.source !== "github") throw new Error("event source must be github, linear or jira");
     const repo = typeof o.repo === "string" ? o.repo.trim().replace(/^https:\/\/github\.com\//, "").replace(/\.git$|\/$/g, "") : "";
-    if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) throw new Error("github events need repo as owner/name");
+    if (!repoOk(repo)) throw new Error("github events need repo as owner/name");
     if (!GITHUB_EVENTS.includes(o.event as GithubEvent)) throw new Error(`github event must be one of ${GITHUB_EVENTS.join(", ")}`);
     const label = opt(o.label, 100, "label"), branch = opt(o.branch, 200, "branch");
     if (o.event === "labeled" && !label) throw new Error("labeled needs a label");
@@ -92,6 +92,8 @@ export function cleanWhen(w: unknown, now: number): When {
   }
   throw new Error("when.kind must be daily, every, once or event");
 }
+// owner/name — "."·".."는 안 됨(gh api 경로에 들어감, 리뷰)
+const repoOk = (r: unknown) => typeof r === "string" && /^[\w.-]+\/[\w.-]+$/.test(r) && !r.split("/").some((p) => /^\.+$/.test(p));
 // 한 번 하면 끝나는 것 — 한 번(once)·대기(이벤트 once)
 export const oneShot = (w: When) => w.kind === "once" || (w.kind === "event" && !!w.once);
 
@@ -128,7 +130,7 @@ function whenOk(w: unknown): w is When {
   if (o.kind === "daily") return Array.isArray(o.times) && o.times.length > 0 && o.times.every((t) => typeof t === "string" && HHMM.test(t)) && intList(o.days);
   if (o.kind === "every") return Number.isInteger(o.hours) && (o.hours as number) >= 1 && typeof o.start === "string" && HHMM.test(o.start) && typeof o.end === "string" && HHMM.test(o.end) && intList(o.days);
   if (o.kind === "once") return Number.isFinite(o.at);
-  if (o.kind === "event") return (o.source === "github" && typeof o.repo === "string" && GITHUB_EVENTS.includes(o.event as GithubEvent)) || ((o.source === "linear" || o.source === "jira") && o.event === "assigned");
+  if (o.kind === "event") return (o.source === "github" && repoOk(o.repo) && GITHUB_EVENTS.includes(o.event as GithubEvent)) || ((o.source === "linear" || o.source === "jira") && o.event === "assigned");
   return false;
 }
 
@@ -231,9 +233,11 @@ export function endRun(bot: string, id: string, runId: string, status: Exclude<R
   });
 }
 // #1408 이벤트 조회 결과 — 본 id 더하기(최근 300), 처음 보기 끝, 조회 실패 한 줄(null = 지움)
-export function noteEvents(bot: string, id: string, n: { seen?: string[]; primed?: boolean; error?: string | null }) {
+// 다시 본 id는 끝으로 옮김 — 목록에 오래 남는 것(오래 열린 라벨 이슈)이 300개 밖으로 밀려 다시 깨지 않게(리뷰). unseen = 실행 시작 실패로 되돌림.
+export function noteEvents(bot: string, id: string, n: { seen?: string[]; unseen?: string[]; primed?: boolean; error?: string | null }) {
   mutate(bot, id, (a) => {
-    if (n.seen?.length) a.seen = [...new Set([...(a.seen ?? []), ...n.seen])].slice(-SEEN_KEEP);
+    if (n.seen?.length) { const add = new Set(n.seen); a.seen = [...(a.seen ?? []).filter((x) => !add.has(x)), ...add].slice(-SEEN_KEEP); }
+    if (n.unseen?.length) { const rm = new Set(n.unseen); a.seen = (a.seen ?? []).filter((x) => !rm.has(x)); }
     if (n.primed) a.primed = true;
     if (n.error === null) delete a.error; else if (n.error) a.error = n.error.slice(0, 300);
   });

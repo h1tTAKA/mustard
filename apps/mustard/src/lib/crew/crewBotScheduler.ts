@@ -8,12 +8,12 @@ import { join } from "node:path";
 import { addNote, asProvider, chatState, closeChat, createChat, listChats, sendChat, stopChat } from "@/lib/chat/chatSessions";
 import type { ChatItem } from "@/lib/chat/chatTimeline";
 import { attachChat, beginRun, dueSlot, endRun, listAutomations, MISSED_GRACE_MS, nextAfter, noteEvents, type Automation } from "./crewBotAutomations";
-import { fetchEvents, whyFailed, type BotEvent } from "./crewBotEvents";
+import { fetchEvents, whyFailed, type BotEvent, type EventWhen } from "./crewBotEvents";
 import { botHome, listBots, type Bot } from "./crewBots";
 
 const TICK_MS = 30_000, FIRST_MS = 15_000, WATCH_MAX_MS = 6 * 3600_000, LAUNCH_WAIT_MS = 60_000;
-const POLL_MS = 60_000, EVENTS_PER_RUN = 5;
-type G = { started?: boolean; busy?: boolean; timer?: ReturnType<typeof setInterval>; polled?: Map<string, number> };
+const POLL_MS = 60_000, EVENTS_PER_RUN = 5, EVENT_RUNS_PER_HOUR = 6;
+type G = { started?: boolean; busy?: boolean; timer?: ReturnType<typeof setInterval>; polled?: Map<string, number>; polling?: Set<string> };
 const g = ((globalThis as unknown as { __mustardBotSched?: G }).__mustardBotSched ??= {});
 
 export function startBotScheduler() {
@@ -43,7 +43,7 @@ async function step(bot: Bot, a0: Automation, now: number) {
   const a = listAutomations(bot.id).find((x) => x.id === a0.id); // 방금 끝난 실행을 반영한 최신 값(안 그러면 겹침으로 오인)
   if (!a) return;
   let due = dueSlot(a, now);
-  if (a.when.kind === "event" && due === null) return pollEvents(bot, a, now); // 이벤트 — 시각 슬롯은 대기 마감뿐
+  if (a.when.kind === "event" && due === null) { pollEvents(bot, a, now); return; } // 이벤트 — 시각 슬롯은 대기 마감뿐
   if (due === null) return;
   // 너무 지난 슬롯(컴퓨터가 잠듦)은 묶어서 "놓침" 한 줄 — 60분 안의 마지막 하나만 따라잡음
   if (now - due > MISSED_GRACE_MS) {
@@ -55,33 +55,49 @@ async function step(bot: Bot, a0: Automation, now: number) {
     if (due === null) return;
   }
   if (a.runs.some((r) => r.status === "running")) { beginRun(bot.id, a.id, due, now, "still-running"); return; } // 겹침 방지
-  await launchWait(bot, a, due, now);
+  await launchWait(bot, a, due, now, a.when.kind === "event" ? await deadlineEvents(a) : undefined);
 }
 
 // 이벤트 조회(#1408) — 1분마다. 처음엔 지금 있는 것을 본 것으로만, 그 뒤 새 것 최대 5개를 한 실행에.
 // 앞 실행이 안 끝났으면 조회도 안 함 — 새 것은 본 것에 안 들어가 다음에 묶임(버리지 않음).
-async function pollEvents(bot: Bot, a: Automation, now: number) {
+// tick은 기다리지 않음(gh가 느려도 시각 자동화가 안 밀리게, 리뷰) — 같은 자동화가 겹쳐 돌지 않게 polling으로 막음.
+function pollEvents(bot: Bot, a: Automation, now: number) {
   if (!a.enabled || a.when.kind !== "event" || a.runs.some((r) => r.status === "running")) return;
   const key = `${bot.id}:${a.id}`;
-  g.polled ??= new Map();
-  if (now - (g.polled.get(key) ?? 0) < POLL_MS) return;
-  g.polled.set(key, now);
-  let events: BotEvent[];
-  try { events = await fetchEvents(a.when); } catch (e) { if (same(bot, a)) noteEvents(bot.id, a.id, { error: whyFailed(e) }); return; } // 실패 횟수엔 안 셈(실행 아님)
-  if (!same(bot, a)) return; // 조회하는 사이 언제를 바꾸거나 껐으면 옛 조건의 결과는 버림
-  if (!a.primed) { noteEvents(bot.id, a.id, { seen: events.map((x) => x.id), primed: true, error: null }); return; }
-  const seen = new Set(a.seen ?? []);
-  const fresh = events.filter((x) => !seen.has(x.id)).reverse().slice(0, EVENTS_PER_RUN); // 목록은 최신이 앞 — 오래된 것부터
-  noteEvents(bot.id, a.id, { seen: fresh.map((x) => x.id), error: null });
-  if (fresh.length) await launchWait(bot, a, now, now, fresh); // due = 지금(대기면 이걸로 끝)
+  g.polled ??= new Map(); g.polling ??= new Set();
+  if (g.polling.has(key) || now - (g.polled.get(key) ?? 0) < POLL_MS) return;
+  // 고리 막기 — 이벤트 실행이 한 시간에 6번이면 그 시간엔 쉼(봇이 단 글·연 이슈로 다시 깨는 고리 등, 리뷰). 새 것은 본 것에 안 넣어 뒤에 묶임.
+  if (a.runs.filter((r) => !r.manual && r.at > now - 3600_000).length >= EVENT_RUNS_PER_HOUR) { noteEvents(bot.id, a.id, { error: "too many event runs this hour; waiting (is it waking itself?)" }); return; }
+  g.polled.set(key, now); g.polling.add(key);
+  void (async () => {
+    let events: BotEvent[];
+    try { events = await fetchEvents(a.when as EventWhen); } catch (e) { if (same(bot, a)) noteEvents(bot.id, a.id, { error: whyFailed(e) }); return; } // 실패 횟수엔 안 셈(실행 아님)
+    if (!same(bot, a)) return; // 조회하는 사이 언제를 바꾸거나 껐으면 옛 조건의 결과는 버림
+    if (!a.primed) { noteEvents(bot.id, a.id, { seen: events.map((x) => x.id), primed: true, error: null }); return; }
+    const seen = new Set(a.seen ?? []);
+    const fresh = events.filter((x) => !seen.has(x.id)).reverse().slice(0, EVENTS_PER_RUN); // 목록은 최신이 앞 — 오래된 것부터
+    const freshIds = new Set(fresh.map((x) => x.id));
+    noteEvents(bot.id, a.id, { seen: events.filter((x) => seen.has(x.id) || freshIds.has(x.id)).map((x) => x.id), error: null }); // 창 안의 본 것은 끝으로(밀려나지 않게)
+    if (!fresh.length) return;
+    const r = await launchWait(bot, a, now, now, fresh); // due = 지금(대기면 이걸로 끝)
+    if (r && !r.ok) noteEvents(bot.id, a.id, { unseen: [...freshIds] }); // 시작 실패 — 다음 조회에 다시(연속 실패 5번이면 자동화가 멈춤)
+  })().catch((e) => console.error("[bots] events", bot.id, a.id, e)).finally(() => g.polling!.delete(key));
+}
+
+// 대기 마감 — 마감 직전 생긴 것(마지막 조회 뒤·잠든 사이)이 있으면 그걸로, 없을 때만 "안 생김"(리뷰)
+async function deadlineEvents(a: Automation): Promise<BotEvent[] | undefined> {
+  if (a.when.kind !== "event" || !a.primed) return undefined;
+  try { const seen = new Set(a.seen ?? []); const fresh = (await fetchEvents(a.when)).filter((x) => !seen.has(x.id)).reverse().slice(0, EVENTS_PER_RUN); return fresh.length ? fresh : undefined; }
+  catch { return undefined; } // 확인 못 함 — 마감으로
 }
 
 const same = (bot: Bot, a: Automation) => { const now = listAutomations(bot.id).find((x) => x.id === a.id); return !!now?.enabled && JSON.stringify(now.when) === JSON.stringify(a.when) && !!now.primed === !!a.primed; };
 
 // 시작이 멈춰도(SNA 무응답) 다른 자동화를 막지 않게 60초만 기다림 — 대화는 이미 연결돼 있어 끝 판정은 다음 tick이 이어 봄(리뷰)
-async function launchWait(bot: Bot, a: Automation, due: number, now: number, events?: BotEvent[]) {
+// 결과 undefined = 60초 안에 시작이 안 끝남(모름)
+async function launchWait(bot: Bot, a: Automation, due: number, now: number, events?: BotEvent[]): Promise<{ ok: boolean } | undefined> {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  await Promise.race([launch(bot, a, due, now, events), new Promise((res) => { timer = setTimeout(res, LAUNCH_WAIT_MS); })]).finally(() => clearTimeout(timer));
+  return Promise.race([launch(bot, a, due, now, events), new Promise<undefined>((res) => { timer = setTimeout(() => res(undefined), LAUNCH_WAIT_MS); })]).finally(() => clearTimeout(timer));
 }
 
 // 실행 시작(due = null이면 주인이 "지금 실행" — 슬롯·한 번 소모 안 함)

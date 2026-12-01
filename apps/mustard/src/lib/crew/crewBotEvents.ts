@@ -1,5 +1,5 @@
 // 봇 자동화 이벤트 조회(#1408) — gh(사용자 로그인 그대로)·트래커 배정 목록에서 "최근 것"을 읽어 이벤트 목록으로. 서버 전용.
-// 새 것 고르기(본 것 빼기)는 실행기가. 여기는 조회·모양 맞추기·거르기만 — 명령 실행은 주입(점검은 가짜로).
+// 새 것 고르기(본 것 빼기)는 실행기가. 머지·라벨은 "최근 바뀐 순"(오래된 PR·이슈가 오늘 머지·라벨돼도 잡히게, 리뷰). 여기는 조회·모양 맞추기·거르기만 — 명령 실행은 주입(점검은 가짜로).
 // 거름: crew/ 브랜치 PR·실행(봇·Crew가 만든 것), "(Mustard)"로 끝나는 코멘트(봇이 단 것 — 자기 코멘트로 다시 깨는 고리 방지).
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -10,7 +10,7 @@ export type EventWhen = Extract<When, { kind: "event" }>;
 export type BotEvent = { id: string; title: string; url: string; by?: string; text: string };
 export type Runner = (cmd: string, args: string[]) => Promise<string>;
 
-const TEXT_MAX = 4000, MINE = /\(Mustard\)\s*$/, CREW = /^crew\//;
+const TEXT_MAX = 4000, TITLE_MAX = 200, MINE = /\(Mustard\)\s*$/, CREW = /^crew\//;
 const pexec = promisify(execFile);
 export const ghRunner: Runner = async (cmd, args) => (await pexec(cmd, args, { timeout: 30_000, maxBuffer: 5_000_000 })).stdout;
 
@@ -47,11 +47,11 @@ export async function fetchEvents(w: EventWhen, run: Runner = ghRunner, tracker 
           .map((p) => ({ id: `p${p.number}`, title: `PR #${p.number} ${str(p.title)}`, url: str(p.url), by: login(p.author), text: clip(str(p.body)) }));
         break;
       case "pr_merged":
-        out = json(await run("gh", ["pr", "list", ...R, "--state", "merged", "--limit", "20", "--json", "number,title,url,author,headRefName"])).filter((p) => !CREW.test(str(p.headRefName)))
+        out = json(await run("gh", ["pr", "list", ...R, "--state", "merged", "--search", "sort:updated-desc", "--limit", "20", "--json", "number,title,url,author,headRefName"])).filter((p) => !CREW.test(str(p.headRefName)))
           .map((p) => ({ id: `m${p.number}`, title: `PR #${p.number} merged: ${str(p.title)}`, url: str(p.url), by: login(p.author), text: "" }));
         break;
       case "labeled":
-        out = json(await run("gh", ["issue", "list", ...R, "--label", w.label ?? "", "--state", "open", "--limit", "30", "--json", "number,title,body,url,author"])).map((i) => ({ id: `l${i.number}`, title: `#${i.number} ${str(i.title)}`, url: str(i.url), by: login(i.author), text: clip(str(i.body)) }));
+        out = json(await run("gh", ["issue", "list", ...R, "--label", w.label ?? "", "--state", "open", "--search", "sort:updated-desc", "--limit", "30", "--json", "number,title,body,url,author"])).map((i) => ({ id: `l${i.number}`, title: `#${i.number} ${str(i.title)}`, url: str(i.url), by: login(i.author), text: clip(str(i.body)) }));
         break;
       case "ci_failed":
         out = json(await run("gh", ["run", "list", ...R, ...(w.branch ? ["--branch", w.branch] : []), "--limit", "20", "--json", "databaseId,conclusion,name,displayTitle,url,headBranch"]))
@@ -65,6 +65,7 @@ export async function fetchEvents(w: EventWhen, run: Runner = ghRunner, tracker 
       default: out = [];
     }
   }
+  out = out.map((e) => ({ ...e, title: e.title.replace(/\s+/g, " ").slice(0, TITLE_MAX) })); // 남이 쓴 제목도 짧게(리뷰)
   const needle = w.contains?.toLowerCase();
   return needle ? out.filter((e) => `${e.title}\n${e.text}`.toLowerCase().includes(needle)) : out;
 }
