@@ -47,11 +47,12 @@ assert.ok(r.merged === 1 && r.retired === 1 && r.archive.length === 3 && r.archi
 // 거절
 assert.throws(() => applyOps(mem, { merge: [], retire: [{ ref: "L4#0000", why: "" }] }, "d"), /unknownRef/, "보호 줄");
 assert.throws(() => applyOps(mem, { merge: [], retire: [{ ref: ref(5).replace(/#.*/, "#ffff"), why: "" }] }, "d"), /unknownRef/, "지문 안 맞음(그사이 바뀜)");
-assert.throws(() => applyOps(mem, { merge: [{ refs: [ref(5), ref(6)], text: "x" }], retire: [{ ref: ref(5), why: "" }] }, "d"), /refTwice/);
+assert.throws(() => applyOps(mem, { merge: [{ refs: [ref(5), ref(6)], text: "Repo uses pnpm" }], retire: [{ ref: ref(5), why: "" }] }, "d"), /refTwice/);
 assert.throws(() => applyOps(mem, { merge: [{ refs: [ref(5)], text: "x" }], retire: [] }, "d"), /mergeNeedsTwo/);
 assert.throws(() => applyOps(mem, { merge: [{ refs: [ref(5), ref(6)], text: "key sk-abcdefghijklmnopqrstu" }], retire: [] }, "d"), /secret/);
 assert.throws(() => applyOps(mem, { merge: [], retire: [ref(5), ref(6), ref(9)].map((x) => ({ ref: x, why: "" })) }, "d"), /tooManyRemoved/, "8줄의 25% = 2줄까지");
 assert.throws(() => applyOps(mem, { merge: [{ refs: [ref(5), ref(6)], text: "always use npm" }], retire: [] }, "d"), /mergeProtected/, "정리가 규칙 줄을 만들지 못함");
+assert.throws(() => applyOps(mem, { merge: [{ refs: [ref(5), ref(6)], text: "Deploy key lives in the staging vault" }], retire: [] }, "d"), /mergeNotDerived/, "원래 줄과 상관없는 글은 거절");
 
 // 파일 — 적용·archive·되돌리기
 writeFileSync(join(botHome(bot), "MEMORY.md"), mem);

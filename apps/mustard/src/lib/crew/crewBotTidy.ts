@@ -8,7 +8,7 @@ import { botHome, listBots } from "./crewBots.ts";
 
 export type TidyMode = "night" | "week" | "off";
 export type TidyEntry = { at: number; merged: number; retired: number; before: string; after: string; undone?: boolean };
-export type TidyState = { mode: TidyMode; lastAt: number; lastDay: string; failStreak: number; error?: string; ownerCount?: number; history: TidyEntry[] }; // ownerCount = 마지막 정리 때 주인 메시지 수
+export type TidyState = { mode: TidyMode; lastAt: number; lastDay: string; failStreak: number; error?: string; ownerCounts?: Record<string, number>; history: TidyEntry[] }; // ownerCounts = 마지막 정리 때 대화별 주인 메시지 수
 export type TidyOps = { merge: { refs: string[]; text: string }[]; retire: { ref: string; why: string }[] };
 
 export const MIN_FACTS = 5, MAX_REMOVE = 0.25, HISTORY_KEEP = 14, FAIL_STOP = 5;
@@ -56,6 +56,14 @@ export function parseOps(answer: string): TidyOps {
   };
 }
 
+// 합친 글이 원래 줄들에서 나왔나 — 글자 두 개씩 묶음(언어 무관)의 70% 이상이 원래 줄들에 있어야 함
+const grams = (t: string) => { const x = t.toLowerCase().replace(/^(?:[-*]\s+)?(?:\d{4}-\d{2}-\d{2}\s+)?/, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim(); const g = new Set<string>(); for (let i = 0; i < x.length - 1; i++) g.add(x.slice(i, i + 2)); return g; };
+export function derived(text: string, sources: string[]): boolean {
+  const t = grams(text), src = new Set(sources.flatMap((l) => [...grams(l)]));
+  if (!t.size) return false;
+  return [...t].filter((x) => src.has(x)).length / t.size >= 0.7;
+}
+
 // 연산 적용(순수). 결과 null = 할 것 없음. 틀리면 throw(코드 = 실패 이유).
 export function applyOps(memory: string, ops: TidyOps, today: string): { after: string; archive: string[]; merged: number; retired: number } | null {
   if (!ops.merge.length && !ops.retire.length) return null;
@@ -77,6 +85,7 @@ export function applyOps(memory: string, ops: TidyOps, today: string): { after: 
     if (isSecret(text)) throw new Error("secret");
     if (isProtected(text)) throw new Error("mergeProtected"); // 정리가 새 규칙·선호 줄을 만들지 못하게(리뷰)
     const idx = m.refs.map(take).sort((x, y) => x - y);
+    if (!derived(text, idx.map((i) => lines[i]))) throw new Error("mergeNotDerived"); // 합친 글은 원래 줄들에서 나와야 함 — 새 사실 끼워 넣기 방지(리뷰)
     const date = idx.map((i) => /\d{4}-\d{2}-\d{2}/.exec(lines[i])?.[0] ?? "").sort().at(-1) || today; // 합친 줄 중 가장 최근 날짜(정리한 날 아님, 리뷰)
     put.set(idx[0], `- ${date} ${text}`);
     for (const i of idx.slice(1)) drop.add(i);
@@ -106,7 +115,7 @@ export function readTidy(bot: string): TidyState {
     mode: j.mode === "week" || j.mode === "off" ? j.mode : "night",
     lastAt: Number(j.lastAt) || 0, lastDay: typeof j.lastDay === "string" ? j.lastDay : "", failStreak: Number(j.failStreak) || 0,
     ...(typeof j.error === "string" ? { error: j.error } : {}),
-    ...(typeof j.ownerCount === "number" ? { ownerCount: j.ownerCount } : {}),
+    ...(j.ownerCounts && typeof j.ownerCounts === "object" ? { ownerCounts: j.ownerCounts } : {}),
     history: Array.isArray(j.history) ? j.history.filter((h) => h && typeof h.before === "string" && typeof h.after === "string").slice(-HISTORY_KEEP) : [],
   };
 }

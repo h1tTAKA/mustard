@@ -12,14 +12,15 @@ const NIGHT_FROM = 3, OWNER_LINES = 20, OWNER_MAX = 4000, ASK_MS = 10 * 60_000, 
 const g = ((globalThis as unknown as { __mustardTidy?: Set<string> }).__mustardTidy ??= new Set()); // 도는 중인 봇
 const dayOf = (t: number) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 
-// 때 판정(순수에 가깝게 — 상태·지금 주인 메시지 수·바쁨을 받음). 노트는 사람 대화가 아니라 메시지 수로 봄(리뷰)
-export function tidyDue(s: TidyState, now: number, ownerCount: number, busy: boolean): boolean {
-  if (s.mode === "off" || busy || ownerCount <= (s.ownerCount ?? 0)) return false;
+// 때 판정(순수에 가깝게 — 상태·지금 대화별 주인 메시지 수·바쁨을 받음). 노트로 바뀐 시각이 아니라 메시지 수로 봄,
+// 대화별로 비교해 대화를 지워도(합이 줄어도) 새 메시지를 놓치지 않음(리뷰)
+export function tidyDue(s: TidyState, now: number, counts: Record<string, number>, busy: boolean): boolean {
+  if (s.mode === "off" || busy || !Object.entries(counts).some(([id, n]) => n > (s.ownerCounts?.[id] ?? 0))) return false;
   if (new Date(now).getHours() < NIGHT_FROM || s.lastDay === dayOf(now)) return false; // 3시 전·오늘 이미. 한계: 3시에 꺼져 있었으면 켠 뒤 그날 안에 따라잡음(밤이 아니어도)
   return s.mode !== "week" || now - s.lastAt >= WEEK - 3600_000;
 }
-// 주인 메시지 수 — 열린·닫힌 사람 대화 전부(자동화·둘러보기 대화 제외)
-const ownerCount = (home: string) => [...listChats(home), ...historyChats(home)].filter((c) => !c.origin).reduce((n, c) => n + c.count, 0);
+// 대화별 주인 메시지 수 — 열린·닫힌 사람 대화 전부(자동화·둘러보기 대화 제외)
+const ownerCounts = (home: string) => Object.fromEntries([...listChats(home), ...historyChats(home)].filter((c) => !c.origin).map((c) => [c.id, c.count]));
 export const tidyRunning = (bot: string) => g.has(bot);
 
 export function tickTidy(bot: Bot, now = Date.now()) {
@@ -27,7 +28,7 @@ export function tickTidy(bot: Bot, now = Date.now()) {
   let s: TidyState;
   try { s = readTidy(bot.id); } catch { return; }
   const home = botHome(bot.id);
-  if (!tidyDue(s, now, ownerCount(home), listChats(home).some((c) => c.busy))) return;
+  if (!tidyDue(s, now, ownerCounts(home), listChats(home).some((c) => c.busy))) return;
   void runTidy(bot, now).catch((e) => console.error("[bots] tidy", bot.id, e));
 }
 
@@ -42,9 +43,9 @@ async function tidyOnce(bot: Bot, now: number): Promise<{ merged: number; retire
   const home = botHome(bot.id);
   const before = readMemory(bot.id);
   const inp = tidyInput(before);
-  const count = ownerCount(home);
+  const counts = ownerCounts(home);
   const done = (patch: Partial<TidyState>) => { const cur = readTidy(bot.id); writeTidy(bot.id, { ...cur, ...patch, history: patch.history ?? cur.history }); };
-  const ok = { lastAt: now, lastDay: dayOf(now), failStreak: 0, error: undefined, ownerCount: count };
+  const ok = { lastAt: now, lastDay: dayOf(now), failStreak: 0, error: undefined, ownerCounts: counts };
   if (inp.facts < MIN_FACTS || !inp.refs.size) { done(ok); return { merged: 0, retired: 0 }; } // 정리할 만큼 없음
   try {
     const ids = [...listChats(home), ...historyChats(home)].filter((c) => !c.origin).sort((x, y) => x.updatedAt - y.updatedAt).map((c) => c.id);
@@ -60,7 +61,7 @@ async function tidyOnce(bot: Bot, now: number): Promise<{ merged: number; retire
     const why = String((err as Error)?.message ?? err).slice(0, 200);
     const cur = readTidy(bot.id); // 묻는 동안(최대 10분) 주인이 끄고 켰을 수 있음 — 지금 값에서 셈(리뷰)
     const fails = cur.failStreak + 1, off = fails >= FAIL_STOP && cur.mode !== "off";
-    done({ lastAt: now, lastDay: dayOf(now), failStreak: fails, error: why, ownerCount: count, ...(off ? { mode: "off" as const } : {}) }); // 실패해도 오늘은 다시 안 함(밤마다 한 번)
+    done({ lastAt: now, lastDay: dayOf(now), failStreak: fails, error: why, ownerCounts: counts, ...(off ? { mode: "off" as const } : {}) }); // 실패해도 오늘은 다시 안 함(밤마다 한 번)
     if (off) note(home, { title: "", text: why, at: now, tone: "warn", code: "tidyOff" });
     return { error: why };
   }

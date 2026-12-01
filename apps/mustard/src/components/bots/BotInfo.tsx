@@ -56,7 +56,7 @@ export default function BotInfo({ bot, onDelete, onEdit }: { bot: Bot | null; on
             )}
           </div>
         ))}
-        {row(t("bots.tidy.title"), <BotTidy botId={bot.id} />)}
+        {row(t("bots.tidy.title"), <BotTidy key={bot.id} botId={bot.id} />)}
       </dl>
       <div className="flex-1" />
       <button type="button" onClick={remove}
