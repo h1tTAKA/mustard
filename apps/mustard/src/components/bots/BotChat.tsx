@@ -30,7 +30,7 @@ const openOnce = (bot: Bot, fresh = false) => {
   return p;
 };
 
-export default function BotChat({ bot, view, onCloseView }: { bot: Bot; view: string | null; onCloseView: () => void }) {
+export default function BotChat({ bot, view, onCloseView, prefill, onPrefillTaken }: { bot: Bot; view: string | null; onCloseView: () => void; prefill?: { text: string; seq: number }; onPrefillTaken?: () => void }) {
   const t = useT();
   const [chat, setChat] = useState<Meta | null>(null);
   const [failed, setFailed] = useState(false);
@@ -62,7 +62,7 @@ export default function BotChat({ bot, view, onCloseView }: { bot: Bot; view: st
   if (!chat) return <div className="flex-1" />; // 여는 중 — 깜빡임 없게 빈 칸
   return (
     <div className="relative min-h-0 flex-1 bg-white dark:bg-[var(--s-pane)]">
-      <ChatSession key={chat.id} root={bot.home} meta={chat} providers={PROVIDERS} onMeta={(m) => setChat((c) => (c && c.id === chat.id ? { ...c, ...m } : c))} onAppCommand={appCommand} />
+      <ChatSession key={chat.id} root={bot.home} meta={chat} providers={PROVIDERS} onMeta={(m) => setChat((c) => (c && c.id === chat.id ? { ...c, ...m } : c))} onAppCommand={appCommand} prefill={prefill} onPrefillTaken={onPrefillTaken} />
     </div>
   );
 }
