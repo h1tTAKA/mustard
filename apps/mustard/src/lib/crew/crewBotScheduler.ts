@@ -9,6 +9,7 @@ import { addNote, asProvider, chatState, closeChat, createChat, listChats, sendC
 import type { ChatItem } from "@/lib/chat/chatTimeline";
 import { attachChat, beginRun, dueSlot, endRun, listAutomations, MISSED_GRACE_MS, nextAfter, type Automation } from "./crewBotAutomations";
 import { botHome, listBots, type Bot } from "./crewBots";
+import { tickTidy } from "./crewBotTidyRun";
 
 const TICK_MS = 30_000, FIRST_MS = 15_000, WATCH_MAX_MS = 6 * 3600_000, LAUNCH_WAIT_MS = 60_000;
 type G = { started?: boolean; busy?: boolean; timer?: ReturnType<typeof setInterval> };
@@ -26,6 +27,7 @@ export async function tick(now = Date.now()) {
   g.busy = true;
   try {
     for (const bot of listBots()) {
+      tickTidy(bot, now); // #1412 밤 기억 정리(기다리지 않음)
       if (!existsSync(join(botHome(bot.id), "automations.json"))) continue;
       let items: Automation[];
       try { items = listAutomations(bot.id); } catch { continue; } // 깨진 파일 — 그 봇만 건너뜀
