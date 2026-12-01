@@ -1,0 +1,110 @@
+// 봇 자동화 실행기(#1406 H6) — 서버가 켜지면(instrumentation) 30초마다 봇 자동화를 봄. 서버 전용.
+// 때 된 자동화 → 봇 폴더에 새 대화(제목 "⏱ 이름", 봇 AI·모델) → 할 일 글 보냄.
+// 실행 중인 것은 대화 상태를 읽어 끝을 판정(구독 대신 — 앱 재시작 뒤에도 같은 방법으로 이어 봄).
+// 끝 → 마지막 답 = 결과 → 기록 + Home Chat 노트 → 실행 대화 닫음(기록 패널엔 남음). 봇은 결과를 주인 다음 메시지 머리말로 받음(chatSessions).
+// 한계: Mustard 두 개(개발·배포)가 같은 ~/.nunopi를 쓰면 둘 다 돌림 — 파일 잠금 없음.
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { addNote, asProvider, chatState, closeChat, createChat, listChats, sendChat, stopChat } from "@/lib/chat/chatSessions";
+import type { ChatItem } from "@/lib/chat/chatTimeline";
+import { attachChat, beginRun, dueSlot, endRun, listAutomations, MISSED_GRACE_MS, nextAfter, type Automation } from "./crewBotAutomations";
+import { botHome, listBots, type Bot } from "./crewBots";
+
+const TICK_MS = 30_000, FIRST_MS = 15_000, WATCH_MAX_MS = 6 * 3600_000, LAUNCH_WAIT_MS = 60_000;
+type G = { started?: boolean; busy?: boolean; timer?: ReturnType<typeof setInterval> };
+const g = ((globalThis as unknown as { __mustardBotSched?: G }).__mustardBotSched ??= {});
+
+export function startBotScheduler() {
+  if (g.started) return;
+  g.started = true;
+  setTimeout(() => void tick(), FIRST_MS); // 부팅 직후엔 SNA가 아직 뜨는 중 — 조금 뒤 첫 확인(놓친 실행은 60분 안이면 따라잡음)
+  g.timer = setInterval(() => void tick(), TICK_MS);
+}
+
+export async function tick(now = Date.now()) {
+  if (g.busy) return; // 앞 tick이 아직(실행 시작이 느릴 때) — 겹쳐 같은 슬롯을 두 번 돌리지 않게
+  g.busy = true;
+  try {
+    for (const bot of listBots()) {
+      if (!existsSync(join(botHome(bot.id), "automations.json"))) continue;
+      let items: Automation[];
+      try { items = listAutomations(bot.id); } catch { continue; } // 깨진 파일 — 그 봇만 건너뜀
+      for (const a of items) {
+        try { await step(bot, a, now); } catch (e) { console.error("[bots] automation", bot.id, a.id, e); }
+      }
+    }
+  } finally { g.busy = false; }
+}
+
+async function step(bot: Bot, a0: Automation, now: number) {
+  for (const r of a0.runs) if (r.status === "running") watch(bot, a0, r.id, r.chatId, r.at, now);
+  const a = listAutomations(bot.id).find((x) => x.id === a0.id); // 방금 끝난 실행을 반영한 최신 값(안 그러면 겹침으로 오인)
+  if (!a) return;
+  let due = dueSlot(a, now);
+  if (due === null) return;
+  // 너무 지난 슬롯(컴퓨터가 잠듦)은 묶어서 "놓침" 한 줄 — 60분 안의 마지막 하나만 따라잡음
+  if (now - due > MISSED_GRACE_MS) {
+    let last = due, n = 1;
+    for (let next = nextAfter(a.when, last); next !== null && next <= now && now - next > MISSED_GRACE_MS && n < 10_000; next = nextAfter(a.when, last)) { last = next; n++; }
+    beginRun(bot.id, a.id, last, now, `missed:${n}`);
+    const after = listAutomations(bot.id).find((x) => x.id === a.id);
+    due = after ? dueSlot(after, now) : null;
+    if (due === null) return;
+  }
+  if (a.runs.some((r) => r.status === "running")) { beginRun(bot.id, a.id, due, now, "still-running"); return; } // 겹침 방지
+  // 시작이 멈춰도(SNA 무응답) 다른 자동화를 막지 않게 60초만 기다림 — 대화는 이미 연결돼 있어 끝 판정은 다음 tick이 이어 봄(리뷰)
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([launch(bot, a, due, now), new Promise((res) => { timer = setTimeout(res, LAUNCH_WAIT_MS); })]).finally(() => clearTimeout(timer));
+}
+
+// 실행 시작(due = null이면 주인이 "지금 실행" — 슬롯·한 번 소모 안 함)
+export async function launch(bot: Bot, a: Automation, due: number | null, now = Date.now()): Promise<{ ok: boolean; error?: string }> {
+  const r = beginRun(bot.id, a.id, due, now);
+  if (!r) return { ok: false, error: "no automation" };
+  const home = botHome(bot.id);
+  try {
+    const chat = createChat(home, asProvider(bot.provider), { ...(bot.model ? { model: bot.model } : {}), title: `⏱ ${a.name}`.slice(0, 60), origin: "automation" });
+    attachChat(bot.id, a.id, r.id, chat.id);
+    const when = new Date(due ?? now).toTimeString().slice(0, 5);
+    const head = `[Mustard: automation ${JSON.stringify(a.name)} — ${due === null ? `run now by your owner at ${when}` : `scheduled for ${when}`}. Your owner set this up earlier; do it now. Nobody is watching this chat: don't ask questions; if you can't go on, say why. Don't add, change or run automations here. End with a short report (a few lines) for your owner. If there is nothing worth reporting, reply with exactly NO_REPLY.]`;
+    const sent = await sendChat(home, chat.id, `${head}\n\n${a.prompt}`, [], "");
+    if (!sent.ok) { endRun(bot.id, a.id, r.id, "failed", Date.now(), { reason: sent.error || "could not start" }); void closeChat(home, chat.id); return { ok: false, error: sent.error }; }
+    return { ok: true };
+  } catch (e) {
+    const why = String((e as Error)?.message ?? e);
+    endRun(bot.id, a.id, r.id, "failed", Date.now(), { reason: why });
+    return { ok: false, error: why };
+  }
+}
+
+// 실행 끝 판정 — 쉬는 중이고, 보낸 글 뒤에 끝·오류·멈춤 줄이 있으면 끝
+function watch(bot: Bot, a: Automation, runId: string, chatId: string | undefined, startedAt: number, now: number) {
+  const home = botHome(bot.id);
+  const st = chatId ? chatState(home, chatId) : null;
+  if (!st) { if (now - startedAt > 10 * 60_000) finish(bot, a, runId, chatId, "failed", { reason: "run chat missing" }); return; } // 대화는 시작 직후 붙음 — 10분 넘게 없으면 시작 도중 꺼진 것
+  const lastUser = st.items.map((i) => i.k).lastIndexOf("user");
+  const after = st.items.slice(lastUser + 1);
+  const end = [...after].reverse().find((i) => i.k === "done" || i.k === "error" || i.k === "stopped");
+  if (st.busy || !end) {
+    if (now - startedAt > WATCH_MAX_MS) { void stopChat(home, chatId!); finish(bot, a, runId, chatId, "failed", { reason: "timed out" }); } // 6시간 — 감시 중단
+    return;
+  }
+  if (end.k !== "done") { finish(bot, a, runId, chatId, "failed", { reason: end.k === "error" ? end.text : "stopped" }); return; }
+  const text = [...after].reverse().find((i): i is Extract<ChatItem, { k: "text" }> => i.k === "text")?.text.trim() ?? "";
+  if (!text || text === "NO_REPLY" || /^NO_REPLY\W*$/.test(text)) finish(bot, a, runId, chatId, "quiet");
+  else finish(bot, a, runId, chatId, "done", { result: text });
+}
+
+function finish(bot: Bot, a: Automation, runId: string, chatId: string | undefined, status: "done" | "quiet" | "failed", detail: { result?: string; reason?: string } = {}) {
+  const now = Date.now();
+  const out = endRun(bot.id, a.id, runId, status, now, detail);
+  if (!out) return;
+  const home = botHome(bot.id);
+  if (chatId) void closeChat(home, chatId).catch(() => {}); // 실행 대화는 기록으로(열린 대화 목록·Home Chat 고르기에서 빠짐)
+  // Home Chat(열린 사람 대화 중 최근 것)에 노트 — 없으면(대화 전) 자동화 탭·다음 메시지 머리말로만
+  const homeChat = listChats(home).filter((c) => !c.origin).sort((x, y) => y.updatedAt - x.updatedAt)[0];
+  if (!homeChat) return;
+  if (status === "done" && detail.result) addNote(home, homeChat.id, { title: a.name, text: detail.result.slice(0, 2000), at: now });
+  if (status === "failed") addNote(home, homeChat.id, { title: a.name, text: detail.reason ?? "failed", at: now, tone: "warn" });
+  if (out.stopped) addNote(home, homeChat.id, { title: a.name, text: "", at: now, tone: "warn", code: "paused" }); // 문구는 화면이 i18n으로
+}

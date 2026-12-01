@@ -11,6 +11,8 @@ export async function register() {
     (globalThis as { __mustardUiToken?: string }).__mustardUiToken = t;
     delete process.env.MUSTARD_UI_TOKEN_FD;
   }
+  // #1406 봇 자동화 실행기 — 레포·화면을 안 열어도 앱이 켜져 있으면 돎
+  try { (await import("@/lib/crew/crewBotScheduler")).startBotScheduler(); } catch (e) { console.error("[bots] scheduler start failed:", e); }
   // 외부 런타임 서버(일렉트론 main 소유)면 임베드 스킵 — SnaClient가 SNA_BASE_URL로 연결.
   if (process.env.SNA_BASE_URL) { console.log("[sna] external runtime — skip embed"); void killIdleDefault(); return; }
   try {

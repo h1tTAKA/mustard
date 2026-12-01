@@ -5,7 +5,7 @@
 // 끝난 턴은 '내 말 · N초 동안 작업 › · 마지막 답'으로 접힘(펼치기 가능). 일하는 중 보낸 말은 대기열(쉬면 하나씩 보냄).
 // ⌘F 찾기(CSS 하이라이트), 내 말 hover = 복사·다시 보내기·고쳐 쓰기, 답 hover = 복사, 코드 블록 hover = 복사.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { IconX, IconChevronRight, IconChevronDown, IconChevronUp, IconShieldQuestion, IconAlertTriangle, IconCopy, IconRefresh, IconPencil, IconCheck, IconSend, IconMessageCircle, IconTerminal2, IconFileText, IconPencilCode, IconWorld, IconTool, IconServer, IconFolder, IconGitBranch } from "@tabler/icons-react";
+import { IconX, IconChevronRight, IconChevronDown, IconChevronUp, IconShieldQuestion, IconAlertTriangle, IconCopy, IconRefresh, IconPencil, IconCheck, IconSend, IconMessageCircle, IconTerminal2, IconFileText, IconPencilCode, IconWorld, IconTool, IconServer, IconFolder, IconGitBranch, IconClockPlay } from "@tabler/icons-react";
 import { useT, Markdown, useSetting, CHATKEYS, CHAT_DEFAULTS } from "@mustard/core";
 import type { ChatItem } from "@/lib/chat/chatTimeline";
 import ChatComposer, { P, post, type AppCommand, type Img, type Meta, type PROVIDERS } from "@/components/workspace/ChatComposer";
@@ -52,12 +52,15 @@ function buildRows(items: ChatItem[], open: Set<string>, unfoldAll: boolean): Ro
     const key = `f${s}`;
     const lastText = [...ids].reverse().find((i) => items[i].k === "text");
     const users = ids.filter((i) => items[i].k === "user");
-    const hidden = ids.filter((i) => items[i].k !== "user" && i !== lastText && items[i].k !== "done" && items[i].k !== "perm");
+    const notes = ids.filter((i) => items[i].k === "note"); // #1406 자동화 노트는 접지 않음(사람이 봐야 하는 결과)
+    const hidden = ids.filter((i) => items[i].k !== "user" && i !== lastText && items[i].k !== "done" && items[i].k !== "perm" && items[i].k !== "note");
     if (n + 1 < starts.length && ended && hidden.length > 0 && !open.has(key) && !unfoldAll) {
       const done = ids.map((i) => items[i]).find((it) => it.k === "done") as Extract<ChatItem, { k: "done" }> | undefined;
       pushRange(users);
       rows.push({ k: "fold", key, ms: done?.ms, tools: hidden.filter((i) => items[i].k === "tool").length });
+      for (const i of notes) if (lastText === undefined || i < lastText) rows.push({ k: "item", i });
       if (lastText !== undefined) rows.push({ k: "item", i: lastText });
+      for (const i of notes) if (lastText !== undefined && i > lastText) rows.push({ k: "item", i });
     } else pushRange(ids);
   });
   return rows;
@@ -257,6 +260,17 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
           {it.outTok != null && ` · ${it.outTok.toLocaleString()} tok`}
         </div>);
       case "error": return <div key={i} className="flex items-start gap-2.5 rounded-md border border-black/[.08] bg-zinc-100/20 p-3 text-[13px] text-zinc-700 dark:border-white/[.08] dark:bg-white/[.02] dark:text-zinc-300"><IconAlertTriangle size={15} stroke={1.8} className="mt-0.5 shrink-0 text-red-500" aria-hidden /><span className="whitespace-pre-wrap break-all">{it.text}</span></div>;
+      case "note": return ( // #1406 봇 자동화 결과 — 봇은 주인 다음 메시지에 같이 받음
+        <div key={i} className={`flex flex-col gap-1 rounded-lg border px-3 py-2 ${it.tone === "warn" ? "border-amber-500/30 bg-amber-500/[.06]" : "border-black/[.08] bg-zinc-50 dark:border-white/[.08] dark:bg-white/[.03]"}`}>
+          <div className="flex min-w-0 items-center gap-1.5 text-[12px] text-zinc-500 dark:text-zinc-400">
+            <IconClockPlay size={14} stroke={1.8} className={`shrink-0 ${it.tone === "warn" ? "text-amber-500" : ""}`} aria-hidden />
+            <span className="min-w-0 truncate font-medium text-zinc-700 dark:text-zinc-200">{it.title}</span>
+            <span className="shrink-0 tabular-nums">· {new Date(it.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span>
+          </div>
+          {it.code === "paused" ? <p className="text-[12.5px] text-zinc-600 dark:text-zinc-300">{t("bots.auto.pausedNote")}</p>
+            : it.text && <div className="max-h-60 overflow-y-auto text-[13px] leading-relaxed text-zinc-700 [overflow-wrap:anywhere] dark:text-zinc-200">{it.tone === "warn" ? <span className="whitespace-pre-wrap">{t("bots.auto.failedNote", { why: it.text })}</span> : <Markdown>{it.text}</Markdown>}</div>}
+          {it.tone !== "warn" && <p className="text-[11px] text-zinc-400 dark:text-zinc-500">{t("bots.auto.noteHint")}</p>}
+        </div>);
       case "stopped": return <div key={i} className="text-[12.5px] text-zinc-400 dark:text-zinc-500">{t("achat.stopped")}</div>;
       case "bg": return <div key={i} className="truncate text-[12.5px] text-zinc-400 dark:text-zinc-500">{t(it.state === "failed" ? "achat.bgFailed" : it.state === "stopped" ? "achat.bgStopped" : "achat.bgDone")}{it.text && ` · ${it.text}`}</div>;
     }
