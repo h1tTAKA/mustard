@@ -79,7 +79,8 @@ export function applyOps(memory: string, ops: TidyOps, today: string): { after: 
     return j < lines.length && /^\s+\S/.test(lines[j]);
   };
   let mergedN = 0, retiredN = 0; // 실제 적용한 연산 수(건너뛴 건 안 셈)
-  const removable = (i: number) => !hasCont(i); // 못 빼는 줄은 그 연산만 건너뜀(한 줄 때문에 그날 정리 전체를 버리지 않게, 리뷰)
+  const cap = Math.floor(facts * MAX_REMOVE); // 25% 상한 — 넘는 연산은 순서대로 건너뜀(그날 정리 전체를 버리지 않게, 리뷰)
+  const removable = (i: number) => !hasCont(i) && drop.size < cap; // 못 빼는 줄은 그 연산만 건너뜀(한 줄 때문에 그날 정리 전체를 버리지 않게, 리뷰)
   for (const m of ops.merge) {
     const k = take(m.keep);
     if (k === undefined) continue;
@@ -93,7 +94,6 @@ export function applyOps(memory: string, ops: TidyOps, today: string): { after: 
     drop.add(i); retiredN++;
     archive.push(`- ${today} retired${r.why ? ` (${r.why.replace(/\s+/g, " ").trim()})` : ""}: ${lines[i].trim()}`);
   }
-  if (drop.size > Math.floor(facts * MAX_REMOVE)) throw new Error("tooManyRemoved");
   const after = lines.filter((_, i) => !drop.has(i)).join("\n");
   if (!drop.size) return null; // 다 건너뜀 — 할 것 없음
   return { after, archive, merged: mergedN, retired: retiredN };

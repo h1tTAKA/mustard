@@ -62,7 +62,8 @@ assert.strictEqual(applyOps(mem, { merge: [], retire: [{ ref: ref(5).replace(/#.
 assert.strictEqual(applyOps(mem, { merge: [{ keep: ref(6), drop: [ref(5)] }], retire: [{ ref: ref(5), why: "" }, { ref: "L99#zzzz", why: "" }] }, "d")!.retired, 0, "두 번 쓴 ref·없는 ref는 그 연산만 건너뛰고 나머지 적용");
 assert.strictEqual(applyOps(mem, { merge: [{ keep: ref(5), drop: [] }], retire: [] }, "d"), null, "뺄 줄 없는 합치기는 할 것 없음");
 assert.strictEqual(applyOps(mem, { merge: [{ keep: "L4#0000", drop: [ref(5)] }], retire: [] }, "d"), null, "보호 줄은 keep도 못 함(건너뜀)");
-assert.throws(() => applyOps(mem, { merge: [], retire: [ref(5), ref(6), ref(9)].map((x) => ({ ref: x, why: "" })) }, "d"), /tooManyRemoved/, "8줄의 25% = 2줄까지");
+const capped = applyOps(mem, { merge: [], retire: [ref(5), ref(6), ref(9)].map((x) => ({ ref: x, why: "" })) }, "d")!;
+assert.ok(capped.retired === 2 && capped.after.includes("CI is on GitHub Actions"), "8줄의 25% = 2줄까지, 넘는 건 건너뜀");
 
 // 파일 — 적용·archive·되돌리기
 writeFileSync(join(botHome(bot), "MEMORY.md"), mem);
