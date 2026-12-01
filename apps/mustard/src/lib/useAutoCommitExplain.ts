@@ -166,6 +166,7 @@ export function useAutoCommitExplain(root: string, providerId: AgentProviderKind
 
     // #1093 복구 — 실패 문구가 설명으로 저장된 diff 카드를 찾아 그 파일만 다시(캐시된 정상 구간은 재사용, 실패 구간만 AI).
     //  카드 시각은 원래대로(목록 제자리), 같은 key로 교체. 한 주기에 최대 5개(새 커밋 설명이 밀리지 않게).
+    const commitFails = new Map<string, number>(); // #1409 커밋별 연속 실패 수(이 창 동안)
     const repairTries = new Map<string, { n: number; next: number }>(); // key → 시도 수·다음 시도 시각(계속 실패하는 파일이 30초마다 도는 것 방지)
     const repairFailed = async () => {
       if (!cfg.current.diffOn) return;
@@ -199,7 +200,11 @@ export function useAutoCommitExplain(root: string, providerId: AgentProviderKind
         for (const c of fresh) {
           if (!alive) return;
           const branch = c.branch || head; // #1068 그 커밋을 만들 때 브랜치(reflog)
-          if (cfg.current.diffOn && !c.merge && !(await explainCommit(c.hash, [branch, c.subject].filter(Boolean).join(" · ").slice(0, 200), { commitMs: c.ms ?? c.ts * 1000 }))) return; // 도중에 끔 — 이 커밋부터 다음 주기에(리뷰)
+          // #1409 한 커밋이 계속 실패하면(예: git-show 시간 초과) 3번째에 건너뜀 — 뒤 커밋까지 영원히 막지 않게(리뷰)
+          let ok = true;
+          try { ok = !(cfg.current.diffOn && !c.merge) || await explainCommit(c.hash, [branch, c.subject].filter(Boolean).join(" · ").slice(0, 200), { commitMs: c.ms ?? c.ts * 1000 }); }
+          catch (e) { const n = (commitFails.get(c.hash) ?? 0) + 1; commitFails.set(c.hash, n); if (n < 3) throw e; console.warn("[catchup] 커밋 설명 3번 실패 — 건너뜀", c.hash, e); }
+          if (!ok) return; // 도중에 끔 — 이 커밋부터 다음 주기에(리뷰)
           if (!alive) return; // 중간에 꺼졌으면 처리 완료로 안 적음(다음에 이어서)
           const cur = read() ?? st; // 세션 줄이 그새 쓴 것 위에 — 내 칸(since·done)만 바꿈
           write({ ...cur, since: Math.max(cur.since, c.ts), done: [...cur.done, c.hash].slice(-50) }); // 같은 초 커밋은 done으로 중복 차단
