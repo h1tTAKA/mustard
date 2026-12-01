@@ -71,7 +71,7 @@ export default function BotHome({ modeSwitch, active, projects, onOpenProject }:
   const openNew = () => setCreating(true);
   const left = <BotSidebar bots={bots} error={error} selected={bot?.id ?? null} onSelect={pick} onNew={openNew} onRetry={reload} projects={projects} onOpenProject={onOpenProject} />;
   const center = bot ? (
-    <BotChat key={bot.id} bot={bot} view={view?.botId === bot.id ? view.chatId : null} onCloseView={() => setView(null)} prefill={prefill?.botId === bot.id ? prefill : undefined} /> // #1401 Home Chat
+    <BotChat key={bot.id} bot={bot} view={view?.botId === bot.id ? view.chatId : null} onCloseView={() => setView(null)} prefill={prefill?.botId === bot.id ? prefill : undefined} onPrefillTaken={() => setPrefill(null)} /> // #1401 Home Chat
 ) : bots && bots.length === 0 ? (
     // 봇 없음 — 가운데는 조용히 한 줄 + [새 봇](만들기는 창으로)
     <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
@@ -94,7 +94,7 @@ export default function BotHome({ modeSwitch, active, projects, onOpenProject }:
       {tab === "items"
         ? (
           <div className="flex min-h-0 flex-1 flex-col">
-            <BotSuggestions key={bot.id} botId={bot.id} active={active} onStart={(text) => { setView(null); setPrefill((p) => ({ botId: bot.id, text, seq: (p?.seq ?? 0) + 1 })); }} />
+            <BotSuggestions key={bot.id} botId={bot.id} active={active} onStart={(text) => { setView(null); setPrefill({ botId: bot.id, text, seq: Date.now() }); }} />
             <BotItems key={bot.id} botId={bot.id} botName={botName(t, bot)} active={active} />
           </div>
         )

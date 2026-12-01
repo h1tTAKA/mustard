@@ -8,34 +8,29 @@ import { join } from "node:path";
 import { nextAfter } from "./crewBotAutomations.ts";
 import { botHome, listBots } from "./crewBots.ts";
 // ── 읽기 전용 판정(순수) ──
-const READ_TOOLS = new Set(["Read", "Grep", "Glob", "LS", "NotebookRead", "WebFetch", "WebSearch", "TodoWrite", "mcp__mustard__bot_item_list", "mcp__mustard__bot_automation_list"]);
-const SHELL_META = /[;&|<>`\n\r]|\$\(/; // 이어 붙이기·파이프·리다이렉트·치환 — 하나라도 있으면 거절(판정을 단순하고 확실하게)
-const PLAIN = new Set(["ls", "cat", "head", "tail", "wc", "pwd", "stat", "file", "tree", "date", "which", "grep", "rg", "echo"]);
+// 웹 도구(WebFetch·WebSearch)는 뺌 — 남의 글에 속아 읽은 걸 주소에 실어 밖으로 보낼 수 있음(리뷰). 검색은 Grep·Glob 도구로.
+const READ_TOOLS = new Set(["Read", "Grep", "Glob", "LS", "NotebookRead", "TodoWrite", "mcp__mustard__bot_item_list", "mcp__mustard__bot_automation_list"]);
+// 셸이 글자를 바꾸는 것(따옴표·역슬래시·$·이어 붙이기·파이프·리다이렉트·치환)이 하나라도 있으면 거절 — 판정한 글자 = 실제 실행되는 글자(리뷰: '-ex''ec' 같은 우회)
+const SHELL_META = /[;&|<>`\n\r'"\\$]/;
+const PLAIN = new Set(["ls", "cat", "head", "tail", "wc", "pwd", "stat", "date", "which", "grep", "echo"]); // rg(--pre)·tree(-o)·file(-C)은 실행·쓰기 옵션이 있어 뺌
 const GIT_READ = new Set(["log", "show", "diff", "status", "rev-parse", "ls-files", "blame", "shortlog", "describe"]);
 const GH_READ = new Set(["view", "list", "checks", "diff", "status"]);
 const GH_AREAS = new Set(["pr", "issue", "run", "repo", "release", "workflow"]);
 
-// 따옴표만 벗기는 단순 쪼개기(메타 문자는 위에서 이미 거절)
-const words = (cmd: string) => (cmd.match(/'[^']*'|"[^"]*"|\S+/g) ?? []).map((w) => w.replace(/^(['"])(.*)\1$/, "$2"));
-
 export function readOnlyCommand(cmd: string): boolean {
   if (typeof cmd !== "string" || !cmd.trim() || SHELL_META.test(cmd)) return false;
-  const [head, ...rest] = words(cmd.trim());
+  const [head, ...rest] = cmd.trim().split(/\s+/);
   if (PLAIN.has(head)) return true;
   if (head === "find") return !rest.some((a) => /^-(exec|execdir|ok|okdir|delete|fprint|fprint0|fprintf|fls)$/.test(a));
   if (head === "git") {
-    if (rest.some((a) => /^(-c|--output|--exec|--config-env)/.test(a) || a === "-o")) return false; // 설정 바꿔 끼우기·파일로 쓰기
+    if (rest.some((a) => /^(-c|--output|--exec|--config-env|--ext-diff|--textconv|--open-files-in-pager)/.test(a) || a === "-o" || a === "-O")) return false; // 설정 끼우기·파일로 쓰기·외부 프로그램
     const sub = rest.find((a) => !a.startsWith("-"));
     if (sub && GIT_READ.has(sub)) return true;
     if (sub === "branch") return rest.filter((a) => a !== "branch").every((a) => /^(-a|-r|-v|-vv|--all|--remotes|--list|--show-current|--merged|--no-merged|--contains)$/.test(a));
     if (sub === "remote") return rest.filter((a) => a !== "remote").every((a) => a === "-v");
     return false;
   }
-  if (head === "gh") {
-    const [area, verb] = rest;
-    if (area === "api") return !rest.some((a) => /^(-X|--method|-f|-F|--field|--raw-field|--input)/.test(a)); // GET만
-    return GH_AREAS.has(area) && GH_READ.has(verb);
-  }
+  if (head === "gh") { const [area, verb] = rest; return GH_AREAS.has(area) && GH_READ.has(verb) && !rest.some((a) => /^--web$|^-w$/.test(a)); } // gh api는 안 됨(쓰기 요청을 막기 어려움)
   return false;
 }
 
@@ -66,7 +61,7 @@ export function readLook(bot: string): LookState {
   ensureBot(bot);
   const j = readJson<Partial<LookState>>(lookFile(bot), {});
   return {
-    on: j.on === true, preset: j.preset && j.preset in PRESETS ? j.preset : "twice", focus: typeof j.focus === "string" ? j.focus.slice(0, FOCUS_MAX) : "",
+    on: j.on === true, preset: typeof j.preset === "string" && Object.hasOwn(PRESETS, j.preset) ? j.preset : "twice", focus: typeof j.focus === "string" ? j.focus.slice(0, FOCUS_MAX) : "",
     since: Number(j.since) || 0, last: Number(j.last) || 0, failStreak: Number(j.failStreak) || 0,
     ...(typeof j.error === "string" ? { error: j.error } : {}),
     runs: Array.isArray(j.runs) ? j.runs.filter((r) => r && typeof r.at === "number").slice(-LOOK_RUNS_KEEP) : [],
@@ -77,7 +72,7 @@ export function writeLook(bot: string, s: LookState) { atomic(lookFile(bot), JSO
 // 켜기·주기·초점 — 켤 때는 지금부터(켜기 전 슬롯은 안 따라잡음)
 export function setLook(bot: string, p: { on?: unknown; preset?: unknown; focus?: unknown }, now = Date.now()): LookState {
   const s = readLook(bot);
-  if (p.preset !== undefined) { if (typeof p.preset !== "string" || !(p.preset in PRESETS)) throw new Error("preset must be twice, morning or every4"); s.preset = p.preset as Preset; s.since = now; }
+  if (p.preset !== undefined) { if (typeof p.preset !== "string" || !Object.hasOwn(PRESETS, p.preset)) throw new Error("preset must be twice, morning or every4"); s.preset = p.preset as Preset; s.since = now; }
   if (p.focus !== undefined) s.focus = String(p.focus).replace(/\s+/g, " ").trim().slice(0, FOCUS_MAX);
   if (p.on !== undefined) { const on = p.on === true; if (on && !s.on) { s.since = now; s.failStreak = 0; delete s.error; } s.on = on; }
   writeLook(bot, s);
@@ -89,8 +84,9 @@ export const lookDue = (s: LookState, now: number): number | null => { if (!s.on
 export const lookNext = (s: LookState, now: number): number | null => (s.on ? nextAfter(when(s), Math.max(s.since, s.last, now - 1)) : null);
 
 // ── 제안 ──
-const CRED = /\/\/[^/\s]*:[^/\s]*@|[?&](token|access_token|key|api_key|apikey|secret|password|sig|signature)=/i;
-const normKey = (link: string | undefined, title: string) => (link ? link.replace(/[?#].*$/, "").replace(/\/+$/, "").toLowerCase() : `t:${title.toLowerCase().replace(/\W+/g, " ").trim()}`);
+const CRED = /\/\/[^/@\s]+@|[?&#](token|access_token|id_token|key|api_key|apikey|secret|password|passwd|sig|signature|auth|code)=/i; // 주소 안 사용자명·비밀 조각
+const SECRET = /(sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|xox[abprs]-[A-Za-z0-9-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY)/;
+const normKey = (link: string | undefined, title: string) => (link ? link.replace(/[?#].*$/, "").replace(/\/+$/, "").toLowerCase() : `t:${title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim()}`);
 
 export function readSuggestions(bot: string): Suggestion[] {
   ensureBot(bot);
@@ -101,7 +97,8 @@ const writeSuggestions = (bot: string, items: Suggestion[]) => atomic(sugFile(bo
 
 // 답에서 제안 꺼내기(틀린 건 버림) — 회당 5, 제목 80·이유 400·부탁 2000, 링크는 https만·자격증명 실린 건 버림
 export function parseSuggestions(answer: string): Omit<Suggestion, "id" | "at" | "state" | "stateAt">[] {
-  const a = answer.indexOf("{"), b = answer.lastIndexOf("}");
+  // 마지막 {"suggestions" 부터 — 앞 글에 중괄호가 있어도(리뷰)
+  const a = answer.lastIndexOf('{"suggestions"') >= 0 ? answer.lastIndexOf('{"suggestions"') : answer.indexOf("{"), b = answer.lastIndexOf("}");
   if (a < 0 || b < a) throw new Error("noJson");
   let j: { suggestions?: unknown };
   try { j = JSON.parse(answer.slice(a, b + 1)); } catch { throw new Error("badJson"); }
@@ -113,7 +110,7 @@ export function parseSuggestions(answer: string): Omit<Suggestion, "id" | "at" |
     const title = one(r.title, 80), why = one(r.why, 400), ask = typeof r.ask === "string" ? r.ask.trim().slice(0, 2000) : "";
     let link = typeof r.link === "string" ? r.link.trim() : "";
     if (link && (!/^https:\/\/[^\s]+$/.test(link) || CRED.test(link) || link.length > 500)) link = "";
-    if (!title || !ask) continue;
+    if (!title || !ask || SECRET.test(`${title} ${why} ${ask}`) || CRED.test(`${why} ${ask}`)) continue; // 비밀처럼 보이면 제안째 버림
     out.push({ key: normKey(link || undefined, title), title, why, ask, ...(link ? { link } : {}) });
     if (out.length >= SUGGEST_PER_RUN) break;
   }

@@ -89,7 +89,7 @@ function prompt(focus: string, fb: { open: string[]; started: string[]; dismisse
     "[Mustard: look around — a scheduled read-only check. Nobody is watching this chat.]",
     "Look for things that are waiting on your owner or that you could help with next: open PRs and their checks, failed CI, issues assigned to them, your items (bot_item_list) that look stuck, anything in your memory that is due.",
     focus ? `Focus: ${JSON.stringify(focus)}` : "Focus: anything waiting on your owner.",
-    "You can only read: files, search, `git log/show/diff/status`, `gh pr|issue|run view/list/checks/diff`, `gh api` (GET). Anything else is refused, so don't try to change, post or push anything.",
+    "You can only read: the Read, Grep and Glob tools, and single plain commands like `git log/show/diff/status` and `gh pr|issue|run view/list/checks/diff` (no quotes, pipes or $). No web access. Anything else is refused, so don't try to change, post or push anything.",
     "Don't suggest what is already open, started recently or was dismissed:",
     `Still open:\n${list(fb.open)}`,
     `Started recently:\n${list(fb.started)}`,

@@ -66,9 +66,9 @@ function buildRows(items: ChatItem[], open: Set<string>, unfoldAll: boolean): Ro
   return rows;
 }
 
-export default function ChatSession({ root, meta, providers, onMeta, onAppCommand, prefill }: {
+export default function ChatSession({ root, meta, providers, onMeta, onAppCommand, prefill, onPrefillTaken }: {
   root: string; meta: Meta; providers: typeof PROVIDERS; onMeta: (m: Partial<Meta>) => void; onAppCommand: (c: AppCommand) => void;
-  prefill?: { text: string; seq: number }; // #1414 밖에서 입력창에 넣을 글(봇 제안 [시작]) — seq가 바뀔 때마다
+  prefill?: { text: string; seq: number }; onPrefillTaken?: () => void; // #1414 밖에서 입력창에 넣을 글(봇 제안 [시작]) — 넣으면 바로 비움(다시 그려져도 또 안 들어가게)
 }) {
   const t = useT();
   const id = meta.id;
@@ -81,7 +81,7 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
   const [atBottom, setAtBottom] = useState(true);
   const [queue, setQueue] = useState<Queued[]>([]);
   const [draft, setDraft] = useState<string | undefined>(undefined);
-  useEffect(() => { if (prefill) setDraft(prefill.text); }, [prefill?.seq]); // eslint-disable-line react-hooks/exhaustive-deps, react-hooks/set-state-in-effect -- seq가 바뀔 때만 한 번
+  useEffect(() => { if (prefill) { setDraft(prefill.text); onPrefillTaken?.(); } }, [prefill?.seq]); // eslint-disable-line react-hooks/exhaustive-deps, react-hooks/set-state-in-effect -- seq가 바뀔 때만 한 번
   const [note, setNote] = useState("");
   const [copied, setCopied] = useState<string | null>(null);
   const [find, setFind] = useState<{ q: string; idx: number; n: number } | null>(null);

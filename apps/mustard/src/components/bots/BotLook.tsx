@@ -19,8 +19,13 @@ export default function BotLook({ botId }: { botId: string }) {
     fetch(`/api/crew/bots/look?bot=${encodeURIComponent(botId)}`).then((r) => r.json()).then((j) => { if (n === seq.current && j?.ok) { setS(j.look); setFocus(j.look.focus); } }).catch(() => {});
   }, [botId]);
   useEffect(() => { load(); }, [load]);
+  useEffect(() => { // 둘러보는 동안은 5초마다 다시 읽음(끝나면 버튼이 돌아오게, 리뷰)
+    if (!s?.running) return;
+    const id = setInterval(load, 5_000);
+    return () => clearInterval(id);
+  }, [s?.running, load]);
   const post = async (body: Record<string, unknown>) => {
-    if (busy) return;
+    if (busy && body.focus === undefined) return; // 초점 저장은 다른 저장 중에도 보냄(조용히 버려지지 않게, 리뷰)
     setBusy(true);
     try {
       const j = await fetch("/api/crew/bots/look", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ bot: botId, ...body }) }).then((r) => r.json());
