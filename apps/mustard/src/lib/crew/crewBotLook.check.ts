@@ -18,7 +18,7 @@ const bot = applyBotOp({ op: "create", name: "Look Bot", mission: "m" })[0].id;
 const L = (y: number, mo: number, d: number, h = 0, mi = 0) => new Date(y, mo - 1, d, h, mi).getTime();
 const mon8 = L(2026, 11, 30, 8);
 assert.ok(!readLook(bot).on && lookDue(readLook(bot), mon8 + 1e9) === null, "기본 꺼짐");
-let s = setLook(bot, { on: true, focus: "  PR   리뷰  " }, mon8);
+const s = setLook(bot, { on: true, focus: "  PR   리뷰  " }, mon8);
 assert.ok(s.on && s.preset === "twice" && s.focus === "PR 리뷰");
 assert.strictEqual(lookDue(s, L(2026, 11, 30, 8, 59)), null);
 assert.strictEqual(lookDue(s, L(2026, 11, 30, 9, 1)), L(2026, 11, 30, 9), "9시");
