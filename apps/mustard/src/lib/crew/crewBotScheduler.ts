@@ -10,6 +10,7 @@ import type { ChatItem } from "@/lib/chat/chatTimeline";
 import { attachChat, beginRun, dueSlot, endRun, listAutomations, MISSED_GRACE_MS, nextAfter, noteEvents, type Automation } from "./crewBotAutomations";
 import { fetchEvents, whyFailed, type BotEvent, type EventWhen } from "./crewBotEvents";
 import { botHome, listBots, type Bot } from "./crewBots";
+import { tickTidy } from "./crewBotTidyRun";
 import { tickLook } from "./crewBotLookRun";
 
 const TICK_MS = 30_000, FIRST_MS = 15_000, WATCH_MAX_MS = 6 * 3600_000, LAUNCH_WAIT_MS = 60_000;
@@ -29,6 +30,7 @@ export async function tick(now = Date.now()) {
   g.busy = true;
   try {
     for (const bot of listBots()) {
+      tickTidy(bot, now); // #1412 밤 기억 정리(기다리지 않음)
       try { tickLook(bot, now); } catch (e) { console.error("[bots] look", bot.id, e); } // #1414 둘러보기(시작은 기다리지 않음)
       if (!existsSync(join(botHome(bot.id), "automations.json"))) continue;
       let items: Automation[];
