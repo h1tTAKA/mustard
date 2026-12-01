@@ -55,7 +55,12 @@ async function step(bot: Bot, a0: Automation, now: number) {
     if (due === null) return;
   }
   if (a.runs.some((r) => r.status === "running")) { beginRun(bot.id, a.id, due, now, "still-running"); return; } // 겹침 방지
-  if (a.when.kind === "event") { if (g.polling?.has(`${bot.id}:${a.id}`)) return; const d = await deadlineEvents(a); // 조회 중이면 그게 끝난 뒤에 await launchWait(bot, a, due, now, d.events, d.err); return; }
+  if (a.when.kind === "event") { // 대기 마감 — 조회 중이면 그게 끝난 뒤에
+    if (g.polling?.has(`${bot.id}:${a.id}`)) return;
+    const d = await deadlineEvents(a);
+    await launchWait(bot, a, due, now, d.events, d.err);
+    return;
+  }
   await launchWait(bot, a, due, now);
 }
 
