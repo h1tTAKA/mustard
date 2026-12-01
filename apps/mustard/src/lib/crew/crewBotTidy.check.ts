@@ -1,0 +1,68 @@
+// crewBotTidy 점검 — MUSTARD_CREW_DIR=<임시> MUSTARD_BOTS_DIR=<임시> node --experimental-strip-types src/lib/crew/crewBotTidy.check.ts
+import assert from "node:assert";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { applyOps, commitTidy, isProtected, parseOps, readMemory, readTidy, setTidyMode, tidyInput, undoTidy, writeTidy } from "./crewBotTidy.ts";
+import { applyBotOp, botHome } from "./crewBots.ts";
+
+assert.ok(process.env.MUSTARD_CREW_DIR && process.env.MUSTARD_BOTS_DIR, "임시 디렉터리 둘 다 필수(실 데이터 보호)");
+const bot = applyBotOp({ op: "create", name: "Tidy Bot", mission: "m" })[0].id;
+
+const mem = [
+  "# Memory", "",
+  "- 2026-11-30 Owner prefers short answers",          // 3 보호 아님(prefers는 문장)
+  "- 2026-11-29 rule: never push to main",              // 4 보호
+  "- 2026-11-28 Repo uses pnpm",                        // 5
+  "- 2026-11-27 Project uses pnpm workspaces",          // 6
+  "- 2026-11-26 항상 한국어로 답하기",                     // 7 보호
+  "- 2026-11-25 token ghp_abcdefghijklmnopqrstuvwxyz0123", // 8 비밀
+  "- 2026-11-24 CI is on GitHub Actions",               // 9
+  "- 2026-11-23 Old staging URL is staging.example.com", // 10
+  "| table | row |",                                      // 사실 아님
+].join("\n");
+
+// ref·잠금
+const inp = tidyInput(mem);
+assert.strictEqual(inp.facts, 8, "제목·빈 줄·표는 사실 아님");
+assert.ok(inp.text.includes("[locked] - 2026-11-29 rule: never push to main") && inp.text.includes("[locked] - 2026-11-26 항상") && inp.text.includes("[locked] [secret hidden]") && !inp.text.includes("ghp_"), "보호·비밀 잠금, 비밀은 안 보임");
+const ref = (n: number) => [...inp.refs.keys()].find((k) => k.startsWith(`L${n}#`))!;
+assert.ok(ref(5) && ref(6) && !ref(4) && !ref(8), "보호·비밀 줄엔 ref 없음");
+assert.ok(isProtected("- 2026-01-01 Always run tests first") && isProtected("decision: use SQLite") && !isProtected("- 2026-01-01 The always-on server"), "보호 판정");
+
+// 답 읽기
+assert.deepStrictEqual(parseOps('ok {"merge":[{"refs":["L5#x","L6#y"],"text":"t"}],"retire":[{"ref":"L10#z","why":"old"}]} done'), { merge: [{ refs: ["L5#x", "L6#y"], text: "t" }], retire: [{ ref: "L10#z", why: "old" }] });
+assert.throws(() => parseOps("nothing"), /noJson/);
+assert.strictEqual(applyOps(mem, { merge: [], retire: [] }, "2026-12-02"), null, "할 것 없음");
+
+// 적용 — 합친 줄은 첫 자리에 오늘 날짜로, 뺀 줄은 archive
+const r = applyOps(mem, { merge: [{ refs: [ref(6), ref(5)], text: "- 2026-11-28 Repo uses pnpm workspaces" }], retire: [{ ref: ref(10), why: "staging removed" }] }, "2026-12-02")!;
+const after = r.after.split("\n");
+assert.strictEqual(after[4], "- 2026-12-02 Repo uses pnpm workspaces", "첫 ref 자리, 날짜·글머리는 앱이 다시 붙임");
+assert.ok(!r.after.includes("Project uses pnpm") && !r.after.includes("staging") && r.after.includes("ghp_") && r.after.includes("| table"), "뺀 줄만 빠짐, 나머지 그대로");
+assert.ok(r.merged === 1 && r.retired === 1 && r.archive.length === 3 && r.archive[2].includes("retired (staging removed)"));
+
+// 거절
+assert.throws(() => applyOps(mem, { merge: [], retire: [{ ref: "L4#0000", why: "" }] }, "d"), /unknownRef/, "보호 줄");
+assert.throws(() => applyOps(mem, { merge: [], retire: [{ ref: ref(5).replace(/#.*/, "#ffff"), why: "" }] }, "d"), /unknownRef/, "지문 안 맞음(그사이 바뀜)");
+assert.throws(() => applyOps(mem, { merge: [{ refs: [ref(5), ref(6)], text: "x" }], retire: [{ ref: ref(5), why: "" }] }, "d"), /refTwice/);
+assert.throws(() => applyOps(mem, { merge: [{ refs: [ref(5)], text: "x" }], retire: [] }, "d"), /mergeNeedsTwo/);
+assert.throws(() => applyOps(mem, { merge: [{ refs: [ref(5), ref(6)], text: "key sk-abcdefghijklmnopqrstu" }], retire: [] }, "d"), /secret/);
+assert.throws(() => applyOps(mem, { merge: [], retire: [ref(5), ref(6), ref(9)].map((x) => ({ ref: x, why: "" })) }, "d"), /tooManyRemoved/, "8줄의 25% = 2줄까지");
+
+// 파일 — 적용·archive·되돌리기
+writeFileSync(join(botHome(bot), "MEMORY.md"), mem);
+const e = commitTidy(bot, mem, r, 1000);
+assert.strictEqual(readMemory(bot), r.after);
+assert.ok(readFileSync(join(botHome(bot), "memory", "archive.md"), "utf8").includes("retired (staging removed)"));
+assert.throws(() => commitTidy(bot, mem, r, 1001), /changedDuring/, "그사이 바뀌었으면 중단");
+const st = readTidy(bot);
+assert.ok(st.mode === "night" && st.history.length === 0, "기본 매일 밤");
+writeTidy(bot, { ...st, history: [e] });
+undoTidy(bot, 1000);
+assert.strictEqual(readMemory(bot), mem, "되돌림");
+assert.throws(() => undoTidy(bot, 1000), /no such tidy/, "두 번 안 됨");
+writeTidy(bot, { ...readTidy(bot), history: [{ ...e, at: 2000 }] });
+assert.throws(() => undoTidy(bot, 2000), /memory changed/, "정리 뒤 바뀌었으면 안 되돌림");
+assert.strictEqual(setTidyMode(bot, "week").mode, "week");
+assert.throws(() => setTidyMode(bot, "hourly"), /night, week or off/);
+console.log("crewBotTidy OK");
