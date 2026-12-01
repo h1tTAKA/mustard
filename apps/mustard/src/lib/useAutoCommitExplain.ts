@@ -69,6 +69,7 @@ export function useAutoCommitExplain(root: string, providerId: AgentProviderKind
     // #1093 opts — 복구용: only = 그 파일만, ts = 원래 카드 시각 유지, replace = 같은 key 카드 교체.
     const explainCommit = async (hash: string, info: string, opts: { only?: string; ts?: number; replace?: boolean; commitMs?: number } = {}) => {
       const list = await post("/api/repo/git-show", { path: root, hash });
+      if (list?.ok !== true) throw new Error(list?.error || "git-show failed"); // 실패를 "파일 없음"으로 보고 완료 처리하지 않게(리뷰)
       const files = ((list?.files ?? []) as { status: string; path: string }[]).filter((f) => f.status !== "D" && !SKIP_FILE.test(f.path) && (!opts.only || f.path === opts.only));
       type FileJob = { path: string; store: string; texts: (string | null)[]; left: number };
       const jobs: { file: FileJob; i: number; h: ReturnType<typeof groupHunks>[number] }[] = [];
@@ -82,6 +83,7 @@ export function useAutoCommitExplain(root: string, providerId: AgentProviderKind
       for (const f of files) { // #1074 커밋당 파일·구간 상한 없음 — 큰 커밋도 바뀐 코드 전부 캐치업에(유저 요청)
         if (!alive || !cfg.current.diffOn) return false; // #1239 도중에 (레포에서) diff 분석 끄면 멈춤 — 끝나지 않았다고 알림(done에 안 넣게, 리뷰)
         const d = await post("/api/repo/git-show", { path: root, hash, file: f.path });
+        if (d?.ok !== true) throw new Error(d?.error || "git-show failed"); // 파일 하나 실패도 조용히 빠지지 않게(리뷰)
         const raw = String(d?.diff ?? "");
         if (!raw.trim() || /^Binary files /m.test(raw)) continue;
         const store = noteStoreKey(root, f.path, hash, undefined, cfg.current.locale); const have = loadNotes(store);
@@ -166,7 +168,7 @@ export function useAutoCommitExplain(root: string, providerId: AgentProviderKind
 
     // #1093 복구 — 실패 문구가 설명으로 저장된 diff 카드를 찾아 그 파일만 다시(캐시된 정상 구간은 재사용, 실패 구간만 AI).
     //  카드 시각은 원래대로(목록 제자리), 같은 key로 교체. 한 주기에 최대 5개(새 커밋 설명이 밀리지 않게).
-    const commitFails = new Map<string, number>(); // #1409 커밋별 연속 실패 수(이 창 동안)
+    const commitFails = new Map<string, { n: number; first: number }>(); // #1409 커밋별 실패 수·첫 실패 시각(이 창 동안)
     const repairTries = new Map<string, { n: number; next: number }>(); // key → 시도 수·다음 시도 시각(계속 실패하는 파일이 30초마다 도는 것 방지)
     const repairFailed = async () => {
       if (!cfg.current.diffOn) return;
@@ -200,12 +202,13 @@ export function useAutoCommitExplain(root: string, providerId: AgentProviderKind
         for (const c of fresh) {
           if (!alive) return;
           const branch = c.branch || head; // #1068 그 커밋을 만들 때 브랜치(reflog)
-          // #1409 한 커밋이 계속 시간 초과면(예: git-show 3분) 3번째에 건너뜀 — 뒤 커밋까지 영원히 막지 않게(리뷰)
+          // #1409 한 커밋이 계속 실패하면(git-show 시간 초과 등) 건너뜀 — 뒤 커밋까지 영원히 막지 않게(리뷰)
           let ok = true;
           try { ok = !(cfg.current.diffOn && !c.merge) || await explainCommit(c.hash, [branch, c.subject].filter(Boolean).join(" · ").slice(0, 200), { commitMs: c.ms ?? c.ts * 1000 }); }
-          catch (e) { // 시간 초과만 셈 — 서버 재시작 같은 잠깐 끊김은 그냥 다시(리뷰)
-            if ((e as Error)?.name !== "TimeoutError") throw e;
-            const n = (commitFails.get(c.hash) ?? 0) + 1; commitFails.set(c.hash, n); if (n < 3) throw e; console.warn("[catchup] 커밋 설명 3번 시간 초과 — 건너뜀", c.hash, e);
+          catch (e) { // 3번 넘게, 첫 실패에서 10분 넘게 계속 실패할 때만 건너뜀 — 서버 재시작 같은 잠깐 끊김은 그냥 다시(리뷰)
+            const f = commitFails.get(c.hash) ?? { n: 0, first: Date.now() }; f.n++; commitFails.set(c.hash, f);
+            if (f.n < 3 || Date.now() - f.first < 10 * 60_000) throw e;
+            console.warn("[catchup] 커밋 설명이 10분 넘게 계속 실패 — 건너뜀", c.hash, e);
           }
           if (!ok) return; // 도중에 끔 — 이 커밋부터 다음 주기에(리뷰)
           if (!alive) return; // 중간에 꺼졌으면 처리 완료로 안 적음(다음에 이어서)
