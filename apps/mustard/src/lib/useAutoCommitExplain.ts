@@ -200,10 +200,13 @@ export function useAutoCommitExplain(root: string, providerId: AgentProviderKind
         for (const c of fresh) {
           if (!alive) return;
           const branch = c.branch || head; // #1068 그 커밋을 만들 때 브랜치(reflog)
-          // #1409 한 커밋이 계속 실패하면(예: git-show 시간 초과) 3번째에 건너뜀 — 뒤 커밋까지 영원히 막지 않게(리뷰)
+          // #1409 한 커밋이 계속 시간 초과면(예: git-show 3분) 3번째에 건너뜀 — 뒤 커밋까지 영원히 막지 않게(리뷰)
           let ok = true;
           try { ok = !(cfg.current.diffOn && !c.merge) || await explainCommit(c.hash, [branch, c.subject].filter(Boolean).join(" · ").slice(0, 200), { commitMs: c.ms ?? c.ts * 1000 }); }
-          catch (e) { const n = (commitFails.get(c.hash) ?? 0) + 1; commitFails.set(c.hash, n); if (n < 3) throw e; console.warn("[catchup] 커밋 설명 3번 실패 — 건너뜀", c.hash, e); }
+          catch (e) { // 시간 초과만 셈 — 서버 재시작 같은 잠깐 끊김은 그냥 다시(리뷰)
+            if ((e as Error)?.name !== "TimeoutError") throw e;
+            const n = (commitFails.get(c.hash) ?? 0) + 1; commitFails.set(c.hash, n); if (n < 3) throw e; console.warn("[catchup] 커밋 설명 3번 시간 초과 — 건너뜀", c.hash, e);
+          }
           if (!ok) return; // 도중에 끔 — 이 커밋부터 다음 주기에(리뷰)
           if (!alive) return; // 중간에 꺼졌으면 처리 완료로 안 적음(다음에 이어서)
           const cur = read() ?? st; // 세션 줄이 그새 쓴 것 위에 — 내 칸(since·done)만 바꿈
