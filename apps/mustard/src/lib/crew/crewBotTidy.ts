@@ -14,6 +14,7 @@ export type TidyOps = { merge: { keep: string; drop: string[] }[]; retire: { ref
 
 export const MIN_FACTS = 5, MAX_REMOVE = 0.25, HISTORY_KEEP = 14, FAIL_STOP = 5;
 
+const BULLET = /^\s*(?:[-*+]|\d+[.)])\s/; // 글머리(번호 목록 포함)
 // 사실 줄 = 제목·표·코드 울타리·주석·구분선·빈 줄이 아닌 줄
 const isFact = (l: string) => !!l.trim() && !/^\s*(#|\||```|<!--|---|\*\*\*|===)/.test(l);
 // 보호 줄 — 주인의 규칙·선호·결정, "항상/절대/앞으로" 같은 지시. 정리가 못 건드림.
@@ -73,26 +74,29 @@ export function applyOps(memory: string, ops: TidyOps, today: string): { after: 
   // 아래에 들여쓴 줄(이어진 글·하위 글머리)이 딸린 줄은 빼지 않음 — 이어진 줄이 남아 엉뚱한 줄에 붙거나, 비밀·코드 울타리가 섞일 수 있음(리뷰)
   // 빈 줄 건너 다음 줄이 들여쓴 줄(이어진 글·하위 글머리)이거나, 바로 아래 줄이 글머리 없는 글(들여쓰지 않은 이어진 글)이면 딸린 줄이 있음
   const hasCont = (i: number) => {
-    if (/^\s*[-*]\s/.test(lines[i]) && lines[i + 1] !== undefined && isFact(lines[i + 1]) && !/^\s*[-*]\s/.test(lines[i + 1])) return true; // 글머리 줄 바로 아래 글머리 없는 글 = 그 줄의 이어진 글(표·제목·울타리 아님). 글머리 없이 쓴 기억은 줄마다 따로
+    if (BULLET.test(lines[i]) && lines[i + 1] !== undefined && isFact(lines[i + 1]) && !BULLET.test(lines[i + 1])) return true; // 글머리 줄 바로 아래 글머리 없는 글 = 그 줄의 이어진 글(표·제목·울타리 아님). 글머리 없이 쓴 기억은 줄마다 따로
     let j = i + 1; while (j < lines.length && !lines[j].trim()) j++;
     return j < lines.length && /^\s+\S/.test(lines[j]);
   };
+  let mergedN = 0, retiredN = 0; // 실제 적용한 연산 수(건너뛴 건 안 셈)
   const removable = (i: number) => !hasCont(i); // 못 빼는 줄은 그 연산만 건너뜀(한 줄 때문에 그날 정리 전체를 버리지 않게, 리뷰)
   for (const m of ops.merge) {
     if (!m.drop.length) throw new Error("mergeNeedsTwo");
     const k = take(m.keep);
-    for (const i of m.drop.map(take)) { if (!removable(i)) continue; drop.add(i); archive.push(`- ${today} merged into ${JSON.stringify(lines[k].trim())}: ${lines[i].trim()}`); }
+    let applied = false;
+    for (const i of m.drop.map(take)) { if (!removable(i)) continue; applied = true; drop.add(i); archive.push(`- ${today} merged into ${JSON.stringify(lines[k].trim())}: ${lines[i].trim()}`); }
+    if (applied) mergedN++;
   }
   for (const r of ops.retire) {
     const i = take(r.ref);
     if (!removable(i)) continue;
-    drop.add(i);
+    drop.add(i); retiredN++;
     archive.push(`- ${today} retired${r.why ? ` (${r.why.replace(/\s+/g, " ").trim()})` : ""}: ${lines[i].trim()}`);
   }
   if (drop.size > Math.floor(facts * MAX_REMOVE)) throw new Error("tooManyRemoved");
   const after = lines.filter((_, i) => !drop.has(i)).join("\n");
   if (!drop.size) return null; // 다 건너뜀 — 할 것 없음
-  return { after, archive, merged: archive.filter((a) => a.includes(" merged into ")).length, retired: archive.filter((a) => a.includes(" retired")).length };
+  return { after, archive, merged: mergedN, retired: retiredN };
 }
 
 // ── 파일 ──
