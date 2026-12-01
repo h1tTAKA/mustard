@@ -63,10 +63,10 @@ export function applyOps(memory: string, ops: TidyOps, today: string): { after: 
   const { refs, facts } = tidyInput(memory);
   const lines = memory.split("\n");
   const used = new Set<string>();
-  const take = (ref: string) => {
+  // 없는 줄·지문 안 맞음·보호/비밀 줄·두 번 쓴 ref는 그 연산만 건너뜀(AI 실수 하나로 그날 정리 전체를 버리지 않게, 리뷰)
+  const take = (ref: string): number | undefined => {
     const i = refs.get(ref);
-    if (i === undefined) throw new Error(`unknownRef ${ref}`); // 없는 줄·지문 안 맞음(그사이 바뀜)·보호/비밀 줄
-    if (used.has(ref)) throw new Error(`refTwice ${ref}`);
+    if (i === undefined || used.has(ref)) return undefined;
     used.add(ref);
     return i;
   };
@@ -81,15 +81,15 @@ export function applyOps(memory: string, ops: TidyOps, today: string): { after: 
   let mergedN = 0, retiredN = 0; // 실제 적용한 연산 수(건너뛴 건 안 셈)
   const removable = (i: number) => !hasCont(i); // 못 빼는 줄은 그 연산만 건너뜀(한 줄 때문에 그날 정리 전체를 버리지 않게, 리뷰)
   for (const m of ops.merge) {
-    if (!m.drop.length) throw new Error("mergeNeedsTwo");
     const k = take(m.keep);
+    if (k === undefined) continue;
     let applied = false;
-    for (const i of m.drop.map(take)) { if (!removable(i)) continue; applied = true; drop.add(i); archive.push(`- ${today} merged into ${JSON.stringify(lines[k].trim())}: ${lines[i].trim()}`); }
+    for (const i of m.drop.map(take)) { if (i === undefined || !removable(i)) continue; applied = true; drop.add(i); archive.push(`- ${today} merged into ${JSON.stringify(lines[k].trim())}: ${lines[i].trim()}`); }
     if (applied) mergedN++;
   }
   for (const r of ops.retire) {
     const i = take(r.ref);
-    if (!removable(i)) continue;
+    if (i === undefined || !removable(i)) continue;
     drop.add(i); retiredN++;
     archive.push(`- ${today} retired${r.why ? ` (${r.why.replace(/\s+/g, " ").trim()})` : ""}: ${lines[i].trim()}`);
   }
