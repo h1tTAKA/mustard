@@ -80,6 +80,7 @@ export function useAutoCommitExplain(root: string, providerId: AgentProviderKind
         void post("/api/repo/stream", { root, items: [item], replace: !!opts.replace }).catch(() => { /* 기록 실패 — 화면엔 이벤트로 뜸 */ });
         window.dispatchEvent(new CustomEvent(CATCHUP_ITEM_EVENT, { detail: { root, item } }));
       };
+      const ready: FileJob[] = []; // 이미 다 설명된 파일
       for (const f of files) { // #1074 커밋당 파일·구간 상한 없음 — 큰 커밋도 바뀐 코드 전부 캐치업에(유저 요청)
         if (!alive || !cfg.current.diffOn) return false; // #1239 도중에 (레포에서) diff 분석 끄면 멈춤 — 끝나지 않았다고 알림(done에 안 넣게, 리뷰)
         const d = await post("/api/repo/git-show", { path: root, hash, file: f.path });
@@ -90,8 +91,9 @@ export function useAutoCommitExplain(root: string, providerId: AgentProviderKind
         const hunks = groupHunks(parseDiff(raw));
         const file: FileJob = { path: f.path, store, texts: hunks.map((h) => (have[h.diffText] ? diffMark(h) + have[h.diffText] : null)), left: 0 };
         hunks.forEach((h, i) => { if (!file.texts[i]) { file.left++; jobs.push({ file, i, h }); } }); // 이미 설명된 구간(버튼·재시도)은 건너뜀
-        if (!file.left) emit(file);
+        if (!file.left) ready.push(file);
       }
+      ready.forEach(emit); // 파일을 다 읽은 뒤에 냄 — 도중 git-show가 실패해 다시 돌 때 같은 카드가 두 번 생기지 않게(리뷰)
       let next = 0;
       const worker = async () => {
         while (alive && cfg.current.diffOn && next < jobs.length) { // 도중에 끄면 남은 구간 안 함
