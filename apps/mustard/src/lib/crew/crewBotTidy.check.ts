@@ -33,6 +33,8 @@ const cm = "- 2026-01-01 one\n- 2026-01-02 two\n  more about two\n  token sk-abc
 const ci = tidyInput(cm);
 assert.ok(!ci.text.includes("sk-abc") && ci.text.includes("[locked] [secret hidden]"), "이어진 줄의 비밀도 가림");
 assert.throws(() => applyOps(cm, { merge: [], retire: [{ ref: [...ci.refs.keys()][1], why: "" }] }, "d"), /hasContinuation/, "이어진 줄이 딸린 줄은 안 뺌");
+const sub = "- 2026-01-01 one\n- 2026-01-02 parent\n  - 2026-01-02 child\n- 2026-01-03 three\n- 2026-01-04 four\n- 2026-01-05 five\n- 2026-01-06 six\n- 2026-01-07 seven";
+assert.throws(() => applyOps(sub, { merge: [], retire: [{ ref: [...tidyInput(sub).refs.keys()][1], why: "" }] }, "d"), /hasContinuation/, "하위 글머리가 딸린 줄도 안 뺌");
 assert.ok(fenced.facts === 3 && fenced.refs.size === 2 && fenced.text.includes("[locked] continued line") && !fenced.text.includes("in code"), "코드 울타리 안은 사실 아님, 이어진 줄은 잠금");
 assert.ok(isProtected("- 2026-01-01 Always run tests first") && isProtected("decision: use SQLite") && !isProtected("- 2026-01-01 The always-on server"), "보호 판정");
 

@@ -70,8 +70,8 @@ export function applyOps(memory: string, ops: TidyOps, today: string): { after: 
     return i;
   };
   const drop = new Set<number>(), archive: string[] = [];
-  // 아래에 딸린 이어진 줄(들여쓰기, 글머리 없음)이 있는 줄은 빼지 않음 — 이어진 줄이 남아 엉뚱한 줄에 붙거나, 비밀·코드 울타리가 섞일 수 있음(리뷰)
-  const hasCont = (i: number) => { const n = lines[i + 1]; return n !== undefined && /^\s+\S/.test(n) && !/^\s*[-*]\s/.test(n); };
+  // 아래에 들여쓴 줄(이어진 글·하위 글머리)이 딸린 줄은 빼지 않음 — 이어진 줄이 남아 엉뚱한 줄에 붙거나, 비밀·코드 울타리가 섞일 수 있음(리뷰)
+  const hasCont = (i: number) => { const n = lines[i + 1]; return n !== undefined && /^\s+\S/.test(n); }; // 들여쓴 아래 줄(이어진 글·하위 글머리 모두)
   const removable = (i: number) => { if (hasCont(i)) throw new Error("hasContinuation"); return i; };
   for (const m of ops.merge) {
     if (!m.drop.length) throw new Error("mergeNeedsTwo");
