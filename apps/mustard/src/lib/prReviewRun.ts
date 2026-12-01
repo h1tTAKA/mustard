@@ -53,7 +53,7 @@ async function runOnce(root: string, pr: number, providerId: AgentProviderKind, 
   if (!again?.ok) throw new Error(again?.detail || "pr files");
   if (files.data.head && again.data?.head && again.data.head !== files.data.head) throw new Error("head changed");
   const prompt = buildReviewPrompt(locale);
-  const answer = parts.length ? await askAgent(`${prompt}\n\n${parts.join("\n")}`, prompt, providerId, settings, locale, "pr-review") : "[]";
+  const answer = parts.length ? await askAgent(`${prompt}\n\n${parts.join("\n")}`, prompt, providerId, settings, locale, "pr-review", 30 * 60_000) : "[]"; // 큰 PR 전체 — 넉넉히(#1409)
   const found = parseFindings(answer, valid, newId);
   if (!found) throw new Error(`unreadable: ${answer.slice(0, 120)}`); // 형식 안 지킨 답 — "문제 없음"으로 덮지 않음
   // 채택한 지적은 남김 — 단 지금 diff에 그 줄이 아직 있을 때만(코드가 바뀌어 사라진 줄은 버림)

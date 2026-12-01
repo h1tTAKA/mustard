@@ -39,11 +39,17 @@ export const explainDiffText = (diffText: string, providerId: AgentProviderKind,
 
 // 자료(code) + 지시(prompt) → 답(카드 블록 제거). 커밋 세션 요약(#1064)도 같은 경로.
 // mode "pr-review"(#1127)는 code에 지시까지 완성해 보냄(튜터 시스템프롬프트 대신 리뷰어용) — prompt는 대화 기록용으로만.
-export async function askAgent(code: string, prompt: string, providerId: AgentProviderKind, providerSettings: ProviderSettings, locale: string, mode: "chat" | "pr-review" = "chat"): Promise<string> {
+// #1409 시간 제한 — 서버(analyze)는 "클라이언트가 끊으면 멈춤"이라, AI 실행이 끝 신호 없이 멈추면 여기서 끊어야 함.
+// 안 끊으면 호출부(커밋 자동 설명 일꾼 4개)가 영원히 기다려 다음 커밋도 막힘(Diff "만드는 중 4" 고정). 끊으면 서버가 AI 자리를 반납, 호출부는 실패로 재시도.
+// 줄 서서 기다리는 시간도 포함(자리 4개를 다른 레포·해설과 나눔) — 넉넉히.
+export const ASK_TIMEOUT_MS = 10 * 60_000;
+export async function askAgent(code: string, prompt: string, providerId: AgentProviderKind, providerSettings: ProviderSettings, locale: string, mode: "chat" | "pr-review" = "chat", timeoutMs = ASK_TIMEOUT_MS): Promise<string> {
+  const signal = AbortSignal.timeout(timeoutMs);
   const res = await fetch("/api/agent/analyze", {
     method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ providerId, request: { code, locale, providerId, mode, messages: [{ role: "user", content: prompt }], providerSettings } }),
-  });
+    body: JSON.stringify({ providerId, timeoutMs, request: { code, locale, providerId, mode, messages: [{ role: "user", content: prompt }], providerSettings } }),
+    signal,
+  }).catch((e) => { throw new Error(signal.aborted ? "timed out" : String((e as Error)?.message ?? e)); });
   if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
   const reader = res.body.getReader(); const dec = new TextDecoder();
   let buf = "", answer = "", failed = "";
@@ -57,7 +63,7 @@ export async function askAgent(code: string, prompt: string, providerId: AgentPr
     if (w || isFailedNote(answer)) failed = w?.message || answer;
   };
   for (;;) {
-    const { done, value } = await reader.read(); if (done) break;
+    const { done, value } = await reader.read().catch((e) => { throw new Error(signal.aborted ? "timed out" : String((e as Error)?.message ?? e)); }); if (done) break;
     buf += dec.decode(value, { stream: true }); const ls = buf.split("\n"); buf = ls.pop() ?? "";
     for (const l of ls) take(l);
   }
