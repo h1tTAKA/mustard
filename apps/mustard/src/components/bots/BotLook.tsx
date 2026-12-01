@@ -14,9 +14,14 @@ export default function BotLook({ botId }: { botId: string }) {
   const [focus, setFocus] = useState("");
   const [busy, setBusy] = useState(false);
   const seq = useRef(0);
+  const first = useRef(true); // 초점 칸은 처음 한 번만 채움 — 다시 읽을 때 쓰던 글을 덮지 않게(리뷰)
   const load = useCallback(() => {
     const n = ++seq.current;
-    fetch(`/api/crew/bots/look?bot=${encodeURIComponent(botId)}`).then((r) => r.json()).then((j) => { if (n === seq.current && j?.ok) { setS(j.look); setFocus(j.look.focus); } }).catch(() => {});
+    fetch(`/api/crew/bots/look?bot=${encodeURIComponent(botId)}`).then((r) => r.json()).then((j) => {
+      if (n !== seq.current || !j?.ok) return;
+      setS(j.look);
+      if (first.current) { first.current = false; setFocus(j.look.focus); }
+    }).catch(() => {});
   }, [botId]);
   useEffect(() => { load(); }, [load]);
   useEffect(() => { // 둘러보는 동안은 5초마다 다시 읽음(끝나면 버튼이 돌아오게, 리뷰)

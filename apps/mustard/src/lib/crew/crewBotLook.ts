@@ -17,9 +17,12 @@ const GIT_READ = new Set(["log", "show", "diff", "status", "rev-parse", "ls-file
 const GH_READ = new Set(["view", "list", "checks", "diff", "status"]);
 const GH_AREAS = new Set(["pr", "issue", "run", "repo", "release", "workflow"]);
 
+// 낱말마다 허용 글자만 — 중괄호 펼침({ex,}ec)·글롭(*?[ — 파일 이름이 옵션으로 펼쳐질 수 있음)·물결 등 셸이 바꾸는 글자 전부 거절(리뷰)
+const SAFE_WORD = /^[A-Za-z0-9_./=:@%+,-][A-Za-z0-9_./=:@%+,~^-]*$/; // ~·^는 낱말 가운데만(HEAD~1) — 맨 앞 ~는 홈 폴더로 펼쳐짐
 export function readOnlyCommand(cmd: string): boolean {
   if (typeof cmd !== "string" || !cmd.trim() || SHELL_META.test(cmd)) return false;
   const [head, ...rest] = cmd.trim().split(/\s+/);
+  if (![head, ...rest].every((w) => SAFE_WORD.test(w))) return false;
   if (PLAIN.has(head)) return true;
   if (head === "find") return !rest.some((a) => /^-(exec|execdir|ok|okdir|delete|fprint|fprint0|fprintf|fls)$/.test(a));
   if (head === "git") {
@@ -110,6 +113,7 @@ export function parseSuggestions(answer: string): Omit<Suggestion, "id" | "at" |
     const title = one(r.title, 80), why = one(r.why, 400), ask = typeof r.ask === "string" ? r.ask.trim().slice(0, 2000) : "";
     let link = typeof r.link === "string" ? r.link.trim() : "";
     if (link && (!/^https:\/\/[^\s]+$/.test(link) || CRED.test(link) || link.length > 500)) link = "";
+    if (link && SECRET.test(link)) link = ""; // 주소 안 토큰 모양(리뷰)
     if (!title || !ask || SECRET.test(`${title} ${why} ${ask}`) || CRED.test(`${why} ${ask}`)) continue; // 비밀처럼 보이면 제안째 버림
     out.push({ key: normKey(link || undefined, title), title, why, ask, ...(link ? { link } : {}) });
     if (out.length >= SUGGEST_PER_RUN) break;
