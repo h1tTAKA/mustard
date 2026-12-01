@@ -8,7 +8,7 @@ import { botHome, listBots } from "./crewBots.ts";
 
 export type TidyMode = "night" | "week" | "off";
 export type TidyEntry = { at: number; merged: number; retired: number; before: string; after: string; undone?: boolean };
-export type TidyState = { mode: TidyMode; lastAt: number; lastDay: string; failStreak: number; error?: string; history: TidyEntry[] };
+export type TidyState = { mode: TidyMode; lastAt: number; lastDay: string; failStreak: number; error?: string; ownerCount?: number; history: TidyEntry[] }; // ownerCount = 마지막 정리 때 주인 메시지 수
 export type TidyOps = { merge: { refs: string[]; text: string }[]; retire: { ref: string; why: string }[] };
 
 export const MIN_FACTS = 5, MAX_REMOVE = 0.25, HISTORY_KEEP = 14, FAIL_STOP = 5;
@@ -17,7 +17,7 @@ const TEXT_MAX = 400;
 // 사실 줄 = 제목·표·코드 울타리·주석·구분선·빈 줄이 아닌 줄
 const isFact = (l: string) => !!l.trim() && !/^\s*(#|\||```|<!--|---|\*\*\*|===)/.test(l);
 // 보호 줄 — 주인의 규칙·선호·결정, "항상/절대/앞으로" 같은 지시. 정리가 못 건드림.
-const PROTECT = /^\s*(?:[-*]\s+)?(?:\d{4}-\d{2}-\d{2}\s+)?(?:\(?(?:rule|preference|decision)\)?\s*[:)]|always\b|never\b|from now on\b|항상|절대|앞으로|常に|絶対|今後)/i;
+const PROTECT = /^\s*(?:[-*]\s+)?(?:\d{4}-\d{2}-\d{2}\s+)?(?:\(?(?:rule|preference|decision)\)?\s*[:)]|always\b|never\b|from now on\b|항상|절대|앞으로|常に|絶対|今後)|\bprefer|선호|좋아함|싫어함|好み/i; // 선호는 문장 안 어디든(리뷰)
 // 비밀처럼 보이는 줄 — AI에게도 안 보여 줌
 const SECRET = /(sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|xox[abprs]-[A-Za-z0-9-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY|\b[A-Za-z0-9+/_-]{40,}\b)/;
 export const isProtected = (l: string) => PROTECT.test(l);
@@ -27,10 +27,13 @@ const sig = (l: string) => createHash("sha256").update(l).digest("hex").slice(0,
 // AI에게 보일 글 + 고를 수 있는 ref → 줄 번호(0부터). 보호·비밀 줄은 보이되(비밀은 가림) ref 없음.
 export function tidyInput(memory: string): { text: string; refs: Map<string, number>; facts: number } {
   const lines = memory.split("\n"), refs = new Map<string, number>(), out: string[] = [];
-  let facts = 0;
+  let facts = 0, fence = false;
   lines.forEach((l, i) => {
+    if (/^\s*```/.test(l)) { fence = !fence; return; }
+    if (fence) return; // 코드 울타리 안은 사실 줄 아님(통째로 둠, 리뷰)
     if (!isFact(l)) return;
     facts++;
+    if (/^\s+\S/.test(l) && !/^\s*[-*]\s/.test(l)) { out.push(`[locked] ${l.trim()}`); return; } // 윗줄에 딸린 이어진 줄 — 따로 빼면 윗줄이 깨짐
     if (isSecret(l)) { out.push(`[locked] [secret hidden]`); return; }
     if (isProtected(l)) { out.push(`[locked] ${l.trim()}`); return; }
     const ref = `L${i + 1}#${sig(l)}`;
@@ -72,8 +75,10 @@ export function applyOps(memory: string, ops: TidyOps, today: string): { after: 
     if (m.refs.length < 2) throw new Error("mergeNeedsTwo");
     if (!text || text.length > TEXT_MAX) throw new Error("mergeText");
     if (isSecret(text)) throw new Error("secret");
+    if (isProtected(text)) throw new Error("mergeProtected"); // 정리가 새 규칙·선호 줄을 만들지 못하게(리뷰)
     const idx = m.refs.map(take).sort((x, y) => x - y);
-    put.set(idx[0], `- ${today} ${text}`);
+    const date = idx.map((i) => /\d{4}-\d{2}-\d{2}/.exec(lines[i])?.[0] ?? "").sort().at(-1) || today; // 합친 줄 중 가장 최근 날짜(정리한 날 아님, 리뷰)
+    put.set(idx[0], `- ${date} ${text}`);
     for (const i of idx.slice(1)) drop.add(i);
     for (const i of idx) archive.push(`- ${today} merged into ${JSON.stringify(text)}: ${lines[i].trim()}`);
   }
@@ -101,6 +106,7 @@ export function readTidy(bot: string): TidyState {
     mode: j.mode === "week" || j.mode === "off" ? j.mode : "night",
     lastAt: Number(j.lastAt) || 0, lastDay: typeof j.lastDay === "string" ? j.lastDay : "", failStreak: Number(j.failStreak) || 0,
     ...(typeof j.error === "string" ? { error: j.error } : {}),
+    ...(typeof j.ownerCount === "number" ? { ownerCount: j.ownerCount } : {}),
     history: Array.isArray(j.history) ? j.history.filter((h) => h && typeof h.before === "string" && typeof h.after === "string").slice(-HISTORY_KEEP) : [],
   };
 }
@@ -108,6 +114,7 @@ export function writeTidy(bot: string, s: TidyState) { atomic(stateFile(bot), JS
 export const readMemory = (bot: string) => { try { return readFileSync(memFile(bot), "utf8"); } catch { return ""; } };
 
 // 적용 결과를 파일로 — 그사이 MEMORY.md가 바뀌었으면(봇이 대화 중 씀) 중단
+// 한계: 읽어 비교하고 쓰는 사이(밀리초)에 봇이 쓰면 그 줄을 덮을 수 있음 — 봇이 한가할 때만 돌려 창을 좁힘(파일 잠금 없음)
 export function commitTidy(bot: string, before: string, r: { after: string; archive: string[]; merged: number; retired: number }, now: number): TidyEntry {
   if (readMemory(bot) !== before) throw new Error("changedDuring");
   atomic(memFile(bot), r.after);

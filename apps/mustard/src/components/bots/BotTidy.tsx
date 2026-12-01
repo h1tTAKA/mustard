@@ -14,6 +14,8 @@ export default function BotTidy({ botId }: { botId: string }) {
   const [s, setS] = useState<Tidy | null>(null);
   const [busy, setBusy] = useState(false);
   const seq = useRef(0);
+  const botRef = useRef(botId);
+  useEffect(() => { botRef.current = botId; }, [botId]);
   const load = useCallback(() => {
     const n = ++seq.current;
     fetch(`/api/crew/bots/tidy?bot=${encodeURIComponent(botId)}`).then((r) => r.json()).then((j) => { if (n === seq.current && j?.ok) setS(j.tidy); }).catch(() => {});
@@ -25,9 +27,10 @@ export default function BotTidy({ botId }: { botId: string }) {
     try {
       const j = await fetch("/api/crew/bots/tidy", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ bot: botId, ...body }) }).then((r) => r.json());
       if (!j?.ok) throw new Error(j?.error || "failed");
+      if (botRef.current !== botId) return; // 그새 다른 봇으로 옮겼으면 옛 봇 값을 그리지 않음(리뷰)
       ++seq.current; setS(j.tidy);
       if (body.op === "run") toast(j.result.merged + j.result.retired ? t("bots.tidy.note", { merged: j.result.merged, retired: j.result.retired }) : t("bots.tidy.nothing"), "success");
-    } catch (e) { toast(t("bots.tidy.failed", { why: String((e as Error)?.message ?? e) }), "error"); load(); }
+    } catch (e) { if (botRef.current === botId) { toast(t("bots.tidy.failed", { why: String((e as Error)?.message ?? e) }), "error"); load(); } }
     finally { setBusy(false); }
   };
   if (!s) return null;

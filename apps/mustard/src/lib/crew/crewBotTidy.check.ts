@@ -27,6 +27,9 @@ assert.strictEqual(inp.facts, 8, "제목·빈 줄·표는 사실 아님");
 assert.ok(inp.text.includes("[locked] - 2026-11-29 rule: never push to main") && inp.text.includes("[locked] - 2026-11-26 항상") && inp.text.includes("[locked] [secret hidden]") && !inp.text.includes("ghp_"), "보호·비밀 잠금, 비밀은 안 보임");
 const ref = (n: number) => [...inp.refs.keys()].find((k) => k.startsWith(`L${n}#`))!;
 assert.ok(ref(5) && ref(6) && !ref(4) && !ref(8), "보호·비밀 줄엔 ref 없음");
+assert.ok(inp.text.includes("[locked] - 2026-11-30 Owner prefers short answers"), "선호 문장도 잠금");
+const fenced = tidyInput("- a\n```\n- in code\n```\n- b\n  continued line");
+assert.ok(fenced.facts === 3 && fenced.refs.size === 2 && fenced.text.includes("[locked] continued line") && !fenced.text.includes("in code"), "코드 울타리 안은 사실 아님, 이어진 줄은 잠금");
 assert.ok(isProtected("- 2026-01-01 Always run tests first") && isProtected("decision: use SQLite") && !isProtected("- 2026-01-01 The always-on server"), "보호 판정");
 
 // 답 읽기
@@ -37,7 +40,7 @@ assert.strictEqual(applyOps(mem, { merge: [], retire: [] }, "2026-12-02"), null,
 // 적용 — 합친 줄은 첫 자리에 오늘 날짜로, 뺀 줄은 archive
 const r = applyOps(mem, { merge: [{ refs: [ref(6), ref(5)], text: "- 2026-11-28 Repo uses pnpm workspaces" }], retire: [{ ref: ref(10), why: "staging removed" }] }, "2026-12-02")!;
 const after = r.after.split("\n");
-assert.strictEqual(after[4], "- 2026-12-02 Repo uses pnpm workspaces", "첫 ref 자리, 날짜·글머리는 앱이 다시 붙임");
+assert.strictEqual(after[4], "- 2026-11-28 Repo uses pnpm workspaces", "첫 ref 자리, 날짜는 합친 줄 중 최근 것·글머리는 앱이 붙임");
 assert.ok(!r.after.includes("Project uses pnpm") && !r.after.includes("staging") && r.after.includes("ghp_") && r.after.includes("| table"), "뺀 줄만 빠짐, 나머지 그대로");
 assert.ok(r.merged === 1 && r.retired === 1 && r.archive.length === 3 && r.archive[2].includes("retired (staging removed)"));
 
@@ -48,6 +51,7 @@ assert.throws(() => applyOps(mem, { merge: [{ refs: [ref(5), ref(6)], text: "x" 
 assert.throws(() => applyOps(mem, { merge: [{ refs: [ref(5)], text: "x" }], retire: [] }, "d"), /mergeNeedsTwo/);
 assert.throws(() => applyOps(mem, { merge: [{ refs: [ref(5), ref(6)], text: "key sk-abcdefghijklmnopqrstu" }], retire: [] }, "d"), /secret/);
 assert.throws(() => applyOps(mem, { merge: [], retire: [ref(5), ref(6), ref(9)].map((x) => ({ ref: x, why: "" })) }, "d"), /tooManyRemoved/, "8줄의 25% = 2줄까지");
+assert.throws(() => applyOps(mem, { merge: [{ refs: [ref(5), ref(6)], text: "always use npm" }], retire: [] }, "d"), /mergeProtected/, "정리가 규칙 줄을 만들지 못함");
 
 // 파일 — 적용·archive·되돌리기
 writeFileSync(join(botHome(bot), "MEMORY.md"), mem);
