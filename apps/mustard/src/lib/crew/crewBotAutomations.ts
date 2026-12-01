@@ -143,6 +143,7 @@ export function applyAutomationOp(bot: string, op: AutomationOp, now = Date.now(
   if (op.enabled !== undefined) {
     const on = op.enabled === true;
     if (on && a.paused === "ended") throw new Error("this one-time automation already ran; add a new one");
+    if (on && a.when.kind === "once" && a.when.at === 0) throw new Error("this automation's when is invalid; set a new when"); // 손으로 고친 틀린 언제(리뷰)
     if (on && a.when.kind === "once" && a.when.at <= now) throw new Error("this one-time automation's time has passed; set a new when"); // 켜도 다음 시각이 없어 조용히 안 돎(리뷰)
     if (on && !a.enabled) { a.since = now; a.failStreak = 0; delete a.paused; } // 다시 켜면 멈춘 동안 슬롯은 건너뜀
     a.enabled = on;
@@ -197,7 +198,8 @@ export function markCarried(bot: string, id: string, runIds: string[]) {
 // 아직 봇에게 안 간 결과(끝·글 있음)를 모아 머리말로. 결과당 400자, 최신 10개, 전체 4000자 — 넘는 건 "+N earlier".
 // 결과 글은 봇·웹이 만든 것 — JSON 따옴표로 감쌈(가짜 "[Mustard: …]" 줄 방지, 리뷰). 봇 폴더가 아니거나 못 읽으면 null.
 // mark()는 보내기가 성공한 뒤 부름 — 그때 실은 것(10개 밖 포함)을 carried로 표시해 다음엔 안 실음.
-// 보내는 중인 결과(run id) — 연달아 보낸 두 메시지에 같은 결과가 두 번 실리지 않게(리뷰). 서버 메모리라 재시작하면 비워짐(그땐 carried 아닌 건 다시 실림).
+// 보내는 중인 결과(run id) — 연달아 보낸 두 메시지에 같은 결과가 두 번 실리지 않게(리뷰).
+// 한계: 서버 메모리라, 보낸 직후·표시 전에 앱이 꺼지면 재시작 뒤 한 번 더 실림(잃는 것보다 나음 — 두 번 받아도 봇에겐 같은 정보).
 const PER = 400, SHOW = 10, TOTAL = 4000;
 const inFlight = new Set<string>();
 export function takeResultHeader(root: string, now = Date.now()): { text: string; mark: () => void; release: () => void } | null {

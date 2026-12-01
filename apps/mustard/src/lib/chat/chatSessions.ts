@@ -499,12 +499,13 @@ export async function sendChat(root: string, id: string, text: string, images: {
   const ids = images.map((im) => saveImage(im.base64, im.mime)).filter(Boolean);
   pushItem(c, { k: "user", text, ...(ids.length ? { images: ids } : {}) });
   // #1406 봇 Home Chat — 지난 메시지 뒤에 온 자동화 결과를 이번 메시지 앞에 한 번 실어 봇에게(화면엔 노트로 이미 보임)
-  const pre = isBotHome(c.root) && !c.origin ? takeResultHeader(c.root) : null;
   c.updatedAt = Date.now(); c.archived = false;
   if (!c.title) c.title = text.replace(/\s+/g, " ").trim().slice(0, 40) || "image";
   setBusy(c, true);
   persist(c, true);
+  let pre: ReturnType<typeof takeResultHeader> = null;
   try {
+    pre = isBotHome(c.root) && !c.origin ? takeResultHeader(c.root) : null; // try 안 — 어디서 실패해도 catch가 release(리뷰)
     await ensureAgent(c, origin);
     await (await getSnaClient()).agent.send(c.sid!, (pre?.text ?? "") + (text || "(image)"), images.length ? { images: images.map((im) => ({ base64: im.base64, mimeType: im.mime })) } : undefined);
     pre?.mark(); // 보낸 뒤에만 "보냄" — 보내기가 실패하면 다음 메시지에 다시 실림(리뷰)

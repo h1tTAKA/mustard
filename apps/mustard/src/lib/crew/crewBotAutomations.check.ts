@@ -107,6 +107,7 @@ const [hand, bad, none] = listAutomations(bot);
 assert.ok(hand.name === "a_h" && hand.enabled === false && Array.isArray(hand.runs), "빠진 칸 채움, 켜짐 아님으로");
 assert.ok(bad.name === "틀림" && !bad.enabled && bad.paused === "failing" && none && !none.enabled, "언제가 틀려도 지우지 않고 멈춤");
 assert.strictEqual(nextRun(bad, mon), null, "멈춘 건 다음 시각 계산 안 함(안 터짐)");
+assert.throws(() => applyAutomationOp(bot, { op: "set", id: "a_bad", enabled: true }, mon), /when is invalid/, "틀린 언제는 그 이유로 거절");
 writeFileSync(join(botHome(bot), "automations.json"), "{broken");
 assert.throws(() => applyAutomationOp(bot, { op: "add", name: "x", prompt: "p", when: { kind: "every", hours: 1 } }), /unreadable/);
 console.log("crewBotAutomations OK");
