@@ -47,7 +47,7 @@ export async function askAgent(code: string, prompt: string, providerId: AgentPr
   const signal = AbortSignal.timeout(timeoutMs);
   const res = await fetch("/api/agent/analyze", {
     method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ providerId, request: { code, locale, providerId, mode, messages: [{ role: "user", content: prompt }], providerSettings } }),
+    body: JSON.stringify({ providerId, timeoutMs, request: { code, locale, providerId, mode, messages: [{ role: "user", content: prompt }], providerSettings } }),
     signal,
   }).catch((e) => { throw new Error(signal.aborted ? "timed out" : String((e as Error)?.message ?? e)); });
   if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);

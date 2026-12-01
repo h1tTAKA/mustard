@@ -114,8 +114,9 @@ export async function POST(
         const workspace = resolveWorkspace(providerRequest, request.headers.get("sec-fetch-site"));
         const askRequest = workspace?.transcripts.length ? { ...providerRequest, code: providerRequest.code + transcriptNote(workspace.transcripts) } : providerRequest;
         const callOptions = {
-          // #1409 서버 자체 상한 40분 — 클라이언트 끊김이 안 전해져도 AI 자리(SNA 4칸)를 영원히 잡지 않게(리뷰). 가장 긴 호출(PR 전체 리뷰 30분)보다 길게.
-          signal: AbortSignal.any([request.signal, AbortSignal.timeout(40 * 60_000)]),
+          // #1409 서버 자체 상한(최대 40분) — 클라이언트 끊김이 안 전해져도 AI 자리(SNA 4칸)를 영원히 잡지 않게(리뷰). 가장 긴 호출(PR 전체 리뷰 30분)보다 길게.
+          // 부른 쪽이 자기 시간 제한(timeoutMs)을 알려 주면 그만큼 + 1분 — 클라이언트가 포기한 뒤 자리를 오래 잡지 않게(리뷰)
+          signal: AbortSignal.any([request.signal, AbortSignal.timeout(serverCapMs(body.value))]),
           onProgress: (line: string) => send({ type: "progress", line }),
           // 모델 추론(thinking) 누적 — 답변과 별개로 흘려 대기 구간 활동 표시.
           onThinking: (line: string) => send({ type: "thinking", line }),
@@ -489,4 +490,10 @@ function formatErrorMessage(error: unknown): string {
   }
 
   return "Provider analyze call failed.";
+}
+
+// #1409 서버 상한 — 부른 쪽 timeoutMs(+1분), 없거나 이상하면 40분(가장 긴 호출 PR 전체 리뷰 30분보다 길게)
+function serverCapMs(v: unknown): number {
+  const t = (v as { timeoutMs?: unknown } | null)?.timeoutMs;
+  return typeof t === "number" && Number.isFinite(t) && t > 0 ? Math.min(t, 40 * 60_000) + 60_000 : 40 * 60_000;
 }

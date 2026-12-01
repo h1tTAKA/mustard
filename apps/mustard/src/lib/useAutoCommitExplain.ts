@@ -27,7 +27,8 @@ const EXPLAIN_CONCURRENCY = 4; // #1090 덩어리 설명 동시 호출 수(AI CL
 const SKIP_FILE = /\.(md|mdx|markdown|txt|rst|adoc|lock|png|jpe?g|gif|webp|avif|bmp|ico|svg|pdf|zip|gz|tgz|7z|rar|mp3|wav|ogg|flac|m4a|aac|mp4|mov|webm|avi|mkv|woff2?|ttf|otf|eot|wasm|exe|dll|so|dylib|bin)$|(^|\/)(package-lock\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?)$/i;
 
 // #1409 60초 제한 — 서버가 멈춘 요청 하나가 그 줄(diff·세션)을 창이 닫힐 때까지 막지 않게(리뷰)
-const post = (url: string, body: unknown) => fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(60_000) }).then((r) => r.json());
+// git-show는 큰 커밋에서 느릴 수 있어 3분(60초면 같은 커밋에서 계속 실패해 뒤 커밋까지 막힘, 리뷰)
+const post = (url: string, body: unknown, ms = url.endsWith("/git-show") ? 180_000 : 60_000) => fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(ms) }).then((r) => r.json());
 
 export function useAutoCommitExplain(root: string, providerId: AgentProviderKind, providerSettings: ProviderSettings) {
   const repoPrefs = useCatchupRepoPrefs(root); // #1239 이 레포만 끈 분석
@@ -170,7 +171,7 @@ export function useAutoCommitExplain(root: string, providerId: AgentProviderKind
       if (!cfg.current.diffOn) return;
       const found = await Promise.all(RUNTIME_FAIL_PREFIXES.map((q) => fetch(`/api/repo/stream?root=${encodeURIComponent(root)}&q=${encodeURIComponent(q)}`, { signal: AbortSignal.timeout(60_000) }).then((r) => r.json()).catch(() => null))); // #1095 언어별 실패 문구
       const bad = found.flatMap((j) => (j?.items ?? []) as { key: string; kind: string; tool: string; ts: number; expl: string }[]).filter((x, i, a) => a.findIndex((y) => y.key === x.key) === i).filter((x) => {
-        if (x.kind !== "diff" || !x.expl.split(DIFF_SEP).some(isFailedNote)) return false; // 설명 구간이 실패 문구로 시작할 때만(본문에 그 말이 나올 뿐인 카드 제외)
+        if (x.kind !== "diff" || !x.expl.split(DIFF_SEP).some((p) => isFailedNote(p.replace(/^\[\[L \d+-\d+\]\]\n/, "")))) return false; // 구간 표지 떼고 봄(#1409 리뷰 — 표지 붙은 실패 문구도 다시) // 설명 구간이 실패 문구로 시작할 때만(본문에 그 말이 나올 뿐인 카드 제외)
         const t = repairTries.get(x.key);
         return !t || (t.n < 3 && Date.now() >= t.next); // 카드당 최대 3번, 5분·10분 간격
       }).slice(0, 5);
