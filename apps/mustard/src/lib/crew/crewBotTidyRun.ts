@@ -19,8 +19,8 @@ export function tidyDue(s: TidyState, now: number, counts: Record<string, number
   if (new Date(now).getHours() < NIGHT_FROM || s.lastDay === dayOf(now)) return false; // 3시 전·오늘 이미. 한계: 3시에 꺼져 있었으면 켠 뒤 그날 안에 따라잡음(밤이 아니어도)
   return s.mode !== "week" || now - s.lastAt >= WEEK - 3600_000;
 }
-// 대화별 주인 메시지 수 — 열린·닫힌 사람 대화 전부(자동화·둘러보기 대화 제외)
-const ownerCounts = (home: string) => Object.fromEntries([...listChats(home), ...historyChats(home)].filter((c) => !c.origin).map((c) => [c.id, c.count]));
+// 대화별 주인 메시지 수 — 기록에 있는 사람 대화 전부(열린·닫힌, 빈 대화 제외 — 자동화·둘러보기 대화 제외)
+const ownerCounts = (home: string) => Object.fromEntries(historyChats(home).filter((c) => !c.origin).map((c) => [c.id, c.count]));
 export const tidyRunning = (bot: string) => g.has(bot);
 
 export function tickTidy(bot: Bot, now = Date.now()) {
@@ -48,7 +48,7 @@ async function tidyOnce(bot: Bot, now: number): Promise<{ merged: number; retire
   const ok = { lastAt: now, lastDay: dayOf(now), failStreak: 0, error: undefined, ownerCounts: counts };
   if (inp.facts < MIN_FACTS || !inp.refs.size) { done(ok); return { merged: 0, retired: 0 }; } // 정리할 만큼 없음
   try {
-    const ids = [...listChats(home), ...historyChats(home)].filter((c) => !c.origin).sort((x, y) => x.updatedAt - y.updatedAt).map((c) => c.id);
+    const ids = historyChats(home).filter((c) => !c.origin).sort((x, y) => x.updatedAt - y.updatedAt).map((c) => c.id);
     const owner = ids.flatMap((id) => chatState(home, id)?.items.filter((i) => i.k === "user").map((i) => (i as { text: string }).text.replace(/\s+/g, " ").slice(0, 400)) ?? []).slice(-OWNER_LINES).join("\n").slice(-OWNER_MAX);
     const answer = await ask(bot, prompt(bot.name || bot.id, inp.text, owner, Math.floor(inp.facts * MAX_REMOVE)));
     const r = applyOps(before, parseOps(answer), dayOf(now));

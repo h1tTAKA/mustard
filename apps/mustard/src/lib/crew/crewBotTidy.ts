@@ -58,10 +58,15 @@ export function parseOps(answer: string): TidyOps {
 
 // 합친 글이 원래 줄들에서 나왔나 — 글자 두 개씩 묶음(언어 무관)의 70% 이상이 원래 줄들에 있어야 함
 const grams = (t: string) => { const x = t.toLowerCase().replace(/^(?:[-*]\s+)?(?:\d{4}-\d{2}-\d{2}\s+)?/, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim(); const g = new Set<string>(); for (let i = 0; i < x.length - 1; i++) g.add(x.slice(i, i + 2)); return g; };
+// + 낱말 검사: 원래 줄에 없는 낱말은 이음말(and·both·also…)만 허용 — 숫자·이름·버전이 바뀌면 거절(pnpm → npm 같은, 리뷰).
+// 빈칸으로 안 나뉘는 말(한·중·일)은 원래 줄 글 안에 들어 있으면 통과.
+const GLUE = new Set(["and", "or", "the", "a", "an", "of", "in", "on", "for", "to", "with", "both", "also", "but", "is", "are", "was", "were", "be", "it", "its", "as", "by", "at", "from", "that", "this", "which", "not", "no", "all", "each", "only", "now"]);
+const wordsOf = (t: string) => t.toLowerCase().replace(/^(?:[-*]\s+)?(?:\d{4}-\d{2}-\d{2}\s+)?/, "").match(/[\p{L}\p{N}][\p{L}\p{N}._/-]*/gu) ?? [];
 export function derived(text: string, sources: string[]): boolean {
   const t = grams(text), src = new Set(sources.flatMap((l) => [...grams(l)]));
-  if (!t.size) return false;
-  return [...t].filter((x) => src.has(x)).length / t.size >= 0.7;
+  if (!t.size || [...t].filter((x) => src.has(x)).length / t.size < 0.7) return false;
+  const srcWords = new Set(sources.flatMap(wordsOf)), srcText = sources.join(" ").toLowerCase();
+  return wordsOf(text).every((w) => srcWords.has(w) || GLUE.has(w) || (/[^\x00-\x7f]/.test(w) && srcText.includes(w)));
 }
 
 // 연산 적용(순수). 결과 null = 할 것 없음. 틀리면 throw(코드 = 실패 이유).

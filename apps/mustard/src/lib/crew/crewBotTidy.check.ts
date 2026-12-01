@@ -2,7 +2,7 @@
 import assert from "node:assert";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { applyOps, commitTidy, isProtected, parseOps, readMemory, readTidy, setTidyMode, tidyInput, undoTidy, writeTidy } from "./crewBotTidy.ts";
+import { applyOps, commitTidy, derived, isProtected, parseOps, readMemory, readTidy, setTidyMode, tidyInput, undoTidy, writeTidy } from "./crewBotTidy.ts";
 import { applyBotOp, botHome } from "./crewBots.ts";
 
 assert.ok(process.env.MUSTARD_CREW_DIR && process.env.MUSTARD_BOTS_DIR, "임시 디렉터리 둘 다 필수(실 데이터 보호)");
@@ -53,6 +53,10 @@ assert.throws(() => applyOps(mem, { merge: [{ refs: [ref(5), ref(6)], text: "key
 assert.throws(() => applyOps(mem, { merge: [], retire: [ref(5), ref(6), ref(9)].map((x) => ({ ref: x, why: "" })) }, "d"), /tooManyRemoved/, "8줄의 25% = 2줄까지");
 assert.throws(() => applyOps(mem, { merge: [{ refs: [ref(5), ref(6)], text: "always use npm" }], retire: [] }, "d"), /mergeProtected/, "정리가 규칙 줄을 만들지 못함");
 assert.throws(() => applyOps(mem, { merge: [{ refs: [ref(5), ref(6)], text: "Deploy key lives in the staging vault" }], retire: [] }, "d"), /mergeNotDerived/, "원래 줄과 상관없는 글은 거절");
+assert.throws(() => applyOps(mem, { merge: [{ refs: [ref(5), ref(6)], text: "Repo uses npm workspaces" }], retire: [] }, "d"), /mergeNotDerived/, "낱말이 바뀌면(pnpm → npm) 거절");
+assert.ok(derived("Repo and project use pnpm workspaces", ["- 2026-11-28 Repo uses pnpm", "- 2026-11-27 Project uses pnpm workspaces"]) === false, "use(새 낱말)는 거절 — 원래 낱말만");
+assert.ok(derived("Repo and project uses pnpm workspaces", ["- 2026-11-28 Repo uses pnpm", "- 2026-11-27 Project uses pnpm workspaces"]), "이음말 and는 허용");
+assert.ok(derived("레포는 pnpm 워크스페이스를 씀", ["- 2026-11-28 레포는 pnpm을 씀", "- 2026-11-27 프로젝트는 pnpm 워크스페이스를 씀"]), "한국어는 원래 글 안에 있으면 통과");
 
 // 파일 — 적용·archive·되돌리기
 writeFileSync(join(botHome(bot), "MEMORY.md"), mem);
