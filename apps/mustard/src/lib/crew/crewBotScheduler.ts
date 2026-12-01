@@ -85,7 +85,9 @@ function pollEvents(bot: Bot, a: Automation, now: number) {
     const freshIds = new Set(fresh.map((x) => x.id));
     noteEvents(bot.id, a.id, { seen: events.filter((x) => seen.has(x.id) || freshIds.has(x.id)).map((x) => x.id), error: null }); // 창 안의 본 것은 끝으로(밀려나지 않게)
     if (!fresh.length) return;
-    const r = await launch(bot, a, now, now, fresh); // due = 지금(대기면 이걸로 끝). tick 밖이라 끝까지 기다림
+    // due = 지금(대기면 이걸로 끝). 되돌리기는 시작이 끝날 때까지 기다려서, 조회 막음(polling)은 60초 뒤엔 풂(시작이 멈춰도 조회·마감이 안 막히게, 리뷰)
+    const release = setTimeout(() => g.polling!.delete(key), LAUNCH_WAIT_MS);
+    const r = await launch(bot, a, now, now, fresh).finally(() => clearTimeout(release));
     if (!r.ok) noteEvents(bot.id, a.id, { unseen: [...freshIds] }); // 시작 실패 — 다음 조회에 다시(연속 실패 5번이면 자동화가 멈춤)
   })().catch((e) => console.error("[bots] events", bot.id, a.id, e)).finally(() => g.polling!.delete(key));
 }
