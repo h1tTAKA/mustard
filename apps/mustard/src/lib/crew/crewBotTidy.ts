@@ -33,8 +33,8 @@ export function tidyInput(memory: string): { text: string; refs: Map<string, num
     if (fence) return; // 코드 울타리 안은 사실 줄 아님(통째로 둠, 리뷰)
     if (!isFact(l)) return;
     facts++;
-    if (/^\s+\S/.test(l) && !/^\s*[-*]\s/.test(l)) { out.push(`[locked] ${l.trim()}`); return; } // 윗줄에 딸린 이어진 줄 — 따로 빼면 윗줄이 깨짐
     if (isSecret(l)) { out.push(`[locked] [secret hidden]`); return; }
+    if (/^\s+\S/.test(l) && !/^\s*[-*]\s/.test(l)) { out.push(`[locked] ${l.trim()}`); return; } // 윗줄에 딸린 이어진 줄 — 따로 빼면 윗줄이 깨짐
     if (isProtected(l)) { out.push(`[locked] ${l.trim()}`); return; }
     const ref = `L${i + 1}#${sig(l)}`;
     refs.set(ref, i);
@@ -70,19 +70,18 @@ export function applyOps(memory: string, ops: TidyOps, today: string): { after: 
     return i;
   };
   const drop = new Set<number>(), archive: string[] = [];
-  // 뺄 줄 + 그 아래 딸린 이어진 줄(들여쓰기, 글머리 없음) — 남겨 두면 윗줄에 잘못 붙음(리뷰)
-  const isCont = (l: string | undefined) => l !== undefined && /^\s+\S/.test(l) && !/^\s*[-*]\s/.test(l);
-  const withCont = (i: number) => { const out = [i]; for (let j = i + 1; isCont(lines[j]); j++) out.push(j); return out; };
-  const text = (i: number) => withCont(i).map((j) => lines[j].trim()).join(" ");
+  // 아래에 딸린 이어진 줄(들여쓰기, 글머리 없음)이 있는 줄은 빼지 않음 — 이어진 줄이 남아 엉뚱한 줄에 붙거나, 비밀·코드 울타리가 섞일 수 있음(리뷰)
+  const hasCont = (i: number) => { const n = lines[i + 1]; return n !== undefined && /^\s+\S/.test(n) && !/^\s*[-*]\s/.test(n); };
+  const removable = (i: number) => { if (hasCont(i)) throw new Error("hasContinuation"); return i; };
   for (const m of ops.merge) {
     if (!m.drop.length) throw new Error("mergeNeedsTwo");
     const k = take(m.keep);
-    for (const i of m.drop.map(take)) { withCont(i).forEach((j) => drop.add(j)); archive.push(`- ${today} merged into ${JSON.stringify(lines[k].trim())}: ${text(i)}`); }
+    for (const i of m.drop.map(take).map(removable)) { drop.add(i); archive.push(`- ${today} merged into ${JSON.stringify(lines[k].trim())}: ${lines[i].trim()}`); }
   }
   for (const r of ops.retire) {
-    const i = take(r.ref);
-    withCont(i).forEach((j) => drop.add(j));
-    archive.push(`- ${today} retired${r.why ? ` (${r.why.replace(/\s+/g, " ").trim()})` : ""}: ${text(i)}`);
+    const i = removable(take(r.ref));
+    drop.add(i);
+    archive.push(`- ${today} retired${r.why ? ` (${r.why.replace(/\s+/g, " ").trim()})` : ""}: ${lines[i].trim()}`);
   }
   if (drop.size > Math.floor(facts * MAX_REMOVE)) throw new Error("tooManyRemoved");
   const after = lines.filter((_, i) => !drop.has(i)).join("\n");
