@@ -115,7 +115,7 @@ export default function BotHome({ modeSwitch, active, projects, onOpenProject }:
       {t(`bots.tab.${v}`)}
     </button>
   );
-  const right = group && bots ? <BotGroupInfo key={`${group.id}:${group.updatedAt}`} group={group} bots={bots} onChanged={loadGroups} onDeleted={() => { setGroupSel(null); loadGroups(); }} /> : bot ? (
+  const right = group && bots ? <BotGroupInfo key={group.id} group={group} bots={bots} onChanged={loadGroups} onDeleted={() => { setGroupSel(null); loadGroups(); }} /> : bot ? (
     <>
       <div role="tablist" className="flex shrink-0 items-center gap-1 border-b border-zinc-200 px-2 py-1.5 dark:border-zinc-800">{TABS.map(tabBtn)}</div>
       {tab === "items"

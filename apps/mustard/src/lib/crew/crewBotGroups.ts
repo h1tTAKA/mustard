@@ -55,13 +55,13 @@ export function applyGroupOp(o: GroupOp, now = Date.now()): Group | null {
   g.updatedAt = now; write(s); return live(g);
 }
 
-// 멘션 — 코드블록·인라인 코드·인용 줄은 멘션 아님. 긴 이름부터(“Release Bot”이 “Release”보다 먼저), id로도. 결과는 멤버 중 부른 봇 id.
+// 멘션 — 코드블록·인라인 코드·인용 줄은 멘션 아님. 이름 뒤 한글은 조사로 봄(@리뷰 봇한테, 리뷰). 긴 이름부터(“Release Bot”이 “Release”보다 먼저), id로도. 결과는 멤버 중 부른 봇 id.
 export function mentioned(text: string, members: { id: string; name: string }[]): string[] {
   let t = text.replace(/```[\s\S]*?```/g, " ").replace(/`[^`\n]*`/g, " ").split("\n").filter((l) => !/^\s*>/.test(l)).join("\n");
   const out: string[] = [];
   const keys = members.flatMap((m) => [{ id: m.id, key: m.name }, { id: m.id, key: m.id }]).filter((k) => k.key).sort((a, b) => b.key.length - a.key.length);
   for (const k of keys) {
-    const re = new RegExp(`@${k.key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?=$|[\\s.,!?:;)'"、。，！？])`, "gi");
+    const re = new RegExp(`@${k.key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?=$|[\\s.,!?:;)'"、。，！？]|[가-힣])`, "gi");
     if (re.test(t)) { if (!out.includes(k.id)) out.push(k.id); t = t.replace(re, " "); } // 찾은 건 지움 — 짧은 이름이 같은 자리를 또 잡지 않게
   }
   return out;

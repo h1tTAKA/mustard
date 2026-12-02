@@ -24,8 +24,12 @@ export async function GET(request: Request): Promise<Response> {
 // 요청 글 = 최근 글 + 주인 글을 JSON 한 줄씩(남이 쓴 글 울타리). 요청 상한(4000자) 안에 들도록 앞 글은 짧게·오래된 것부터 뺌.
 function requestText(context: GroupMsg[], msg: GroupMsg): string {
   const names = new Map(listBots().map((b) => [b.id, b.name || b.id]));
-  const line = (m: GroupMsg, max: number) => JSON.stringify({ from: m.from === "owner" ? "owner" : names.get(m.from) ?? m.from, text: m.text.replace(/\s+/g, " ").slice(0, max) });
-  const last = line(msg, TEXT_MAX - 200);
+  // 봇 줄은 "bot:이름" — 이름이 owner인 봇이 주인 글처럼 보이지 않게(리뷰)
+  const line = (m: GroupMsg, max: number) => { const t = m.text.replace(/\s+/g, " "); return JSON.stringify({ from: m.from === "owner" ? "owner" : `bot:${names.get(m.from) ?? m.from}`, text: t.length > max ? `${t.slice(0, max)}…(cut)` : t }); };
+  // 실제 줄 길이(따옴표·역슬래시 이스케이프 포함)로 재서 상한 안까지 줄임(리뷰)
+  let max = TEXT_MAX;
+  let last = line(msg, max);
+  while (last.length > TEXT_MAX && max > 100) { max = Math.floor(max * 0.85); last = line(msg, max); }
   const out: string[] = [];
   let left = TEXT_MAX - last.length - 1;
   for (const m of [...context].reverse()) { const l = line(m, 300); if (l.length + 1 > left) break; out.unshift(l); left -= l.length + 1; }

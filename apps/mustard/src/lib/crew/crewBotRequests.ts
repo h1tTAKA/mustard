@@ -121,7 +121,7 @@ export function takeRequestHeader(root: string, now = Date.now()): { text: strin
     type Row = { bot: string; r: Request; side: "to" | "from"; line: string };
     const rows: Row[] = [];
     for (const r of read(me).items) { // 내가 받은 것 — 알림, 또는 요청 대화에서 내가 답한 것
-      if (r.carriedTo || inFlight.has(`to:${r.id}`) || r.status !== "done") continue;
+      if (r.carriedTo || inFlight.has(`to:${r.id}`) || r.status !== "done" || "group" in r.from) continue; // 그룹 답은 그룹 방에 있음(#1432 리뷰)
       const body = r.kind === "status" ? r.text : r.result ?? "";
       if (!body) continue;
       rows.push({ bot: me, r, side: "to", line: r.kind === "status" ? `- ${JSON.stringify(r.from.name)} told you (${hhmm(r.at)}): ${JSON.stringify(body.replace(/\s+/g, " ").slice(0, PER))}` : `- you answered ${JSON.stringify(r.from.name)}'s ${r.kind} in a separate chat (${hhmm(r.endedAt ?? now)}): ${JSON.stringify(body.replace(/\s+/g, " ").slice(0, PER))}` });

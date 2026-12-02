@@ -1,7 +1,7 @@
 // crewBotGroups 점검 — MUSTARD_CREW_DIR=<임시> MUSTARD_BOTS_DIR=<임시> node --experimental-strip-types src/lib/crew/crewBotGroups.check.ts
 import assert from "node:assert";
 import { applyGroupOp, appendReply, getGroup, listGroups, mentioned, postOwner, MSGS_KEEP } from "./crewBotGroups.ts";
-import { sendRequest, takeRequestHeader } from "./crewBotRequests.ts";
+import { endRequest, sendRequest, takeRequestHeader } from "./crewBotRequests.ts";
 import { applyBotOp, botHome } from "./crewBots.ts";
 
 assert.ok(process.env.MUSTARD_CREW_DIR && process.env.MUSTARD_BOTS_DIR, "임시 디렉터리 둘 다 필수(실 데이터 보호)");
@@ -15,6 +15,7 @@ assert.deepStrictEqual(mentioned("@release, @review bot!", M), [rev, rel].sort((
 assert.deepStrictEqual(mentioned(`\`@Release\` 그리고\n> @Review Bot 인용\n\`\`\`\n@Release Bot\n\`\`\``, M), [], "코드·인용 안은 멘션 아님");
 assert.deepStrictEqual(mentioned(`@${rev} 봐줘`, M), [rev], "id로도");
 assert.deepStrictEqual(mentioned("me@Releaser.com", M), [], "더 긴 단어 안은 아님");
+assert.deepStrictEqual(mentioned("@Review Bot한테 물어봐", M), [rev], "이름 뒤 한글 조사");
 
 // 만들기·검사
 assert.throws(() => applyGroupOp({ op: "create", name: "x", bots: [rel] }), /at least 2/);
@@ -39,6 +40,8 @@ assert.ok(sendRequest({ to: rev, from: { bot: rel }, kind: "question", text: "z"
 appendReply(g.id, rev, "남은 PR 2개", 9);
 assert.strictEqual(getGroup(g.id)!.msgs.at(-1)!.from, rev);
 assert.ok(!takeRequestHeader(botHome(rel)), "그룹 요청은 보낸 봇 머리말에 안 실림(보낸 봇 없음)");
+endRequest(rev, r.id, "done", { result: "그룹 답" }, 9);
+assert.ok(!takeRequestHeader(botHome(rev))?.text.includes("그룹 답"), "그룹 답은 받은 봇 머리말에도 안 실림(그룹 방에 있음)");
 
 // 지운 봇은 멤버에서 빠짐, 글은 200개까지
 applyBotOp({ op: "delete", id: rel });
