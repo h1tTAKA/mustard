@@ -12,7 +12,7 @@ export type ChatItem =
   | { k: "error"; text: string }
   | { k: "stopped" }
   | { k: "bg"; text: string; state?: "failed" | "stopped" } // #1374 백그라운드 작업(서브 에이전트·명령) 끝 알림 — text = 작업 설명
-  | { k: "note"; title: string; text: string; at: number; tone?: "warn"; code?: "paused" | "tidy" | "tidyOff" | "look" | "lookOff" | "reqIn" | "reqOut" | "reqStatus" }; // req* = 봇끼리 요청(#1424): title = 상대 이름, text = 답·알림·실패 이유 // #1406 봇 자동화 결과 노트 — 사람만 보는 카드(봇은 다음 메시지 머리말로 받음). tidy = 기억 정리(#1412, text "합침,뺌"), look = 둘러보기 새 제안(#1414, text = 개수), *Off = 실패가 계속돼 꺼짐
+  | { k: "note"; title: string; text: string; at: number; tone?: "warn"; code?: "paused" | "tidy" | "tidyOff" | "look" | "lookOff" | "reqIn" | "reqOut" | "reqStatus" | "offer" }; // offer = 새 봇 제안 카드(#1426, text = 제안 id) // req* = 봇끼리 요청(#1424): title = 상대 이름, text = 답·알림·실패 이유 // #1406 봇 자동화 결과 노트 — 사람만 보는 카드(봇은 다음 메시지 머리말로 받음). tidy = 기억 정리(#1412, text "합침,뺌"), look = 둘러보기 새 제안(#1414, text = 개수), *Off = 실패가 계속돼 꺼짐
 
 export interface Timeline { items: ChatItem[]; streaming: string; busy: boolean; flushed?: number }
 export type SaveImage = (base64: string, mime: string) => string; // 저장하고 이미지 id(파일명)를 돌려줌

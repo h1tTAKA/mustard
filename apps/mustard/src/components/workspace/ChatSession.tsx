@@ -5,6 +5,7 @@
 // 끝난 턴은 '내 말 · N초 동안 작업 › · 마지막 답'으로 접힘(펼치기 가능). 일하는 중 보낸 말은 대기열(쉬면 하나씩 보냄).
 // ⌘F 찾기(CSS 하이라이트), 내 말 hover = 복사·다시 보내기·고쳐 쓰기, 답 hover = 복사, 코드 블록 hover = 복사.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import BotOfferCard from "@/components/bots/BotOfferCard";
 import { IconX, IconChevronRight, IconChevronDown, IconChevronUp, IconShieldQuestion, IconAlertTriangle, IconCopy, IconRefresh, IconPencil, IconCheck, IconSend, IconMessageCircle, IconTerminal2, IconFileText, IconPencilCode, IconWorld, IconTool, IconServer, IconFolder, IconGitBranch, IconArrowForwardUp, IconClockPlay } from "@tabler/icons-react";
 import { useT, Markdown, useSetting, CHATKEYS, CHAT_DEFAULTS } from "@mustard/core";
 import type { ChatItem } from "@/lib/chat/chatTimeline";
@@ -263,7 +264,8 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
           {it.outTok != null && ` · ${it.outTok.toLocaleString()} tok`}
         </div>);
       case "error": return <div key={i} className="flex items-start gap-2.5 rounded-md border border-black/[.08] bg-zinc-100/20 p-3 text-[13px] text-zinc-700 dark:border-white/[.08] dark:bg-white/[.02] dark:text-zinc-300"><IconAlertTriangle size={15} stroke={1.8} className="mt-0.5 shrink-0 text-red-500" aria-hidden /><span className="whitespace-pre-wrap break-all">{it.text}</span></div>;
-      case "note": return ( // #1406 봇 자동화 결과 — 봇은 주인 다음 메시지에 같이 받음
+      case "note": if (it.code === "offer") return <BotOfferCard key={i} root={root} id={it.text} />; // #1426 새 봇 제안
+        return ( // #1406 봇 자동화 결과 — 봇은 주인 다음 메시지에 같이 받음
         <div key={i} className={`flex flex-col gap-1 rounded-lg border px-3 py-2 ${it.tone === "warn" ? "border-amber-500/30 bg-amber-500/[.06]" : "border-black/[.08] bg-zinc-50 dark:border-white/[.08] dark:bg-white/[.03]"}`}>
           <div className="flex min-w-0 items-center gap-1.5 text-[12px] text-zinc-500 dark:text-zinc-400">
             {it.code?.startsWith("req") ? <IconArrowForwardUp size={14} stroke={1.8} className={`shrink-0 ${it.tone === "warn" ? "text-amber-500" : ""}`} aria-hidden /> : <IconClockPlay size={14} stroke={1.8} className={`shrink-0 ${it.tone === "warn" ? "text-amber-500" : ""}`} aria-hidden />}
