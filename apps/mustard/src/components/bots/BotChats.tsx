@@ -1,7 +1,7 @@
 "use client";
 // 봇 홈 오른쪽 칸 [대화](#1418 H7) — 봇 폴더의 대화 전부: 지금 Home Chat · 지난 대화 · 레포 대화(#1420) · 받은 요청(↪, #1424) · 자동화 실행(⏱) · 둘러보기(🔭).
 // 누르면 가운데에서 엶(지금 Home Chat이면 Home Chat으로, 나머지는 자동화 탭의 [대화]와 같은 보기). 새 대화는 채팅에서 /new.
-// 보이는 동안 몇 초마다 다시 읽음(답하는 중 표시가 바뀜). 좁은 폭(w-72) 기준.
+// 보이는 동안 몇 초마다 다시 읽음(답하는 중 표시가 바뀜). 좁은 폭(w-72) 기준. 검색 2글자 이상이면 대화 글까지(#1436, 찾은 곳 한 줄).
 import { useCallback, useEffect, useRef, useState } from "react";
 import { IconSearch } from "@tabler/icons-react";
 import { useT } from "@mustard/core";
@@ -19,7 +19,18 @@ export default function BotChats({ home, active, current, onOpen }: { home: stri
   const [error, setError] = useState(false);
   const [q, setQ] = useState("");
   const [more, setMore] = useState<Record<Group, boolean>>({ now: false, past: false, repo: false, request: false, automation: false, look: false });
-  const seq = useRef(0);
+  const seq = useRef(0), qSeq = useRef(0);
+  const [found, setFound] = useState<{ q: string; chats: Chat[]; snippets: Record<string, string> } | null>(null); // #1436 본문 검색 결과(그 검색어 것만 씀)
+  useEffect(() => {
+    const needle = q.trim();
+    if (needle.length < 2) return; // 1글자는 제목만(아래)
+    const n = ++qSeq.current;
+    const id = setTimeout(() => {
+      fetch(`/api/chat/sessions?root=${encodeURIComponent(home)}&q=${encodeURIComponent(needle)}`).then((r) => r.json())
+        .then((j) => { if (n === qSeq.current && j?.ok) setFound({ q: needle, chats: j.chats, snippets: j.snippets ?? {} }); }).catch(() => {});
+    }, 175);
+    return () => clearTimeout(id);
+  }, [q, home]);
   const load = useCallback(() => {
     const n = ++seq.current;
     fetch(`/api/chat/sessions?root=${encodeURIComponent(home)}&history=1`).then((r) => r.json()).then((j) => {
@@ -37,7 +48,8 @@ export default function BotChats({ home, active, current, onOpen }: { home: stri
 
   if (!chats) return error ? <p className="px-4 py-5 text-[12.5px] text-zinc-400 dark:text-zinc-500">{t("bots.chats.loadFailed")}</p> : null;
   const needle = q.trim().toLowerCase();
-  const list = chats.filter((c) => !needle || c.title.toLowerCase().includes(needle));
+  const deep = needle.length >= 2 && found?.q.toLowerCase() === needle ? found : null; // 2글자 이상이면 서버 본문 검색 결과
+  const list = deep ? deep.chats : chats.filter((c) => !needle || c.title.toLowerCase().includes(needle));
   // 지금 Home Chat = 열린 사람 대화 중 최근 것(BotChat과 같은 규칙)
   const homeId = chats.filter((c) => !c.origin && !c.archived).sort((a, b) => b.updatedAt - a.updatedAt)[0]?.id ?? null;
   return (
@@ -65,6 +77,7 @@ export default function BotChats({ home, active, current, onOpen }: { home: stri
                     <span className="min-w-0 truncate text-[12.5px] text-zinc-800 dark:text-zinc-100">{isHome ? t("bots.chats.home") : c.title || t("bots.chats.untitled")}</span>
                     {c.origin === "repo" && c.cwd && <span className="shrink-0 truncate text-[11px] text-zinc-400 dark:text-zinc-500">· {c.cwd.split("/").pop()}</span>}
                   </span>
+                  {deep?.snippets[c.id] && <span className="line-clamp-2 text-[11.5px] leading-snug text-zinc-500 [overflow-wrap:anywhere] dark:text-zinc-400">{deep.snippets[c.id]}</span>}
                   <span className="truncate text-[11px] tabular-nums text-zinc-400 dark:text-zinc-500">
                     {c.busy ? t("bots.chats.replying") : fmtDateTime(new Date(c.updatedAt).toISOString())}{c.count ? ` · ${t("bots.chats.messages", { n: c.count })}` : ""}
                   </span>
