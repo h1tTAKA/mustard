@@ -63,6 +63,15 @@ assert.match(full.out, /"permissionDecision":"allow"/, "전부 허용 모드는 
 const wrong = await runAs("bad", "Write", 2500);
 assert.equal(wrong.out, "", "토큰이 다르면 바로 허용 안 함(앱을 기다림)");
 writeFileSync(join(sub, `${id}.json`), JSON.stringify({ id, mode: "default", token: "tok" }));
+// #1440 봇 폴더 tools.json의 MCP 허용 목록 밖 도구는 전부 허용 모드여도 앱을 기다림
+const home = mkdtempSync(join(tmpdir(), "bothome-"));
+writeFileSync(join(home, "tools.json"), JSON.stringify({ mcp: ["github"] }));
+writeFileSync(join(sub, `${id}.json`), JSON.stringify({ id, mode: "full", token: "tok", root: home }));
+assert.match((await runAs("tok", "mcp__github__list", 5000)).out, /"permissionDecision":"allow"/, "고른 서버는 허용");
+assert.match((await runAs("tok", "mcp__mustard__bot_item_list", 5000)).out, /"permissionDecision":"allow"/, "mustard는 늘");
+assert.equal((await runAs("tok", "mcp__notion__search", 2500)).out, "", "목록 밖 서버는 앱을 기다림");
+assert.equal((await runAs("tok", "mcp__github__x__y", 2500)).out, "", "__가 더 있으면 다른 서버로 봄");
+writeFileSync(join(sub, `${id}.json`), JSON.stringify({ id, mode: "default", token: "tok" }));
 const def = await runAs("tok", "Write", 2500);
 assert.equal(def.out, "", "기본 모드는 앱을 기다림");
 console.log("chatHook ok");

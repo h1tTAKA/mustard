@@ -13,6 +13,8 @@ const bot = applyBotOp({ op: "create", name: "Tools Bot", mission: "m" }).find((
 assert.ok(mcpAllowed("Bash", ["github"]) && mcpAllowed("mcp__notion__search", "all"));
 assert.ok(mcpAllowed("mcp__github__list_prs", ["github"]) && mcpAllowed("mcp__mustard__bot_item_list", []));
 assert.ok(!mcpAllowed("mcp__notion__search", ["github"]) && !mcpAllowed("mcp__notion__search", []));
+assert.ok(!mcpAllowed("mcp__mustard__x__t", []) && !mcpAllowed("mcp__a__b__t", ["a"]), "__로 다른 서버를 흉내 못 냄");
+assert.ok(mcpAllowed("mcp__my_srv__t", ["my.srv"]), "Claude가 바꾸는 글자(.→_)도 맞춤");
 
 // 저장 — 기본 all, 깨진 파일도 all, mustard는 목록에서 빼고(늘 허용), 이상한 값은 거절
 assert.strictEqual(readMcp(bot), "all");
@@ -25,8 +27,8 @@ assert.strictEqual(readMcp(bot), "all", "깨지면 all");
 
 // 설치된 서버 — 이름만, 하위 표·mustard 제외
 const d = mkdtempSync(join(tmpdir(), "mcpcfg-"));
-writeFileSync(join(d, "c.json"), JSON.stringify({ mcpServers: { github: { env: { TOKEN: "secret" } }, mustard: {}, "bad name": {} } }));
+writeFileSync(join(d, "c.json"), JSON.stringify({ mcpServers: { github: { env: { TOKEN: "secret" } }, mustard: {}, "bad name": {}, "a__b": {} }, projects: { "/p": { mcpServers: { sentry: {} } } } }));
 writeFileSync(join(d, "x.toml"), '[mcp_servers.notion]\ncommand = "x"\n[mcp_servers.notion.env]\nK = "v"\n[mcp_servers."linear"]\n');
-assert.deepStrictEqual(installedServers({ claude: join(d, "c.json"), codex: join(d, "x.toml") }), ["github", "linear", "notion"]);
+assert.deepStrictEqual(installedServers({ claude: join(d, "c.json"), codex: join(d, "x.toml") }), ["github", "linear", "notion", "sentry"], "프로젝트 범위도, __ 이름은 뺌");
 assert.deepStrictEqual(installedServers({ claude: join(d, "none.json"), codex: join(d, "none.toml") }), []);
 console.log("crewBotTools OK");

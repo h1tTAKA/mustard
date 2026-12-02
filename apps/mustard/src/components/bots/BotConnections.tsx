@@ -30,7 +30,7 @@ export default function BotConnections({ provider, botId }: { provider: string; 
         gh.state === "ok" ? (gh.account ? t("bots.conn.ghAs", { account: gh.account }) : t("bots.conn.ghOk")) : t(`bots.conn.gh.${gh.state}`), gh.state === "ok" ? "ok" : "warn")}
       {(["linear", "jira"] as const).map((k) => <div key={k}>{line(c[k] === "receiving" ? <IconCircleCheck size={14} stroke={1.8} /> : <IconCircleDashed size={14} stroke={1.8} />, k === "linear" ? "Linear" : "Jira", t(`bots.conn.tracker.${c[k]}`), c[k] === "receiving" ? "ok" : "dim")}</div>)}
       {line(<IconTool size={14} stroke={1.8} />, t("bots.conn.tools"), t("bots.conn.toolsFrom", { agent: provider }), "dim")}
-      {botId && <BotTools key={botId} botId={botId} />}
+      {botId && <BotTools key={botId} botId={botId} claude={provider === "Claude Code" || provider === "claude-code"} />}
       <BotSlack />
     </div>
   );

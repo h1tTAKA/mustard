@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { botHome, listBots } from "./crewBots.ts";
 
 export type McpSetting = "all" | string[];
-export const ALWAYS = "mustard", NAME_RE = /^[\w.-]{1,64}$/, MAX = 50;
+export const ALWAYS = "mustard", NAME_RE = /^(?!.*__)[\w.-]{1,64}$/, MAX = 50; // "__"가 든 이름은 도구 이름에서 구분이 안 돼 받지 않음(리뷰)
 
 const file = (bot: string) => join(botHome(bot), "tools.json");
 export function readMcp(bot: string): McpSetting {
@@ -26,19 +26,25 @@ export function writeMcp(bot: string, v: unknown): McpSetting {
 }
 
 // 도구 이름 → 허용? (mcp 도구가 아니면 이 규칙과 무관 → true)
+// Claude 도구 이름 = mcp__<서버(글자·숫자·_- 밖은 _로)>__<도구>. 허용한 이름의 앞부분으로 정확히 시작하고 나머지에 "__"가 없을 때만 —
+// "a__b" 서버가 "a"로, "mustard__x"가 mustard로 통과하지 않게(리뷰). 훅(앱이 꺼졌을 때)도 같은 규칙(MCP_ALLOWED_SRC).
+export const normServer = (s: string) => s.replace(/[^A-Za-z0-9_-]/g, "_");
 export function mcpAllowed(tool: string, setting: McpSetting): boolean {
-  const m = /^mcp__(.+?)__/.exec(tool);
-  if (!m || setting === "all") return true;
-  return m[1] === ALWAYS || setting.includes(m[1]);
+  if (!tool.startsWith("mcp__") || setting === "all") return true;
+  return [ALWAYS, ...setting].some((n) => { const p = `mcp__${normServer(n)}__`; return tool.startsWith(p) && !tool.slice(p.length).includes("__"); });
 }
+// 훅 스크립트용 같은 규칙(문자열) — chatHook이 앱 없이 봇 폴더 tools.json을 읽어 씀
+export const MCP_ALLOWED_SRC = `const mcpAllowed = (tool, list) => !tool.startsWith("mcp__") || !Array.isArray(list) || ["${ALWAYS}", ...list].some((n) => { const p = "mcp__" + String(n).replace(/[^A-Za-z0-9_-]/g, "_") + "__"; return tool.startsWith(p) && !tool.slice(p.length).includes("__"); });
+`;
 
 // 설치된 서버 이름 — 파일 위치는 점검용으로 바꿀 수 있음
 export function installedServers(paths = { claude: process.env.MUSTARD_CLAUDE_JSON || join(homedir(), ".claude.json"), codex: process.env.MUSTARD_CODEX_TOML || join(homedir(), ".codex", "config.toml") }): string[] {
   const out = new Set<string>();
   try {
     if (existsSync(paths.claude)) {
-      const j = JSON.parse(readFileSync(paths.claude, "utf8")) as { mcpServers?: Record<string, unknown> };
+      const j = JSON.parse(readFileSync(paths.claude, "utf8")) as { mcpServers?: Record<string, unknown>; projects?: Record<string, { mcpServers?: Record<string, unknown> }> };
       for (const k of Object.keys(j.mcpServers ?? {})) if (NAME_RE.test(k)) out.add(k);
+      for (const p of Object.values(j.projects ?? {})) for (const k of Object.keys(p?.mcpServers ?? {})) if (NAME_RE.test(k)) out.add(k); // 프로젝트 범위 서버도(리뷰)
     }
   } catch { /* 못 읽으면 없음 */ }
   try {
