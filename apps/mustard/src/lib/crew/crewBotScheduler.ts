@@ -7,7 +7,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { addNote, asProvider, chatState, closeChat, createChat, listChats, sendChat, stopChat } from "@/lib/chat/chatSessions";
 import type { ChatItem } from "@/lib/chat/chatTimeline";
-import { attachChat, beginRun, dueSlot, endRun, listAutomations, MISSED_GRACE_MS, nextAfter, noteEvents, type Automation } from "./crewBotAutomations";
+import { attachChat, beginRun, dueSlot, endRun, listAutomations, MISSED_GRACE_MS, nextAfter, noteEvents, takeInbox, requeueInbox, type Automation } from "./crewBotAutomations";
 import { fetchEvents, whyFailed, type BotEvent, type EventWhen } from "./crewBotEvents";
 import { botHome, listBots, type Bot } from "./crewBots";
 import { tickTidy } from "./crewBotTidyRun";
@@ -48,6 +48,14 @@ async function step(bot: Bot, a0: Automation, now: number) {
   for (const r of a0.runs) if (r.status === "running") watch(bot, a0, r.id, r.chatId, r.at, now);
   const a = listAutomations(bot.id).find((x) => x.id === a0.id); // 방금 끝난 실행을 반영한 최신 값(안 그러면 겹침으로 오인)
   if (!a) return;
+  if (a.when.kind === "hook") { // #1438 웹훅 — 앞 실행이 끝났고 대기함에 있으면 묶어서 한 번
+    if (a.enabled && a.inbox?.length && !a.runs.some((r) => r.status === "running")) {
+      const box = takeInbox(bot.id, a.id);
+      const r = await launchWait(bot, a, now, now, hookEvents(box));
+      if (r && !r.ok) requeueInbox(bot.id, a.id, box); // 시작 실패면 다시 대기함에(잃지 않게, 리뷰) — 실패가 계속되면 자동화가 스스로 멈춤
+    }
+    return;
+  }
   let due = dueSlot(a, now);
   if (a.when.kind === "event" && due === null) { pollEvents(bot, a, now); return; } // 이벤트 — 시각 슬롯은 대기 마감뿐
   if (due === null) return;
@@ -108,9 +116,12 @@ async function deadlineEvents(a: Automation): Promise<{ events?: BotEvent[]; err
 
 const same = (bot: Bot, a: Automation) => { const now = listAutomations(bot.id).find((x) => x.id === a.id); return !!now?.enabled && JSON.stringify(now.when) === JSON.stringify(a.when) && !!now.primed === !!a.primed; };
 
+// 웹훅 글 → 이벤트 모양(이벤트와 같은 울타리로 넣음)
+export const hookEvents = (box: { at: number; text: string }[]): BotEvent[] => box.map((x, i) => ({ id: `hook-${x.at}-${i}`, title: `local webhook at ${new Date(x.at).toTimeString().slice(0, 5)}`, url: "", text: x.text }));
+
 // 시작이 멈춰도(SNA 무응답) 다른 자동화를 막지 않게 60초만 기다림 — 대화는 이미 연결돼 있어 끝 판정은 다음 tick이 이어 봄(리뷰)
 // 결과 undefined = 60초 안에 시작이 안 끝남(모름)
-async function launchWait(bot: Bot, a: Automation, due: number, now: number, events?: BotEvent[], checkErr?: string): Promise<{ ok: boolean } | undefined> {
+export async function launchWait(bot: Bot, a: Automation, due: number, now: number, events?: BotEvent[], checkErr?: string): Promise<{ ok: boolean; error?: string } | undefined> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   return Promise.race([launch(bot, a, due, now, events, checkErr), new Promise<undefined>((res) => { timer = setTimeout(() => res(undefined), LAUNCH_WAIT_MS); })]).finally(() => clearTimeout(timer));
 }
@@ -125,7 +136,7 @@ export async function launch(bot: Bot, a: Automation, due: number | null, now = 
     attachChat(bot.id, a.id, r.id, chat.id);
     const when = new Date(due ?? now).toTimeString().slice(0, 5);
     const w = a.when;
-    const src = w.kind !== "event" ? "" : w.source === "github" ? `GitHub ${w.repo} · ${w.event}` : `${w.source} · ${w.event}`;
+    const src = w.kind === "hook" ? "a local webhook call from a script on this computer" : w.kind !== "event" ? "" : w.source === "github" ? `GitHub ${w.repo} · ${w.event}` : `${w.source} · ${w.event}`;
     const why = due === null ? `run now by your owner at ${when}`
       : events?.length ? `woken by ${events.length} event${events.length > 1 ? "s" : ""} (${src})`
       : w.kind === "event" ? (checkErr ? `the wait for ${src} ended at ${when}; Mustard could not check for events (${checkErr}), so check yourself if you can` : `the wait for ${src} ended at ${when}: nothing happened by then`)

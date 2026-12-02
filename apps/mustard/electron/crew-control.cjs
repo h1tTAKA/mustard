@@ -70,7 +70,7 @@ function createCrewControl({ appBase, uiToken, fetch = globalThis.fetch }) {
 
   // 로컬 "YYYY-MM-DD HH:MM" — 봇이 읽고 그대로 once.at에 다시 넣을 수 있는 모양
   const local = (t) => { if (!t) return null; const d = new Date(t), z = (n) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())} ${z(d.getHours())}:${z(d.getMinutes())}`; };
-  const whenOut = (w) => (w.kind === "once" ? { kind: "once", at: local(w.at) } : w);
+  const whenOut = (w) => (w.kind === "once" ? { kind: "once", at: local(w.at) } : w.kind === "hook" ? { kind: "hook", note: "your owner sees the URL and key in Mustard" } : w); // #1438 key는 봇에게 안 보임
   const runOut = (r) => ({ at: local(r.at), status: r.status, ...(r.reason ? { reason: r.reason } : {}), ...(r.result ? { result: r.result.slice(0, 300) } : {}), ...(r.manual ? { manual: true } : {}) });
   const autoOut = (a, full) => ({
     id: a.id, name: a.name, when: whenOut(a.when), enabled: a.enabled, ...(a.paused ? { paused: a.paused } : {}), next: local(a.nextAt),

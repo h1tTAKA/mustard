@@ -40,7 +40,7 @@ export function makePack(botId: string, opts: { memory: boolean; name?: string }
   const clean = (t: string) => { const r = scrub(t); removed += r.removed; return r.text; };
   const about = clean(read(join(home, "ABOUT.md")).slice(0, ABOUT_MAX));
   let automations: PackAutomation[] = [];
-  try { automations = listAutomations(botId).slice(0, AUTO_MAX).map((a) => ({ name: clean(a.name), prompt: clean(a.prompt), when: a.when })); } catch { /* 자동화 파일이 깨졌으면 빼고 */ }
+  try { automations = listAutomations(botId).slice(0, AUTO_MAX).map((a) => ({ name: clean(a.name), prompt: clean(a.prompt), when: a.when.kind === "hook" ? { kind: "hook" } : a.when })); /* 웹훅 key는 안 실음 — 가져올 때 새로 만듦(#1438 리뷰) */ } catch { /* 자동화 파일이 깨졌으면 빼고 */ }
   const skills = listSkills(home).skills.map((k) => ({ name: k.name, text: clean(read(k.path)) })); // 이름·크기·개수는 목록이 거름
   let memory: BotPack["memory"];
   if (opts.memory) {
