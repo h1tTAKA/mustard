@@ -62,7 +62,7 @@ export function useCrewRuns(root: string, onChange: () => void): [Map<string, Cr
   }, [root]);
   useEffect(() => { load(); }, [load]);
   const anyActive = [...latest.values()].some(isActiveRun);
-  useEffect(() => { const id = setInterval(load, anyActive ? 2000 : 15000); return () => clearInterval(id); }, [load, anyActive]);
+  useEffect(() => { const id = setInterval(() => { if (document.visibilityState === "visible") load(); }, anyActive ? 2000 : 15000); return () => clearInterval(id); }, [load, anyActive]); // 안 보일 땐 안 물음(돌아오면 focus가 다시 읽음, #1430 리뷰)
   useEffect(() => { window.addEventListener("focus", load); return () => window.removeEventListener("focus", load); }, [load]);
   useEffect(() => { if (sig) onChange(); }, [sig]); // eslint-disable-line react-hooks/exhaustive-deps -- 상태 서명 바뀔 때만
   return [latest, load];

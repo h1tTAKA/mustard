@@ -8,6 +8,7 @@ import { getSetting, useT, CHATKEYS, CHAT_DEFAULTS } from "@mustard/core";
 import ChatSession from "@/components/workspace/ChatSession";
 import { PROVIDERS, post, type AppCommand, type Meta } from "@/components/workspace/ChatComposer";
 import { botName, type Bot } from "@/components/bots/useBots";
+import BotWorkers from "./BotWorkers";
 
 const norm = (p: string) => p.replace(/\/+$/, "");
 // 이 봇·이 레포의 열린 레포 대화 또는 새로 — 서버가 실경로로 찾고 없으면 만듦(두 번 불러도 하나, 리뷰). fresh면 새로.
@@ -55,6 +56,7 @@ export default function BotRepoChat({ bot, repo, onBack }: { bot: Bot; repo: str
         <span className="min-w-0 truncate text-[12.5px] font-medium text-zinc-800 dark:text-zinc-100">{name}</span>
         <span className="min-w-0 shrink truncate text-[11.5px] text-zinc-400 dark:text-zinc-500">· {repoName}</span>
       </div>
+      <BotWorkers repo={repo} botId={bot.id} />
       {failed && !chat ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-2 p-6 text-center">
           <p className="text-[12.5px] text-zinc-500 dark:text-zinc-400">{t("bots.chat.failed")}</p>
