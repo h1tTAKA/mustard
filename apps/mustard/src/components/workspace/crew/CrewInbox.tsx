@@ -9,6 +9,8 @@ import { relocalize, useConfirm, useT, useToast, CREW_TEXT_KEYS } from "@mustard
 import type { CrewMsg } from "@/lib/crew/crewChat";
 import type { CrewRole } from "@/lib/crew/crewRoleDefaults";
 import CrewChat, { Avatar } from "./CrewChat";
+import BotRepoChat from "./BotRepoChat";
+import { useBots } from "@/components/bots/useBots";
 import { isActiveRun, roleName, useCrewRoles, useCrewRuns } from "./crewUi";
 
 const TEAM = "team"; // 목록에서 팀방(서버에선 room 없음)
@@ -46,6 +48,7 @@ export default function CrewInbox({ root }: { root: string }) {
   const toast = useToast();
   const confirm = useConfirm();
   const [roles] = useCrewRoles();
+  const { bots } = useBots(true); // #1420 봇으로 설치된 역할 = 1:1에서 봇 대화
   const [runs] = useCrewRuns(root, () => {});
   const [groups, setGroups] = useState<Group[]>([]);
   const [sums, setSums] = useState<Summary[]>([]);
@@ -99,6 +102,9 @@ export default function CrewInbox({ root }: { root: string }) {
     return j as { room?: Group; existing?: boolean };
   };
 
+  // #1420 봇 1:1은 봇 홈과 같은 봇 대화(이 레포에서 일함). 봇으로 설치 안 된 역할은 예전 방 그대로.
+  const dmBot = current?.kind === "dm" ? bots?.find((b) => b.id === current.members[0]) : undefined;
+  if (current && dmBot) return <BotRepoChat key={dmBot.id} bot={dmBot} repo={root} onBack={() => setOpen(null)} />;
   if (current) {
     const roomId = current.kind === "team" ? undefined : current.id;
     return (
