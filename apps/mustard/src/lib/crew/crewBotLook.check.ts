@@ -57,8 +57,8 @@ const home = botHome(bot);
 writeFileSync(join(home, "notes.md"), "x");
 mkdirSync(join(home, ".secret"), { recursive: true }); writeFileSync(join(home, ".secret", "k"), "x");
 const outside = mkdtempSync(join(tmpdir(), "out-")); writeFileSync(join(outside, "f"), "x"); symlinkSync(outside, join(home, "link"));
-assert.ok(slackAllowed("Read", { file_path: join(home, "notes.md") }, home) && slackAllowed("Read", { file_path: "notes.md" }, home) && slackAllowed("Grep", { path: home }, home));
+assert.ok(slackAllowed("Read", { file_path: join(home, "notes.md") }, home) && slackAllowed("Read", { file_path: "notes.md" }, home));
 assert.ok(slackAllowed("mcp__mustard__bot_item_list", {}, home) && slackAllowed("mcp__mustard__bot_list", {}, home));
-for (const [tool, input] of [["Bash", { command: "ls" }], ["Read", { file_path: "/etc/hosts" }], ["Read", { file_path: join(home, "..", "x") }], ["Read", { file_path: join(home, ".secret", "k") }], ["Read", { file_path: join(home, "link", "f") }], ["Grep", {}], ["WebFetch", {}], ["mcp__mustard__bot_ask", {}]] as const)
+for (const [tool, input] of [["Bash", { command: "ls" }], ["Read", { file_path: "/etc/hosts" }], ["Read", { file_path: join(home, "..", "x") }], ["Read", { file_path: join(home, ".secret", "k") }], ["Read", { file_path: join(home, "link", "f") }], ["Grep", { path: home }], ["Glob", { path: home, pattern: "../../**/*" }], ["WebFetch", {}], ["mcp__mustard__bot_ask", {}]] as const)
   assert.ok(!slackAllowed(tool, input as Record<string, unknown>, home), `Slack 거절: ${tool} ${JSON.stringify(input)}`);
 console.log("crewBotLook OK");
