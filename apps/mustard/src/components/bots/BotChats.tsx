@@ -1,0 +1,83 @@
+"use client";
+// 봇 홈 오른쪽 칸 [대화](#1418 H7) — 봇 폴더의 대화 전부: 지금 Home Chat · 지난 대화 · 자동화 실행(⏱) · 둘러보기(🔭).
+// 누르면 가운데에서 엶(지금 Home Chat이면 Home Chat으로, 나머지는 자동화 탭의 [대화]와 같은 보기). 새 대화는 채팅에서 /new.
+// 보이는 동안 몇 초마다 다시 읽음(답하는 중 표시가 바뀜). 좁은 폭(w-72) 기준.
+import { useCallback, useEffect, useRef, useState } from "react";
+import { IconSearch } from "@tabler/icons-react";
+import { useT } from "@mustard/core";
+import { fmtDateTime } from "@/lib/relTime";
+
+type Chat = { id: string; title: string; updatedAt: number; busy: boolean; archived: boolean; count: number; origin?: "automation" | "look" };
+const POLL_MS = 5_000, SHOW = 30;
+type Group = "now" | "past" | "automation" | "look";
+const GROUPS: Group[] = ["now", "past", "automation", "look"];
+const groupOf = (c: Chat): Group => (c.origin ?? (c.archived ? "past" : "now"));
+
+export default function BotChats({ home, active, current, onOpen }: { home: string; active: boolean; current: string | null; onOpen: (id: string, isHome: boolean) => void }) {
+  const t = useT();
+  const [chats, setChats] = useState<Chat[] | null>(null);
+  const [error, setError] = useState(false);
+  const [q, setQ] = useState("");
+  const [more, setMore] = useState<Record<Group, boolean>>({ now: false, past: false, automation: false, look: false });
+  const seq = useRef(0);
+  const load = useCallback(() => {
+    const n = ++seq.current;
+    fetch(`/api/chat/sessions?root=${encodeURIComponent(home)}&history=1`).then((r) => r.json()).then((j) => {
+      if (n !== seq.current) return; // 늦게 온 옛 응답은 버림
+      if (!j?.ok) throw new Error(j?.error);
+      setChats(j.chats); setError(false);
+    }).catch(() => { if (n === seq.current) setError(true); });
+  }, [home]);
+  useEffect(() => {
+    if (!active) return;
+    load();
+    const id = setInterval(() => { if (document.visibilityState === "visible") load(); }, POLL_MS);
+    return () => clearInterval(id);
+  }, [active, load]);
+
+  if (!chats) return error ? <p className="px-4 py-5 text-[12.5px] text-zinc-400 dark:text-zinc-500">{t("bots.chats.loadFailed")}</p> : null;
+  const needle = q.trim().toLowerCase();
+  const list = chats.filter((c) => !needle || c.title.toLowerCase().includes(needle));
+  // 지금 Home Chat = 열린 사람 대화 중 최근 것(BotChat과 같은 규칙)
+  const homeId = chats.filter((c) => !c.origin && !c.archived).sort((a, b) => b.updatedAt - a.updatedAt)[0]?.id ?? null;
+  return (
+    <div className="nunopi-scroll flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-2 py-2">
+      <label className="relative flex shrink-0 items-center">
+        <IconSearch size={13} stroke={2} className="pointer-events-none absolute left-2 text-zinc-400" aria-hidden />
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("bots.chats.search")} aria-label={t("bots.chats.search")}
+          className="h-7 w-full rounded-md border border-black/[.08] bg-transparent pl-7 pr-2 text-[12px] text-zinc-700 placeholder:text-zinc-400 dark:border-white/[.1] dark:text-zinc-200" />
+      </label>
+      {!list.length && <p className="px-2 text-[12.5px] leading-relaxed text-zinc-400 dark:text-zinc-500">{t(needle ? "bots.chats.noMatch" : "bots.chats.empty")}</p>}
+      {GROUPS.map((g) => {
+        const rows = list.filter((c) => groupOf(c) === g).sort((a, b) => b.updatedAt - a.updatedAt);
+        if (!rows.length) return null;
+        const shown = more[g] ? rows : rows.slice(0, SHOW);
+        return (
+          <section key={g} className="flex flex-col gap-0.5">
+            <h3 className="px-2 text-[11.5px] font-medium text-zinc-400 dark:text-zinc-500">{t(`bots.chats.group.${g}`)} <span className="tabular-nums">{rows.length}</span></h3>
+            {shown.map((c) => {
+              const isHome = c.id === homeId, open = isHome ? current === null : current === c.id;
+              return (
+                <button key={c.id} type="button" onClick={() => onOpen(c.id, isHome)} aria-current={open || undefined}
+                  className={`flex w-full min-w-0 flex-col rounded-lg px-2 py-1.5 text-left transition hover:bg-zinc-100 dark:hover:bg-zinc-800 ${open ? "bg-zinc-100 dark:bg-zinc-800" : ""}`}>
+                  <span className="flex min-w-0 items-center gap-1.5">
+                    {c.busy && <span className="size-1.5 shrink-0 animate-pulse rounded-full bg-mustard-500" aria-hidden />}
+                    <span className="min-w-0 truncate text-[12.5px] text-zinc-800 dark:text-zinc-100">{isHome ? t("bots.chats.home") : c.title || t("bots.chats.untitled")}</span>
+                  </span>
+                  <span className="truncate text-[11px] tabular-nums text-zinc-400 dark:text-zinc-500">
+                    {c.busy ? t("bots.chats.replying") : fmtDateTime(new Date(c.updatedAt).toISOString())}{c.count ? ` · ${t("bots.chats.messages", { n: c.count })}` : ""}
+                  </span>
+                </button>
+              );
+            })}
+            {rows.length > shown.length && (
+              <button type="button" onClick={() => setMore((m) => ({ ...m, [g]: true }))} className="self-start rounded-md px-2 py-0.5 text-[11.5px] text-zinc-500 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-800">
+                {t("bots.chats.more", { n: rows.length - shown.length })}
+              </button>
+            )}
+          </section>
+        );
+      })}
+    </div>
+  );
+}

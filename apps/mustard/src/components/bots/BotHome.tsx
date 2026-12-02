@@ -10,15 +10,17 @@ import BotSidebar, { type BotProject } from "./BotSidebar";
 import BotInfo from "./BotInfo";
 import BotItems from "./BotItems";
 import BotSuggestions from "./BotSuggestions";
+import BotChats from "./BotChats";
+import BotFiles from "./BotFiles";
 import BotAutomations from "./BotAutomations";
 import BotChat from "./BotChat";
 import BotDialog, { type BotFields, type CreateResult } from "./BotDialog";
 import { botName, useBots } from "./useBots";
 
 const SEL_KEY = "nunopi:bots-selected";
-const TAB_KEY = "nunopi:bots-right-tab"; // 오른쪽 탭 기억(할 일 | 자동화 | 정보)
-type Tab = "items" | "auto" | "info";
-const TABS: Tab[] = ["items", "auto", "info"];
+const TAB_KEY = "nunopi:bots-right-tab"; // 오른쪽 탭 기억(할 일 | 자동화 | 대화 | 파일 | 정보)
+type Tab = "items" | "auto" | "chats" | "files" | "info";
+const TABS: Tab[] = ["items", "auto", "chats", "files", "info"];
 // 휴지통 부탁 중인 삭제 폴더 — 삭제 직후 부탁과 "남은 폴더 다시 부탁"이 같은 폴더를 겹쳐 부탁하면 뒤쪽이 실패로 보임(리뷰).
 // 겹치면 진행 중인 부탁을 같이 기다림(새로 안 보냄) → 누가 불러도 진짜 결과를 받음. 데스크톱이 아니면 null.
 const trashing = new Map<string, Promise<{ ok: boolean }>>();
@@ -83,8 +85,8 @@ export default function BotHome({ modeSwitch, active, projects, onOpenProject }:
     </div>
   ) : null; // 읽는 중·못 읽음
   const tabBtn = (v: Tab) => (
-    <button key={v} type="button" role="tab" aria-selected={tab === v} onClick={() => setTab(v)}
-      className={`h-7 w-20 rounded-md text-[12px] font-medium transition ${tab === v ? "bg-zinc-100 text-zinc-900 dark:bg-zinc-800 dark:text-zinc-50" : "text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200"}`}>
+    <button key={v} type="button" role="tab" aria-selected={tab === v} onClick={() => setTab(v)} title={t(`bots.tab.${v}`)}
+      className={`h-7 min-w-0 flex-1 truncate whitespace-nowrap rounded-md px-1 text-[12px] font-medium transition ${tab === v ? "bg-zinc-100 text-zinc-900 dark:bg-zinc-800 dark:text-zinc-50" : "text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200"}`}>
       {t(`bots.tab.${v}`)}
     </button>
   );
@@ -99,6 +101,8 @@ export default function BotHome({ modeSwitch, active, projects, onOpenProject }:
           </div>
         )
         : tab === "auto" ? <BotAutomations key={bot.id} botId={bot.id} active={active} onOpenChat={(chatId) => setView({ botId: bot.id, chatId })} />
+        : tab === "chats" ? <BotChats key={bot.id} home={bot.home} active={active} current={view?.botId === bot.id ? view.chatId : null} onOpen={(chatId, isHome) => setView(isHome ? null : { botId: bot.id, chatId })} />
+        : tab === "files" ? <BotFiles key={bot.id} botId={bot.id} home={bot.home} active={active} />
         : <BotInfo bot={bot} onDelete={remove} onEdit={() => setEditing(bot.id)} />}
     </>
   ) : error ? <BotInfo bot={null} onDelete={remove} onEdit={() => {}} /> : null; // 읽는 중·봇 없음엔 비움
