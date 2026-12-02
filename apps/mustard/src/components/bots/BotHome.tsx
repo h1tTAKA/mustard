@@ -10,6 +10,8 @@ import BotSidebar, { type BotProject } from "./BotSidebar";
 import BotInfo from "./BotInfo";
 import BotItems from "./BotItems";
 import BotSuggestions from "./BotSuggestions";
+import { OPEN_BOT_EVENT } from "@/components/workspace/WorkspaceTabs";
+import { BotExportDialog, BotImportDialog } from "./BotPackDialog";
 import BotChats from "./BotChats";
 import BotFiles from "./BotFiles";
 import BotAutomations from "./BotAutomations";
@@ -42,6 +44,7 @@ export default function BotHome({ modeSwitch, active, projects, onOpenProject }:
   const [picked, setPicked] = useState<string | null>(() => { try { return localStorage.getItem(SEL_KEY); } catch { return null; } });
   const [creating, setCreating] = useState(false); // 새 봇 창 열림
   const [editing, setEditing] = useState<string | null>(null); // 설정 창을 연 봇 id
+  const [pack, setPack] = useState<"export" | "import" | null>(null); // #1422 봇 파일 창
   const [tab, setTabState] = useState<Tab>(() => { try { const v = localStorage.getItem(TAB_KEY) as Tab; return TABS.includes(v) ? v : "items"; } catch { return "items"; } });
   // 가운데에 연 자동화 실행 대화(#1406) — 봇이 바뀌면 안 보임(botId로 짝지음)
   const [view, setView] = useState<{ botId: string; chatId: string } | null>(null);
@@ -54,6 +57,12 @@ export default function BotHome({ modeSwitch, active, projects, onOpenProject }:
   // 지난번에 휴지통에 못 보낸 삭제 폴더 — 봇 홈을 다시 읽을 때 조용히 다시 부탁(실패해도 알림 안 함, 다음에 또)
   useEffect(() => { for (const p of trashLeft) void trashOnce(p)?.catch(() => {}); }, [trashLeft]);
   const pick = (id: string | null) => { setPicked(id); try { if (id) localStorage.setItem(SEL_KEY, id); else localStorage.removeItem(SEL_KEY); } catch { /* ignore */ } };
+  // #1422 팔레트 "봇 열기" — 고른 봇으로(목록에 아직 없으면 다시 읽음)
+  useEffect(() => {
+    const on = (e: Event) => { const id = (e as CustomEvent<string>).detail; if (typeof id === "string") { pick(id); reload(); } };
+    window.addEventListener(OPEN_BOT_EVENT, on);
+    return () => window.removeEventListener(OPEN_BOT_EVENT, on);
+  }, [reload]); // pick은 매번 새로 만들어지지만 하는 일은 같음
   const bot = bots?.find((b) => b.id === picked) ?? bots?.[0] ?? null;
   // 삭제 → 서버가 비켜 둔 봇 폴더를 데스크톱에 휴지통으로 부탁(웹·실패면 봇 폴더 안 .deleted-* 로 남음 — 목록엔 안 보임)
   const remove = async (id: string): Promise<"ok" | "rejected" | "unknown"> => {
@@ -71,7 +80,7 @@ export default function BotHome({ modeSwitch, active, projects, onOpenProject }:
     return "ok";
   };
   const openNew = () => setCreating(true);
-  const left = <BotSidebar bots={bots} error={error} selected={bot?.id ?? null} onSelect={pick} onNew={openNew} onRetry={reload} projects={projects} onOpenProject={onOpenProject} />;
+  const left = <BotSidebar bots={bots} error={error} selected={bot?.id ?? null} onSelect={pick} onNew={openNew} onImport={() => setPack("import")} onRetry={reload} projects={projects} onOpenProject={onOpenProject} />;
   const center = bot ? (
     <BotChat key={bot.id} bot={bot} view={view?.botId === bot.id ? view.chatId : null} onCloseView={() => setView(null)} prefill={prefill?.botId === bot.id ? prefill : undefined} onPrefillTaken={() => setPrefill(null)} /> // #1401 Home Chat
 ) : bots && bots.length === 0 ? (
@@ -103,7 +112,7 @@ export default function BotHome({ modeSwitch, active, projects, onOpenProject }:
         : tab === "auto" ? <BotAutomations key={bot.id} botId={bot.id} active={active} onOpenChat={(chatId) => setView({ botId: bot.id, chatId })} />
         : tab === "chats" ? <BotChats key={bot.id} home={bot.home} active={active} current={view?.botId === bot.id ? view.chatId : null} onOpen={(chatId, isHome) => setView(isHome ? null : { botId: bot.id, chatId })} />
         : tab === "files" ? <BotFiles key={bot.id} botId={bot.id} home={bot.home} active={active} />
-        : <BotInfo bot={bot} onDelete={remove} onEdit={() => setEditing(bot.id)} />}
+        : <BotInfo bot={bot} onDelete={remove} onEdit={() => setEditing(bot.id)} onExport={() => setPack("export")} />}
     </>
   ) : error ? <BotInfo bot={null} onDelete={remove} onEdit={() => {}} /> : null; // 읽는 중·봇 없음엔 비움
   const fullscreen = useFullscreen(); // 신호등 자리 좌측 패딩(레포 헤더와 같은 규칙)
@@ -164,6 +173,8 @@ export default function BotHome({ modeSwitch, active, projects, onOpenProject }:
         )}
       </div>
       {creating && <BotDialog onClose={() => setCreating(false)} submit={create} />}
+      {pack === "export" && bot && <BotExportDialog bot={bot} name={botName(t, bot)} onClose={() => setPack(null)} />}
+      {pack === "import" && <BotImportDialog onClose={() => setPack(null)} onCreated={(id) => { setPack(null); reload(); pick(id); }} />}
       {(() => { const eb = editing ? bots?.find((b) => b.id === editing) : undefined; // 설정 중 봇이 사라지면(다른 창 삭제) 창도 닫힘
         return eb && <BotDialog key={eb.id} bot={eb} nameHint={botName(t, eb)} onClose={() => setEditing(null)} submit={(f) => save(eb.id, f)} />; })()}
     </div>

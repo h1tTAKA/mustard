@@ -1,7 +1,7 @@
 "use client";
 // 봇 홈 왼쪽 칸(#1397) — 검색 · 봇 목록(정렬·새 봇) · 프로젝트(열린 레포 탭 → 누르면 레포 모드로).
 import { useMemo, useState } from "react";
-import { IconSearch, IconPlus, IconArrowsSort, IconChevronDown, IconAlertTriangle } from "@tabler/icons-react";
+import { IconSearch, IconPlus, IconFileImport, IconArrowsSort, IconChevronDown, IconAlertTriangle } from "@tabler/icons-react";
 import { useT } from "@mustard/core";
 import RepoAvatar from "@/components/workspace/RepoAvatar";
 import { relTime } from "@/lib/relTime";
@@ -15,9 +15,9 @@ const basename = (p: string) => p.replace(/\/+$/, "").split("/").pop() || p;
 
 export type BotProject = { key: string; path: string };
 
-export default function BotSidebar({ bots, error, selected, onSelect, onNew, onRetry, projects, onOpenProject }: {
+export default function BotSidebar({ bots, error, selected, onSelect, onNew, onImport, onRetry, projects, onOpenProject }: {
   bots: Bot[] | null; error: boolean; selected: string | null;
-  onSelect: (id: string) => void; onNew: () => void; onRetry: () => void;
+  onSelect: (id: string) => void; onNew: () => void; onImport?: () => void; onRetry: () => void;
   projects: BotProject[]; onOpenProject: (key: string) => void;
 }) {
   const t = useT();
@@ -58,6 +58,11 @@ export default function BotSidebar({ bots, error, selected, onSelect, onNew, onR
           <button type="button" onClick={flipSort} className={ICON_BTN} title={t(sort === "recent" ? "bots.sortRecent" : "bots.sortName")} aria-label={`${t("bots.sortLabel")}: ${t(sort === "recent" ? "bots.sortRecent" : "bots.sortName")}`}>
             <IconArrowsSort size={14} stroke={2} aria-hidden />
           </button>
+          {onImport && ( /* #1422 봇 파일 가져오기 */
+            <button type="button" onClick={onImport} className={ICON_BTN} title={t("bots.pack.importTitle")} aria-label={t("bots.pack.importTitle")}>
+              <IconFileImport size={14} stroke={2} aria-hidden />
+            </button>
+          )}
           <button type="button" onClick={onNew} className={ICON_BTN} title={t("bots.new")} aria-label={t("bots.new")}>
             <IconPlus size={14} stroke={2} aria-hidden />
           </button>

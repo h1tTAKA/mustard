@@ -42,7 +42,7 @@ export default function BotDialog({ bot, nameHint, onClose, submit }: {
   // 실행 AI·모델은 고르기 메뉴가 스스로 맞추기도 함(목록 받으면 첫 모델) → 설정 창은 사람이 고른 때만 바뀐 걸로 침
   const [agentTouched, setAgentTouched] = useState(false);
   const pickAgent = useCallback((p: Provider, m: string, byUser?: boolean) => { setProvider(p); setModel(m); if (byUser) setAgentTouched(true); }, []);
-  const [hasAgent, setHasAgent] = useState(true); // 설치·켜진 실행 AI가 하나라도 있나
+  const [hasAgent, setHasAgent] = useState<boolean | null>(null); // 설치·켜진 실행 AI가 하나라도 있나(null = 확인 중 — 만들기 막음, #1422 리뷰)
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   useEffect(() => { busyRef.current = busy; }, [busy]);
@@ -70,7 +70,7 @@ export default function BotDialog({ bot, nameHint, onClose, submit }: {
   const onSubmit = async (e?: FormEvent) => {
     e?.preventDefault();
     const m = mission.trim();
-    if (!m || busy || !hasAgent) return;
+    if (!m || busy || hasAgent !== true) return;
     let fields: BotFields;
     if (!bot) fields = { name: shownName, mission: m, provider, model: model || undefined, color }; // 채팅 AI id = 봇 실행 AI id(같은 5개)
     else {
@@ -143,7 +143,7 @@ export default function BotDialog({ bot, nameHint, onClose, submit }: {
               className="h-8 rounded-lg px-3 text-[12.5px] font-medium text-zinc-600 transition hover:bg-zinc-100 disabled:opacity-40 dark:text-zinc-300 dark:hover:bg-white/10">
               {t("bots.new.cancel")}
             </button>
-            <button type="submit" disabled={!mission.trim() || busy || !hasAgent} title={t("bots.new.submitHint")}
+            <button type="submit" disabled={!mission.trim() || busy || hasAgent !== true} title={t("bots.new.submitHint")}
               className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg bg-mustard-500 px-3.5 text-[12.5px] font-semibold text-brown-900 transition hover:bg-mustard-400 disabled:opacity-50">
               {busy && <IconLoader2 size={14} stroke={2.2} className="animate-spin" aria-hidden />}
               {t(bot ? "bots.settings.save" : "bots.new.create")}

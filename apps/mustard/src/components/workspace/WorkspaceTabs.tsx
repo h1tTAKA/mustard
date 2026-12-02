@@ -94,7 +94,9 @@ export type WorkspaceTabsHandle = {
   activate: (key: string) => void;
   addTab: (kind: AddKind) => void;
   currentRepo: () => { main: string; cwd: string } | null; // #1194 빠른 명령 — 지금 레포 탭(main = 메인 폴더, cwd = 보고 있는 작업 폴더)
+  openBot: (id: string) => void; // #1422 팔레트 "봇 열기" — 봇 모드로 바꾸고 그 봇 선택
 };
+export const OPEN_BOT_EVENT = "mustard:open-bot"; // detail = 봇 id — BotHome이 받아 고름
 type WorkspaceTabsProps = { active?: boolean; providerId: AgentProviderKind; providerSettings: ProviderSettings; onExitWorkspace?: () => void; onOpenMemorize?: () => void; onOpenSettings?: () => void };
 const WorkspaceTabs = forwardRef<WorkspaceTabsHandle, WorkspaceTabsProps>(function WorkspaceTabs({ active = true, providerId, providerSettings, onExitWorkspace, onOpenMemorize, onOpenSettings }, ref) {
   const t = useT();
@@ -600,7 +602,9 @@ const WorkspaceTabs = forwardRef<WorkspaceTabsHandle, WorkspaceTabsProps>(functi
     activate: (key) => activate(key),
     addTab: (kind) => onPick(kind),
     currentRepo: () => { const tb = tabs.find((x) => tabKey(x) === activeKey); return tb?.type === "repo" ? { main: tb.path, cwd: tb.wt ?? tb.path } : null; },
-  }), [tabs, t, activate, onPick, activeKey]);
+    // 처음 봇 모드를 열 땐 봇 홈이 아직 없어 이벤트를 못 받음 → 고른 봇을 저장해 두면 봇 홈이 뜰 때 읽음(리뷰)
+    openBot: (id) => { try { localStorage.setItem("nunopi:bots-selected", id); } catch { /* 기기 편의 값 */ } switchMode("bots"); window.dispatchEvent(new CustomEvent(OPEN_BOT_EVENT, { detail: id })); },
+  }), [tabs, t, activate, onPick, activeKey, switchMode]);
 
   // #968 레포 탭 닫을 때 그 repo(하위 포함)에서 도는 터미널 pty를 데몬서 kill — 유령 세션(닫힌 탭 생존) 방지.
   // 닫기=kill(흔한 터미널 기본 동작). 명시적 닫기에서만 호출(언마운트/앱종료엔 미호출 → #682 재시작 생존 보존).

@@ -21,12 +21,15 @@ export default function AgentModelPicker({ provider, model, onChange, onAvailabl
   const close = () => { setOpen(false); triggerRef.current?.focus(); }; // 닫으면 알약으로 포커스(창 첫 칸으로 튀지 않게, 리뷰)
 
   // 설치·켜진 AI만(채팅 창과 같은 규칙). 감지 실패면 전부.
+  const [settled, setSettled] = useState(false); // 감지가 끝났나(웹·감지 없음이면 바로) — 끝나기 전엔 onAvailable을 안 부름(#1422 리뷰)
   useEffect(() => {
-    void window.nunopiDesktop?.detectAgents?.(false).then((r) => { if (r.ok) setInstalled(new Set(r.list.filter((a) => a.status === "ok" && agentEnabled(a.id)).map((a) => a.id))); }).catch(() => {});
+    const d = window.nunopiDesktop?.detectAgents;
+    if (!d) { setSettled(true); return; } // eslint-disable-line react-hooks/set-state-in-effect -- 감지할 게 없음
+    void d(false).then((r) => { if (r.ok) setInstalled(new Set(r.list.filter((a) => a.status === "ok" && agentEnabled(a.id)).map((a) => a.id))); }).catch(() => {}).finally(() => setSettled(true));
   }, []);
   // 감지 전(null)·웹은 전부. 감지됐는데 0개면 0개(설치 안 된 AI로 봇을 만들지 않게, 리뷰)
   const providers = useMemo(() => PROVIDERS.filter((p) => !installed || installed.has(p.agent)), [installed]);
-  useEffect(() => { onAvailable?.(providers.length > 0); }, [providers, onAvailable]);
+  useEffect(() => { if (settled) onAvailable?.(providers.length > 0); }, [settled, providers, onAvailable]);
   // 고른 AI가 설치 목록에 없으면(감지 뒤) 첫 설치 AI로
   useEffect(() => {
     if (providers.length && !providers.some((p) => p.id === provider)) onChange(providers[0].id, "");
