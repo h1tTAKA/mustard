@@ -13,6 +13,7 @@ const err = (e: unknown) => Response.json({ ok: false, error: String((e as Error
 const ID = /^[A-Z0-9]{1,30}$/, TS = /^\d{1,12}\.\d{1,8}$/; // Slack 채널·사용자 id, 메시지 ts
 
 export async function GET(request: Request): Promise<Response> {
+  if (crossSite(request)) return Response.json({ ok: false, error: "cross-site" }, { status: 403 }); // 보낼 함엔 봇 답이 있음(리뷰)
   if (new URL(request.url).searchParams.get("out")) return Response.json({ ok: true, items: pendingOut() });
   return Response.json({ ok: true, ...slackConfig() });
 }

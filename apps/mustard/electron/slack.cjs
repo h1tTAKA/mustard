@@ -6,7 +6,8 @@ const API = "https://slack.com/api/";
 
 function createSlack({ tokens, appBase, uiToken, fetch = globalThis.fetch, WS = globalThis.WebSocket, setTimer = setTimeout, clearTimer = clearTimeout, setEvery = setInterval, clearEvery = clearInterval, log = () => {} }) {
   const st = { status: "off", team: null, error: null };
-  let ws = null, retry = 0, timer = null, outbox = null, botUser = null, stopped = true, gen = 0;
+  let ws = null, retry = 0, timer = null, outbox = null, botUser = null, stopped = true, gen = 0, flushing = false;
+  const posted = new Set(); // 보냈지만 Next에 "보냄"을 아직 못 알린 것 — 다시 올리지 않게(리뷰)
   const seen = [];
 
   const slack = async (method, token, body) => {
@@ -39,6 +40,8 @@ function createSlack({ tokens, appBase, uiToken, fetch = globalThis.fetch, WS = 
     const text = String(ev.text || "").replace(/<@[A-Z0-9]+>/g, "").trim();
     if (!text) return;
     const thread = ev.thread_ts || ev.ts;
+    // 앱 서버가 아직 안 떴으면(부팅 직후) 2초 간격으로 다섯 번까지 — ack는 이미 해서 Slack이 다시 안 보냄(리뷰)
+    for (let i = 0; i < 5 && !appBase(); i++) await new Promise((r) => setTimer(r, 2000));
     try { await next("POST", "/api/crew/bots/slack", { op: "in", channel: ev.channel, thread, user: ev.user, text }); }
     catch (e) { // 봇 없음·상한 등 — 그 스레드에 한 줄로(앱이 안 떠 있으면 조용히)
       const why = String(e?.message || e);
@@ -84,17 +87,26 @@ function createSlack({ tokens, appBase, uiToken, fetch = globalThis.fetch, WS = 
   }
 
   // 보낼 함 — 봇 답을 스레드에. 보낸 것만 sent로(실패한 건 다음에 다시, 3번 넘게 실패하면 Next가 버림)
+  // 겹쳐 돌지 않게(한 번이 5초 넘게 걸리면 다음 주기가 같은 것을 또 올림, 리뷰). Slack 특수 표기(<!channel> 등)는 글자로 바꿔 보냄.
+  const esc = (t) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   async function flush() {
     const t = tokens();
-    if (!t.bot || !appBase()) return;
-    let items;
-    try { ({ items } = await next("GET", "/api/crew/bots/slack?out=1")); } catch { return; }
-    const sent = [], failed = [];
-    for (const it of items || []) {
-      try { await slack("chat.postMessage", t.bot, { channel: it.channel, thread_ts: it.thread, text: it.text.slice(0, 39_000) }); sent.push(it.id); }
-      catch (e) { failed.push(it.id); log("slack post", e); }
-    }
-    if (sent.length || failed.length) await next("POST", "/api/crew/bots/slack", { op: "sent", ids: sent, failed }).catch(() => {});
+    if (flushing || !t.bot || !appBase()) return;
+    flushing = true;
+    try {
+      let items;
+      try { ({ items } = await next("GET", "/api/crew/bots/slack?out=1")); } catch { return; }
+      const failed = [];
+      for (const it of items || []) {
+        if (posted.has(it.id)) continue;
+        try { await slack("chat.postMessage", t.bot, { channel: it.channel, thread_ts: it.thread, text: esc(it.text).slice(0, 39_000) }); posted.add(it.id); }
+        catch (e) { failed.push(it.id); log("slack post", e); }
+      }
+      if (posted.size || failed.length) {
+        const ids = [...posted];
+        try { await next("POST", "/api/crew/bots/slack", { op: "sent", ids, failed }); for (const id of ids) posted.delete(id); } catch { /* 다음 주기에 다시 알림(다시 올리진 않음) */ }
+      }
+    } finally { flushing = false; }
   }
 
   function start() {

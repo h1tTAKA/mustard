@@ -12,7 +12,7 @@ const B = [{ id: rev, name: "Review Bot" }, { id: rel, name: "Release" }];
 // 봇 고르기 — 맨 앞 이름(긴 것부터·@·조사), 없으면 기본 봇, 기본도 없으면 null
 assert.deepStrictEqual(pickBot("review bot, PR 12 봐 줘", B, null), { bot: rev, text: "PR 12 봐 줘" });
 assert.deepStrictEqual(pickBot("@Release 언제 나가?", B, rev), { bot: rel, text: "언제 나가?" });
-assert.deepStrictEqual(pickBot("Release한테 물어봐", B, null)?.bot, rel, "조사");
+assert.strictEqual(pickBot("Release로그 보여줘", B, null), null, "이름 뒤 한글은 이름 아님");
 assert.deepStrictEqual(pickBot("Releaser notes", B, rev), { bot: rev, text: "Releaser notes" }, "더 긴 단어는 이름 아님 → 기본 봇");
 assert.strictEqual(pickBot("hi", B, null), null);
 assert.deepStrictEqual(pickBot("Review Bot", B, null), { bot: rev, text: "Review Bot" }, "이름만이면 글은 그대로");
@@ -25,6 +25,9 @@ applyBotOp({ op: "delete", id: rel });
 assert.strictEqual(slackConfig().defaultBot, null, "지운 봇은 기본 아님");
 
 // 보낼 함 — 보낸 것 지움, 3번 실패하면 버림
+queueOut("C9", "9.9", "ok\ntoken ghp_abcdefghijklmnopqrstuvwxyz0123\nend");
+assert.ok(!pendingOut()[0].text.includes("ghp_") && pendingOut()[0].text.includes("end"), "비밀 줄은 빼고 보냄");
+markOut([pendingOut()[0].id], []);
 queueOut("C1", "1.2", "답 1"); queueOut("C1", "1.3", "답 2");
 const [a, b] = pendingOut();
 markOut([a.id], [b.id]); markOut([], [b.id]);

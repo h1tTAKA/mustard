@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { botsDir, listBots, type Bot } from "./crewBots.ts";
+import { isSecret } from "./crewBotTidy.ts";
 
 export type OutItem = { id: string; channel: string; thread: string; text: string; at: number; tries: number };
 const OUT_KEEP = 200, TRIES_MAX = 3, TEXT_MAX = 4000;
@@ -21,12 +22,12 @@ export function setDefaultBot(id: unknown) {
   writeJson(cfgFile(), { defaultBot: id });
 }
 
-// 글 → 봇. 맨 앞이 봇 이름(또는 @이름·id)이면 그 봇(긴 이름부터), 아니면 기본 봇. 이름은 떼고 나머지를 글로.
+// 글 → 봇. 맨 앞이 봇 이름(또는 @이름·id)이고 뒤가 띄어쓰기·문장부호·끝이면 그 봇(긴 이름부터), 아니면 기본 봇. 이름 뒤 한글은 이름 아님("빌드로그" ≠ 빌드, 리뷰).
 export function pickBot(text: string, bots: Pick<Bot, "id" | "name">[], def: string | null): { bot: string; text: string } | null {
   const t = text.trim();
   const keys = bots.flatMap((b) => [{ id: b.id, key: b.name }, { id: b.id, key: b.id }]).filter((k) => k.key).sort((a, b) => b.key.length - a.key.length);
   for (const k of keys) {
-    const m = new RegExp(`^@?${k.key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?=$|[\\s.,!?:;、。，]|[가-힣])[\\s.,!?:;、。，]*`, "i").exec(t);
+    const m = new RegExp(`^@?${k.key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?=$|[\\s.,!?:;、。，])[\\s.,!?:;、。，]*`, "i").exec(t);
     if (m) { const rest = t.slice(m[0].length).trim(); return { bot: k.id, text: rest || t }; }
   }
   return def ? { bot: def, text: t } : null;
@@ -35,7 +36,9 @@ export function pickBot(text: string, bots: Pick<Bot, "id" | "name">[], def: str
 // 보낼 함
 export function queueOut(channel: string, thread: string, text: string, now = Date.now()) {
   const box = readJson<{ items: OutItem[] }>(outFile(), { items: [] });
-  box.items = [...box.items, { id: randomUUID().slice(0, 8), channel, thread, text: text.slice(0, TEXT_MAX), at: now, tries: 0 }].slice(-OUT_KEEP);
+  // 공개 채널일 수 있음 — 비밀처럼 보이는 줄은 빼고 길이 상한(리뷰)
+  const clean = text.split("\n").map((l) => (isSecret(l) ? "[removed: looked like a secret]" : l)).join("\n").slice(0, TEXT_MAX);
+  box.items = [...box.items, { id: randomUUID().slice(0, 8), channel, thread, text: clean, at: now, tries: 0 }].slice(-OUT_KEEP);
   writeJson(outFile(), box);
 }
 export function pendingOut(): OutItem[] { return readJson<{ items: OutItem[] }>(outFile(), { items: [] }).items.slice(0, 20); }

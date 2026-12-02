@@ -66,6 +66,21 @@ const { createSlack } = require("./slack.cjs");
   const sent = calls.find((c) => c.body?.op === "sent").body;
   assert.deepStrictEqual(sent, { op: "sent", ids: ["o1"], failed: ["o2"] });
 
+  // "보냄" 알림이 실패해도 다시 올리지 않음, 특수 표기는 글자로
+  outbox = [{ id: "o3", channel: "C1", thread: "1.2", text: "<!channel> a & b" }];
+  const realFetch = fetch;
+  let failSent = true;
+  const s2 = createSlack({ tokens: () => tokens, appBase: () => "http://app", uiToken: "SECRET", WS: FakeWS, setTimer: () => 0, clearTimer: () => {}, setEvery: () => 1, clearEvery: () => {},
+    fetch: async (url, init) => { if (failSent && url.endsWith("/api/crew/bots/slack") && JSON.parse(init.body).op === "sent") throw new Error("timeout"); return realFetch(url, init); } });
+  calls.length = 0;
+  await s2._flush(); await s2._flush();
+  const posts = calls.filter((c) => c.url.endsWith("chat.postMessage"));
+  assert.strictEqual(posts.length, 1, "알림 실패해도 한 번만 올림");
+  assert.strictEqual(posts[0].body.text, "&lt;!channel&gt; a &amp; b");
+  failSent = false; calls.length = 0;
+  await s2._flush();
+  assert.deepStrictEqual(calls.find((c) => c.body?.op === "sent")?.body.ids, ["o3"], "다음에 보냄 알림만 다시");
+
   // 끊기면 다시(1초부터), 멈추면 안 붙음
   ws.onclose();
   assert.strictEqual(timers.at(-1).ms, 1000);
