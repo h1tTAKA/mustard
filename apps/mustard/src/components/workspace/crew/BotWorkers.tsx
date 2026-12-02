@@ -2,7 +2,7 @@
 // 레포 패널 봇 대화의 워커 줄(#1430 H12) — 이 레포 보드에서 이 봇이 맡은 카드(= 워커: 따로 된 worktree·브랜치 실행).
 // 기본은 접힌 한 줄("워커 N · M 기다림"), 펼치면 행마다 점·제목·경과/상태. 관문이 있으면 [보기] → GatePanel(승인·반려·답·PR).
 // 보이는 것: 안 끝난 것 전부 + 끝난 것 최근 3개. 결정은 앱 창 API(/api/crew/run, crossSite) 그대로.
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { IconChevronDown, IconChevronRight } from "@tabler/icons-react";
 import { useT, useToast } from "@mustard/core";
 import type { CrewTask } from "@/lib/crew/crewTypes";
@@ -11,22 +11,33 @@ import { GatePanel } from "./TaskDialog";
 
 const DONE_SHOWN = 3;
 
+// 보드만 읽음(10초, 보일 때만). 워커가 있을 때만 아래 목록이 실행 상태를 읽음 — 워커 없는 봇 대화가 실행 기록을 계속 묻지 않게(리뷰).
 export default function BotWorkers({ repo, botId }: { repo: string; botId: string }) {
+  const [data, setData] = useState<{ repo: string; tasks: CrewTask[] } | null>(null); // 어느 레포 것인지 같이 — 레포가 바뀌면 옛 것은 안 그림(같은 봇이면 화면이 재사용됨, 리뷰)
+  const seq = useRef(0);
+  const pull = useCallback(() => {
+    const n = ++seq.current;
+    fetch(`/api/crew/board?root=${encodeURIComponent(repo)}`).then((r) => r.json()).then((j) => { if (n === seq.current && j?.ok) setData({ repo, tasks: j.board.tasks }); }).catch(() => {}); // 늦게 온 옛 응답은 버림(리뷰)
+  }, [repo]);
+  useEffect(() => {
+    pull();
+    const id = setInterval(() => { if (document.visibilityState === "visible") pull(); }, 10_000);
+    return () => clearInterval(id);
+  }, [pull]);
+  if (!data || data.repo !== repo) return null;
+  const mine = data.tasks.filter((x) => x.role === botId || x.pipeline?.includes(botId)).sort((a, b) => b.updatedAt - a.updatedAt);
+  if (!mine.length) return null; // 워커가 없으면 줄도 없음(좁은 칸)
+  return <WorkerList key={repo} repo={repo} mine={mine} pull={pull} setTasks={(tasks) => setData({ repo, tasks })} />;
+}
+
+function WorkerList({ repo, mine, pull, setTasks }: { repo: string; mine: CrewTask[]; pull: () => void; setTasks: (t: CrewTask[]) => void }) {
   const t = useT();
   const toast = useToast();
-  const [tasks, setTasks] = useState<CrewTask[] | null>(null);
   const [open, setOpen] = useState(false);
   const [gateOf, setGateOf] = useState<string | null>(null);
   const [roles] = useCrewRoles();
-  const pull = useCallback(() => {
-    fetch(`/api/crew/board?root=${encodeURIComponent(repo)}`).then((r) => r.json()).then((j) => { if (j?.ok) setTasks(j.board.tasks); }).catch(() => {});
-  }, [repo]);
   const [runs] = useCrewRuns(repo, pull); // 실행 상태가 바뀌면 보드도 다시(엔진이 카드를 옮김)
-  useEffect(() => { pull(); const id = setInterval(() => { if (document.visibilityState === "visible") pull(); }, 10_000); return () => clearInterval(id); }, [pull]);
-  if (!tasks) return null;
-  const mine = tasks.filter((x) => x.role === botId || x.pipeline?.includes(botId)).sort((a, b) => b.updatedAt - a.updatedAt);
   const live = mine.filter((x) => x.status !== "done"), done = mine.filter((x) => x.status === "done").slice(0, DONE_SHOWN);
-  if (!live.length && !done.length) return null; // 워커가 없으면 줄도 없음(좁은 칸)
   const waiting = live.filter((x) => x.gate).length;
   const runPost = async (body: Record<string, unknown>) => {
     const j = await (await fetch("/api/crew/run", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ root: repo, ...body }) })).json();
