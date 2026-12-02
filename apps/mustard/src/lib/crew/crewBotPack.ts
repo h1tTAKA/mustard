@@ -8,7 +8,7 @@ import { applyBotOp, botHome, listBots } from "./crewBots.ts";
 import { isSecret } from "./crewBotTidy.ts";
 
 export const PACK_KIND = "mustard-bot", PACK_VERSION = 1, PACK_MAX = 1_000_000;
-const TOPIC_TEXT_MAX = 200_000, NAME_MAX = 60, MISSION_MAX = 4000, ABOUT_MAX = 20_000, AUTO_MAX = 10, TOPIC_MAX = 20, MEMORY_LINES = 2000, TOPIC_RE = /^[\w-]{1,64}$/;
+const TOPIC_TEXT_MAX = 200_000, MEMORY_MAX = 400_000, NAME_MAX = 60, MISSION_MAX = 4000, ABOUT_MAX = 20_000, AUTO_MAX = 10, TOPIC_MAX = 20, MEMORY_LINES = 2000, TOPIC_RE = /^[\w-]{1,64}$/;
 const COLOR_RE = /^#[0-9a-f]{6}$/i;
 
 export type PackAutomation = { name: string; prompt: string; when: unknown };
@@ -43,7 +43,7 @@ export function makePack(botId: string, opts: { memory: boolean; name?: string }
   if (opts.memory) {
     const dir = join(home, "memory");
     const topics = existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith(".md") && TOPIC_RE.test(f.slice(0, -3))).slice(0, TOPIC_MAX).map((f) => ({ name: f.slice(0, -3), text: clean(read(join(dir, f)).slice(0, TOPIC_TEXT_MAX)) })) : [];
-    memory = { main: clean(read(join(home, "MEMORY.md")).split("\n").slice(0, MEMORY_LINES).join("\n")), topics };
+    memory = { main: clean(read(join(home, "MEMORY.md")).split("\n").slice(0, MEMORY_LINES).join("\n").slice(0, MEMORY_MAX)), topics }; // 받는 쪽 상한과 같게(리뷰)
   }
   const name = clean((opts.name || bot.name || bot.id).slice(0, NAME_MAX)) || bot.id;
   const mission = clean((bot.mission || bot.description || name).slice(0, MISSION_MAX));
@@ -69,7 +69,7 @@ export function readPack(raw: unknown): { pack: BotPack; dropped: string[] } {
   const autos = (Array.isArray(j.automations) ? j.automations : []).slice(0, AUTO_MAX).map((a) => { const o = (a ?? {}) as Record<string, unknown>; return { name: str(o.name, 80), prompt: str(o.prompt, 4000), when: o.when }; }).filter((a) => a.name && a.prompt);
   const m = j.memory as Record<string, unknown> | undefined;
   const memory = m && typeof m === "object" ? {
-    main: str(m.main, 400_000).split("\n").slice(0, MEMORY_LINES).join("\n"),
+    main: str(m.main, MEMORY_MAX).split("\n").slice(0, MEMORY_LINES).join("\n"),
     topics: (Array.isArray(m.topics) ? m.topics : []).map((x) => { const o = (x ?? {}) as Record<string, unknown>; return { name: str(o.name, 64), text: str(o.text, 200_000) }; }).filter((x) => TOPIC_RE.test(x.name)).slice(0, TOPIC_MAX),
   } : undefined;
   const color = typeof b.color === "string" && COLOR_RE.test(b.color) ? b.color : undefined;

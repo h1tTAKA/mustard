@@ -17,7 +17,8 @@ export async function GET(request: Request): Promise<Response> {
 
 export async function POST(request: Request): Promise<Response> {
   if (crossSite(request)) return Response.json({ ok: false, error: "cross-site" }, { status: 403 });
-  if (Number(request.headers.get("content-length") ?? 0) > 2_200_000) return Response.json({ ok: false, error: "file is larger than 1 MB" }, { status: 413 }); // 다 읽기 전에(리뷰)
+  const len = request.headers.get("content-length"); // 앱 화면은 늘 보냄 — 없으면(조각 전송) 다 읽기 전에 크기를 알 수 없어 거절(리뷰)
+  if (len === null || Number(len) > 2_200_000) return Response.json({ ok: false, error: "file is larger than 1 MB" }, { status: 413 }); // 다 읽기 전에(리뷰)
   let b: Record<string, unknown>;
   try { b = await request.json(); } catch { return Response.json({ ok: false, error: "bad json" }, { status: 400 }); }
   try {

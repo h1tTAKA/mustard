@@ -39,7 +39,7 @@ export function BotExportDialog({ bot, name, onClose }: { bot: Bot; name: string
     try {
       const j = await fetch(`/api/crew/bots/pack?bot=${encodeURIComponent(bot.id)}${memory ? "&memory=1" : ""}`).then((r) => r.json());
       if (!j?.ok) throw new Error(j?.error);
-      const url = URL.createObjectURL(new Blob([JSON.stringify(j.pack, null, 2)], { type: "application/json" }));
+      const url = URL.createObjectURL(new Blob([JSON.stringify(j.pack)], { type: "application/json" }) /* 서버가 잰 크기 그대로(들여쓰면 1MB를 넘어 못 가져올 수 있음, 리뷰) */);
       const a = document.createElement("a");
       a.href = url; a.download = j.file; document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 10_000);
