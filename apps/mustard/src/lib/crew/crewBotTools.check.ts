@@ -28,7 +28,7 @@ assert.strictEqual(readMcp(bot), "all", "깨지면 all");
 
 // 설치된 서버 — 이름만, 하위 표·mustard 제외
 const d = mkdtempSync(join(tmpdir(), "mcpcfg-"));
-writeFileSync(join(d, "c.json"), JSON.stringify({ mcpServers: { github: { env: { TOKEN: "secret" } }, mustard: {}, "bad name": {}, "a__b": {}, "my.srv": {}, my_srv: {} }, projects: { "/p": { mcpServers: { sentry: {} } } } }));
+writeFileSync(join(d, "c.json"), JSON.stringify({ mcpServers: { github: { env: { TOKEN: "secret" } }, mustard: {}, "bad name": {}, "a__b": {}, "my.srv": {}, my_srv: {}, "x..y": {} }, projects: { "/p": { mcpServers: { sentry: {} } } } }));
 writeFileSync(join(d, "x.toml"), '[mcp_servers.notion]\ncommand = "x"\n[mcp_servers.notion.env]\nK = "v"\n[mcp_servers."linear"]\n');
 assert.deepStrictEqual(installedServers({ claude: join(d, "c.json"), codex: join(d, "x.toml") }), ["github", "linear", "my_srv", "notion", "sentry"], "프로젝트 범위도, __ 이름은 뺌, 겹치는 이름은 하나");
 assert.deepStrictEqual(installedServers({ claude: join(d, "none.json"), codex: join(d, "none.toml") }), []);

@@ -51,7 +51,7 @@ export function installedServers(paths = { claude: process.env.MUSTARD_CLAUDE_JS
   try {
     if (existsSync(paths.codex)) for (const m of readFileSync(paths.codex, "utf8").matchAll(/^\s*\[mcp_servers\.("?)([\w-]{1,64})\1\]\s*$/gm)) out.add(m[2]);
   } catch { /* 못 읽으면 없음 */ }
-  const norm = new Set([...out].map(normServer)); // 도구 이름에서 구분 안 되는 이름(my.srv·my_srv)은 한 줄로(리뷰)
+  const norm = new Set([...out].map(normServer).filter((x) => NAME_RE.test(x))); // 도구 이름에서 구분 안 되는 이름(my.srv·my_srv)은 한 줄로, 바꾼 뒤 __가 되면 뺌(리뷰)
   norm.delete(ALWAYS);
   return [...norm].sort().slice(0, MAX);
 }
