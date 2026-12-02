@@ -48,7 +48,7 @@ export default function CrewInbox({ root }: { root: string }) {
   const toast = useToast();
   const confirm = useConfirm();
   const [roles] = useCrewRoles();
-  const { bots } = useBots(true); // #1420 봇으로 설치된 역할 = 1:1에서 봇 대화
+  const { bots, error: botsError } = useBots(true); // #1420 봇으로 설치된 역할 = 1:1에서 봇 대화(못 읽으면 예전 방)
   const [runs] = useCrewRuns(root, () => {});
   const [groups, setGroups] = useState<Group[]>([]);
   const [sums, setSums] = useState<Summary[]>([]);
@@ -103,6 +103,7 @@ export default function CrewInbox({ root }: { root: string }) {
   };
 
   // #1420 봇 1:1은 봇 홈과 같은 봇 대화(이 레포에서 일함). 봇으로 설치 안 된 역할은 예전 방 그대로.
+  if (current?.kind === "dm" && bots === null && !botsError) return <div className="flex-1" />; // 봇 목록 읽는 중 — 옛 방이 잠깐 떴다 바뀌지 않게(리뷰)
   const dmBot = current?.kind === "dm" ? bots?.find((b) => b.id === current.members[0]) : undefined;
   if (current && dmBot) return <BotRepoChat key={dmBot.id} bot={dmBot} repo={root} onBack={() => setOpen(null)} />;
   if (current) {

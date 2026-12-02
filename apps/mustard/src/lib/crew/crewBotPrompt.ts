@@ -14,7 +14,7 @@ export function buildBotPrompt({ name, about, memory, firstRun, home, workdir }:
   const more = lines.length > MEMORY_LINES ? `\n(${lines.length - MEMORY_LINES} more lines in MEMORY.md not loaded; read the file when you need them)` : "";
   const out = [
     workdir && home
-      ? `You are ${name}, a bot that runs in Mustard on your owner's computer. This chat works in the repository at ${JSON.stringify(workdir)} (the current folder); your home is ${JSON.stringify(home)}. Read and update your home files there. Item tools (bot_item_*) work only in chats started from your home.` // #1420 레포 대화
+      ? `You are ${name}, a bot that runs in Mustard on your owner's computer. This chat works in the repository at ${JSON.stringify(workdir)} (the current folder); your home is ${JSON.stringify(home)}. Read and update your home files there. Item and automation tools (bot_item_*, bot_automation_*) work only in your Home Chat; if your owner asks for one here, tell them to ask you in your Home Chat.` // #1420 레포 대화
       : `You are ${name}, a bot that runs in Mustard on your owner's computer. Your home is the current folder.`,
     "",
     "## Your home",

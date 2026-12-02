@@ -2,7 +2,8 @@
 // POST {root, op, ...}: create{provider,model?,effort?,mode?} · options{id,provider?,model?,effort?,mode?} · close{id}(보관) · reopen{id} · delete{id}
 //   · import{cc}(CLI 대화 가져오기) · handoff{id}(터미널로 넘기기 — 채팅 에이전트를 끄고 CLI 대화 id를 돌려줌)
 import { isAbsolute } from "node:path";
-import { asProvider, resumeHere, closeChat, createChat, deleteChat, handoffChat, historyChats, importCliSession, listChats, listCliSessions, reopenChat, setOptions } from "@/lib/chat/chatSessions";
+import { crossSite } from "@/lib/crew/crewPolicy";
+import { asProvider, openRepoChat, resumeHere, closeChat, createChat, deleteChat, handoffChat, historyChats, importCliSession, listChats, listCliSessions, reopenChat, setOptions } from "@/lib/chat/chatSessions";
 
 export const runtime = "nodejs";
 
@@ -21,7 +22,17 @@ export async function POST(request: Request): Promise<Response> {
   if (!isAbsolute(root)) return Response.json({ ok: false, error: "absolute root required" }, { status: 400 });
   const id = typeof b.id === "string" ? b.id : "";
   switch (b.op) {
-    case "create": return Response.json({ ok: true, chat: createChat(root, asProvider(b.provider), { model: typeof b.model === "string" ? b.model : undefined, effort: typeof b.effort === "number" ? b.effort : undefined, mode: b.mode === "plan" || b.mode === "full" ? b.mode : undefined, ...(b.origin === "repo" && typeof b.cwd === "string" ? { origin: "repo" as const, cwd: b.cwd } : {}) }) }); // #1420 레포 대화(봇 폴더 root만 cwd를 받음)
+    case "create": {
+      if (b.origin === "repo" && crossSite(request)) return Response.json({ ok: false, error: "cross-site" }, { status: 403 });
+      try { return Response.json({ ok: true, chat: createChat(root, asProvider(b.provider), { model: typeof b.model === "string" ? b.model : undefined, effort: typeof b.effort === "number" ? b.effort : undefined, mode: b.mode === "plan" || b.mode === "full" ? b.mode : undefined }) }) }
+      catch (e) { return Response.json({ ok: false, error: String((e as Error)?.message ?? e) }, { status: 400 }); } // 레포 대화의 틀린 폴더 등
+    }
+    // #1420 레포 대화 — 이 봇·이 레포의 열린 대화 또는 새로(봇 폴더 root·절대 경로의 있는 폴더만, 아니면 400)
+    case "repo-open": {
+      if (crossSite(request)) return Response.json({ ok: false, error: "cross-site" }, { status: 403 });
+      try { return Response.json({ ok: true, chat: openRepoChat(root, typeof b.cwd === "string" ? b.cwd : "", asProvider(b.provider), { model: typeof b.model === "string" ? b.model : undefined, mode: b.mode === "plan" || b.mode === "full" ? b.mode : undefined }) }); }
+      catch (e) { return Response.json({ ok: false, error: String((e as Error)?.message ?? e) }, { status: 400 }); }
+    }
     case "options": { const chat = await setOptions(root, id, b); return Response.json({ ok: !!chat, chat }); }
     case "close": return Response.json({ ok: await closeChat(root, id) });
     case "reopen": { const chat = reopenChat(root, id); return Response.json({ ok: !!chat, chat }); }

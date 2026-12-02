@@ -1,6 +1,6 @@
 "use client";
 // 레포 패널의 봇 1:1(#1420 H8) — 봇 홈 Home Chat과 같은 봇(정체성·기억 그대로), 일하는 폴더만 이 레포.
-// 대화는 봇 폴더에 저장(origin repo) → 봇 홈 [대화] 탭에 "레포 대화"로 보임. 이 레포의 열린 레포 대화를 다시 쓰고, 없으면 새로.
+// 대화는 봇 폴더에 저장(origin repo) → 봇 홈 [대화] 탭에 "레포 대화"로 보임. 이 레포의 열린 레포 대화를 다시 쓰고, 없으면 새로(서버가 찾음).
 // /new = 이 레포 대화를 기록으로 보내고 새로 시작.
 import { useCallback, useEffect, useState } from "react";
 import { IconChevronLeft } from "@tabler/icons-react";
@@ -10,22 +10,19 @@ import { PROVIDERS, post, type AppCommand, type Meta } from "@/components/worksp
 import { botName, type Bot } from "@/components/bots/useBots";
 
 const norm = (p: string) => p.replace(/\/+$/, "");
-const KEY = (bot: string, repo: string) => `mustard:bot-repo-chat:${bot}:${norm(repo)}`;
-const remember = (bot: string, repo: string, id: string | null) => { try { if (id) localStorage.setItem(KEY(bot, repo), id); else localStorage.removeItem(KEY(bot, repo)); } catch { /* 기기 편의 값 */ } };
-
-// 이 봇·이 레포의 열린 레포 대화(기억한 id → 같은 cwd) — 없거나 fresh면 새로
-async function openRepoChat(bot: Bot, repo: string, fresh: boolean): Promise<Meta | null> {
-  if (!fresh) {
-    const r = await fetch(`/api/chat/sessions?root=${encodeURIComponent(bot.home)}`).then((x) => x.json()).catch(() => null);
-    if (!r?.ok) return null;
-    const mine = (r.chats as (Meta & { origin?: string; cwd?: string })[]).filter((c) => c.origin === "repo");
-    let saved: string | null = null;
-    try { saved = localStorage.getItem(KEY(bot.id, repo)); } catch { /* 없음 */ }
-    const hit = mine.find((c) => c.id === saved) ?? mine.filter((c) => c.cwd && norm(c.cwd) === norm(repo)).sort((a, b) => b.updatedAt - a.updatedAt)[0];
-    if (hit) return hit;
+// 이 봇·이 레포의 열린 레포 대화 또는 새로 — 서버가 실경로로 찾고 없으면 만듦(두 번 불러도 하나, 리뷰). fresh면 새로.
+// 같은 순간 겹친 부름은 한 요청을 같이 기다림(StrictMode 두 번 실행·빠른 왕복)
+const opening = new Map<string, Promise<Meta | null>>();
+function openRepoChat(bot: Bot, repo: string, fresh: boolean): Promise<Meta | null> {
+  const key = `${bot.id}\0${norm(repo)}\0${fresh}`;
+  let p = opening.get(key);
+  if (!p) {
+    const body = { root: bot.home, provider: bot.provider, ...(bot.model ? { model: bot.model } : {}), mode: getSetting(CHATKEYS.newChatMode, CHAT_DEFAULTS.newChatMode) };
+    p = (fresh ? post("/api/chat/sessions", { ...body, op: "create", origin: "repo", cwd: repo }) : post("/api/chat/sessions", { ...body, op: "repo-open", cwd: repo }))
+      .then((c) => (c?.ok ? (c.chat as Meta) : null), () => null).finally(() => opening.delete(key));
+    opening.set(key, p);
   }
-  const c = await post("/api/chat/sessions", { root: bot.home, op: "create", origin: "repo", cwd: repo, provider: bot.provider, ...(bot.model ? { model: bot.model } : {}), mode: getSetting(CHATKEYS.newChatMode, CHAT_DEFAULTS.newChatMode) });
-  return c?.ok ? (c.chat as Meta) : null;
+  return p;
 }
 
 export default function BotRepoChat({ bot, repo, onBack }: { bot: Bot; repo: string; onBack: () => void }) {
@@ -34,11 +31,11 @@ export default function BotRepoChat({ bot, repo, onBack }: { bot: Bot; repo: str
   const [failed, setFailed] = useState(false);
   const open = useCallback((fresh: boolean) => {
     setFailed(false);
-    return openRepoChat(bot, repo, fresh).then((m) => { if (m) { remember(bot.id, repo, m.id); setChat(m); } else setFailed(true); return m; });
+    return openRepoChat(bot, repo, fresh).then((m) => { if (m) setChat(m); else setFailed(true); return m; });
   }, [bot, repo]);
   useEffect(() => {
     let alive = true;
-    void openRepoChat(bot, repo, false).then((m) => { if (!alive) return; if (m) { remember(bot.id, repo, m.id); setChat(m); } else setFailed(true); });
+    void openRepoChat(bot, repo, false).then((m) => { if (!alive) return; if (m) setChat(m); else setFailed(true); });
     return () => { alive = false; };
   }, [bot.home, repo]); // eslint-disable-line react-hooks/exhaustive-deps -- 봇·레포가 바뀔 때만
   const appCommand = (c: AppCommand) => {

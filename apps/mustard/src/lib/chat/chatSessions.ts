@@ -8,7 +8,7 @@
 // 권한 모드 = plan(Claude만) / default(Crew 정책, 나머지 카드) / full(전부 허용). 탭 닫기 = 보관(기록 패널에서 다시 엶), 지우기는 따로.
 import { createHash, randomUUID } from "node:crypto";
 import { chmodSync, closeSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { homedir } from "node:os";
 import { getSnaClient } from "@mustard/core/sna";
 import { defaultSnaModel } from "@mustard/nunopi/server";
@@ -158,13 +158,26 @@ export function historyChats(root: string): ChatMeta[] {
 export function createChat(root: string, provider: ChatProvider, opts: { model?: string; effort?: number; mode?: ChatMode; title?: string; origin?: ChatOrigin; cwd?: string } = {}): ChatMeta {
   load(root);
   const now = Date.now();
-  // #1420 레포 대화 — 봇 대화일 때만, 있는 폴더만 cwd로(그 밖은 저장 위치와 같게)
-  let cwd = root;
-  if (opts.cwd && isBotHome(root)) { try { const r = realpathSync(opts.cwd); if (statSync(r).isDirectory()) cwd = r; } catch { /* 없는 폴더 — 봇 폴더에서 */ } }
+  // #1420 레포 대화 — 봇 대화일 때만, 절대 경로의 있는 폴더만 cwd로. 아니면 거절(조용히 봇 폴더로 바꾸면 "이 레포에서 일함"이 거짓이 됨, 리뷰)
+  const cwd = opts.cwd ? repoDir(root, opts.cwd) : root;
   const c: Chat = { id: randomUUID(), root, cwd, provider, model: opts.model, effort: opts.effort, mode: opts.mode ?? "default", title: opts.title ?? "", createdAt: now, updatedAt: now, token: randomUUID(), pending: new Map(), tl: { items: [], streaming: "", busy: false }, ...(opts.origin ? { origin: opts.origin } : {}) };
   g.chats.set(c.id, c);
   persist(c, true);
   return metaOf(c);
+}
+function repoDir(root: string, cwd: string): string {
+  if (!isBotHome(root) || !isAbsolute(cwd)) throw new Error("repo chats need a bot home and an absolute folder");
+  let r: string;
+  try { r = realpathSync(cwd); } catch { throw new Error("repo folder not found"); }
+  if (!statSync(r).isDirectory()) throw new Error("repo folder not found");
+  return r;
+}
+// #1420 이 봇·이 레포의 열린 레포 대화를 다시 쓰고, 없으면 새로(서버에서 한 번에 — 두 번 눌러도 하나, 실경로로 비교)
+export function openRepoChat(root: string, cwd: string, provider: ChatProvider, opts: { model?: string; mode?: ChatMode } = {}): ChatMeta {
+  load(root);
+  const dir = repoDir(root, cwd);
+  const hit = [...g.chats.values()].filter((c) => c.root === root && c.origin === "repo" && !c.archived && c.cwd === dir).sort((a, b) => b.updatedAt - a.updatedAt)[0];
+  return hit ? metaOf(hit) : createChat(root, provider, { ...opts, origin: "repo", cwd: dir });
 }
 const permModeOf = (c: Chat) => (c.provider === "claude-code" ? (c.mode === "plan" ? "plan" : "bypassPermissions") : c.mode === "full" ? "bypassPermissions" : "acceptEdits");
 // 입력 카드의 고르기 — 실행 AI는 첫 메시지 전만, 모델·권한 모드는 대화 중에도(살아 있으면 바로), 생각 강도는 쉬는 중이면 다시 띄워 적용.

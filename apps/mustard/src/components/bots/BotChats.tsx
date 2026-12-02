@@ -11,7 +11,7 @@ type Chat = { id: string; title: string; updatedAt: number; busy: boolean; archi
 const POLL_MS = 5_000, SHOW = 30;
 type Group = "now" | "past" | "repo" | "automation" | "look";
 const GROUPS: Group[] = ["now", "past", "repo", "automation", "look"];
-const groupOf = (c: Chat): Group => (c.origin ?? (c.archived ? "past" : "now"));
+const groupOf = (c: Chat): Group => (c.origin === "repo" ? (c.archived ? "past" : "repo") : c.origin ?? (c.archived ? "past" : "now")); // 닫힌 레포 대화는 지난 대화로(리뷰)
 
 export default function BotChats({ home, active, current, onOpen }: { home: string; active: boolean; current: string | null; onOpen: (id: string, isHome: boolean) => void }) {
   const t = useT();
