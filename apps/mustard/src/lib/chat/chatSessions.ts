@@ -7,8 +7,8 @@
 // 실행 AI = SNA 런타임 5종(Claude Code·Codex·OpenCode·Grok·Cursor). 모델은 SNA listModels, 생각 강도는 reasoningLevel(0~5),
 // 권한 모드 = plan(Claude만) / default(Crew 정책, 나머지 카드) / full(전부 허용). 탭 닫기 = 보관(기록 패널에서 다시 엶), 지우기는 따로.
 import { createHash, randomUUID } from "node:crypto";
-import { chmodSync, closeSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { chmodSync, closeSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { isAbsolute, join } from "node:path";
 import { homedir } from "node:os";
 import { getSnaClient } from "@mustard/core/sna";
 import { defaultSnaModel } from "@mustard/nunopi/server";
@@ -26,12 +26,12 @@ import { chatHookSrc } from "./chatHook";
 export type ChatProvider = "claude-code" | "codex" | "opencode" | "grok" | "cursor";
 export const CHAT_PROVIDERS: ChatProvider[] = ["claude-code", "codex", "opencode", "grok", "cursor"];
 export type ChatMode = "plan" | "default" | "full";
-export type ChatOrigin = "automation" | "look"; // #1406 자동화 실행 대화, #1414 둘러보기(읽기 전용) 대화 — 둘 다 Home Chat 고르기에서 빠짐
+export type ChatOrigin = "automation" | "look" | "repo"; // repo = 레포 패널에서 부른 봇 대화(#1420, cwd = 레포) // #1406 자동화 실행 대화, #1414 둘러보기(읽기 전용) 대화 — 둘 다 Home Chat 고르기에서 빠짐
 export const asProvider = (v: unknown): ChatProvider => (CHAT_PROVIDERS.includes(v as ChatProvider) ? (v as ChatProvider) : "claude-code");
 const AGENT_ID: Record<ChatProvider, string> = { "claude-code": "claude", codex: "codex", opencode: "opencode", grok: "grok", cursor: "cursor" };
 const BACKFILLED = new Set<ChatProvider>(["claude-code", "codex", "cursor"]); // #1358 앱이 꺼진 동안의 작업을 캐치업 백필이 CLI 기록에서 해설하는 AI(agentSessions activityForRoot)
 const asMode = (v: unknown): ChatMode => (v === "plan" || v === "full" ? v : "default");
-export interface ChatMeta { id: string; title: string; provider: ChatProvider; model: string; effort?: number; mode: ChatMode; createdAt: number; updatedAt: number; busy: boolean; archived: boolean; count: number; cc?: string; handedOff?: boolean; origin?: ChatOrigin }
+export interface ChatMeta { id: string; title: string; provider: ChatProvider; model: string; effort?: number; mode: ChatMode; createdAt: number; updatedAt: number; busy: boolean; archived: boolean; count: number; cc?: string; handedOff?: boolean; origin?: ChatOrigin; cwd?: string }
 export type ChatPush =
   | { type: "snapshot"; items: ChatItem[]; streaming: string; busy: boolean; title: string; provider: ChatProvider }
   | { type: "item"; i: number; item: ChatItem }
@@ -107,7 +107,7 @@ function load(root: string) {
       if (!ID_RE.test(j.id) || g.chats.has(j.id)) continue;
       // #1358 앱이 꺼진 동안 기다리던 권한 카드는 뺌 — 에이전트가 아직 기다리면 다시 물어 새 카드가 뜸(Claude 훅 재시도·Codex 대기 권한), 끝났으면 의미 없음
       const items = (Array.isArray(j.items) ? j.items : []).filter((it: ChatItem) => !(it.k === "perm" && it.state === "pending"));
-      g.chats.set(j.id, { id: j.id, root, cwd: j.cwd || root, provider: asProvider(j.provider), model: typeof j.model === "string" ? j.model : undefined, effort: typeof j.effort === "number" ? j.effort : undefined, mode: asMode(j.mode), archived: !!j.archived, title: String(j.title ?? ""), createdAt: Number(j.createdAt) || 0, updatedAt: Number(j.updatedAt) || Number(j.createdAt) || 0, sid: j.sid, cc: typeof j.cc === "string" ? j.cc : undefined, cur: Number.isInteger(j.cur) ? j.cur : undefined, token: typeof j.token === "string" && /^[a-f0-9-]{36}$/.test(j.token) ? j.token : randomUUID() /* #1358 앱이 꺼진 동안 살아 있던 claude의 훅이 같은 토큰으로 들어옴 — 매번 새로 만들면 "unknown chat"으로 전부 거부 */, pending: new Map(), handedOff: !!j.handedOff, ...(j.origin === "automation" || j.origin === "look" ? { origin: j.origin as ChatOrigin } : {}), tl: { items, streaming: "", busy: false } });
+      g.chats.set(j.id, { id: j.id, root, cwd: j.cwd || root, provider: asProvider(j.provider), model: typeof j.model === "string" ? j.model : undefined, effort: typeof j.effort === "number" ? j.effort : undefined, mode: asMode(j.mode), archived: !!j.archived, title: String(j.title ?? ""), createdAt: Number(j.createdAt) || 0, updatedAt: Number(j.updatedAt) || Number(j.createdAt) || 0, sid: j.sid, cc: typeof j.cc === "string" ? j.cc : undefined, cur: Number.isInteger(j.cur) ? j.cur : undefined, token: typeof j.token === "string" && /^[a-f0-9-]{36}$/.test(j.token) ? j.token : randomUUID() /* #1358 앱이 꺼진 동안 살아 있던 claude의 훅이 같은 토큰으로 들어옴 — 매번 새로 만들면 "unknown chat"으로 전부 거부 */, pending: new Map(), handedOff: !!j.handedOff, ...(j.origin === "automation" || j.origin === "look" || j.origin === "repo" ? { origin: j.origin as ChatOrigin } : {}), tl: { items, streaming: "", busy: false } });
       if (j.sid) g.bySid.set(j.sid, j.id);
     } catch { /* 깨진 파일은 건너뜀 */ }
   }
@@ -144,7 +144,7 @@ export function defaultModel(p: ChatProvider): string {
   if (p === "claude-code") return CLAUDE_LATEST[0].id;
   return p === "grok" ? "grok-build" : p === "cursor" ? "auto" : defaultSnaModel(p); // 비우면 SNA가 Claude 모델을 넣어 다른 AI가 바로 실패(Crew와 같은 이유)
 }
-const metaOf = (c: Chat): ChatMeta => ({ id: c.id, title: c.title, provider: c.provider, model: c.model || defaultModel(c.provider), ...(c.effort !== undefined ? { effort: c.effort } : {}), mode: c.mode, createdAt: c.createdAt, updatedAt: c.updatedAt, busy: c.tl.busy, archived: !!c.archived, count: c.tl.items.filter((i) => i.k === "user").length, ...(c.cc ? { cc: c.cc } : {}), ...(c.handedOff ? { handedOff: true } : {}), ...(c.origin ? { origin: c.origin } : {}) });
+const metaOf = (c: Chat): ChatMeta => ({ id: c.id, title: c.title, provider: c.provider, model: c.model || defaultModel(c.provider), ...(c.effort !== undefined ? { effort: c.effort } : {}), mode: c.mode, createdAt: c.createdAt, updatedAt: c.updatedAt, busy: c.tl.busy, archived: !!c.archived, count: c.tl.items.filter((i) => i.k === "user").length, ...(c.cc ? { cc: c.cc } : {}), ...(c.handedOff ? { handedOff: true } : {}), ...(c.origin ? { origin: c.origin } : {}), ...(c.cwd !== c.root ? { cwd: c.cwd } : {}) });
 // 열린 탭(보관 안 된 것, 만든 순)
 export function listChats(root: string): ChatMeta[] {
   load(root);
@@ -155,13 +155,40 @@ export function historyChats(root: string): ChatMeta[] {
   load(root);
   return [...g.chats.values()].filter((c) => c.root === root && c.tl.items.length).sort((a, b) => b.updatedAt - a.updatedAt).map(metaOf);
 }
-export function createChat(root: string, provider: ChatProvider, opts: { model?: string; effort?: number; mode?: ChatMode; title?: string; origin?: ChatOrigin } = {}): ChatMeta {
+export function createChat(root: string, provider: ChatProvider, opts: { model?: string; effort?: number; mode?: ChatMode; title?: string; origin?: ChatOrigin; cwd?: string } = {}): ChatMeta {
   load(root);
   const now = Date.now();
-  const c: Chat = { id: randomUUID(), root, cwd: root, provider, model: opts.model, effort: opts.effort, mode: opts.mode ?? "default", title: opts.title ?? "", createdAt: now, updatedAt: now, token: randomUUID(), pending: new Map(), tl: { items: [], streaming: "", busy: false }, ...(opts.origin ? { origin: opts.origin } : {}) };
+  // #1420 레포 대화 — 봇 대화일 때만, 절대 경로의 있는 폴더만 cwd로. 아니면 거절(조용히 봇 폴더로 바꾸면 "이 레포에서 일함"이 거짓이 됨, 리뷰)
+  const cwd = opts.cwd ? repoDir(root, opts.cwd) : root;
+  const c: Chat = { id: randomUUID(), root, cwd, provider, model: opts.model, effort: opts.effort, mode: opts.mode ?? "default", title: opts.title ?? "", createdAt: now, updatedAt: now, token: randomUUID(), pending: new Map(), tl: { items: [], streaming: "", busy: false }, ...(opts.origin ? { origin: opts.origin } : {}) };
   g.chats.set(c.id, c);
   persist(c, true);
   return metaOf(c);
+}
+// 레포 대화 폴더로 안 되는 곳 — /, 홈과 그 위, 시스템 폴더, 홈 바로 아래 숨김 폴더(.ssh 등)와 그 안
+const SYSTEM = ["/bin", "/sbin", "/usr", "/etc", "/var", "/tmp", "/private", "/opt", "/System", "/Library", "/Applications", "/cores", "/dev"];
+function tooBroad(r: string): boolean {
+  const home = realpathSync.native(homedir());
+  if (r === "/" || r === home || home.startsWith(`${r}/`)) return true;
+  if (SYSTEM.some((d) => r === d || r.startsWith(`${d}/`))) return true;
+  if (r === `${home}/Library` || r.startsWith(`${home}/Library/`)) return true; // 키체인·메일·앱 데이터(리뷰)
+  return r.startsWith(`${home}/`) && r.slice(home.length + 1).split("/")[0].startsWith(".");
+}
+// 한계: 앱이 연 레포 목록과 대조하지 않음(목록은 화면 쪽에 있음) — 같은 앱 화면(crossSite 확인)이 보낸 절대 경로의 있는 폴더면 받음
+function repoDir(root: string, cwd: string): string {
+  if (!isBotHome(root) || !isAbsolute(cwd)) throw new Error("repo chats need a bot home and an absolute folder");
+  let r: string;
+  try { r = realpathSync.native(cwd); } catch { throw new Error("repo folder not found"); } // native = 디스크의 실제 대소문자(/users → /Users, 아래 규칙을 대소문자로 비켜 가지 않게, 리뷰)
+  if (!statSync(r).isDirectory()) throw new Error("repo folder not found");
+  if (tooBroad(r)) throw new Error("pick a project folder (not /, your home folder, a folder above it, a system folder or a hidden folder in home)"); // 너무 넓은·민감한 곳에서 전부 허용으로 돌지 않게(리뷰)
+  return r;
+}
+// #1420 이 봇·이 레포의 열린 레포 대화를 다시 쓰고, 없으면 새로(서버에서 한 번에 — 두 번 눌러도 하나, 실경로로 비교)
+export function openRepoChat(root: string, cwd: string, provider: ChatProvider, opts: { model?: string; mode?: ChatMode } = {}): ChatMeta {
+  load(root);
+  const dir = repoDir(root, cwd);
+  const hit = [...g.chats.values()].filter((c) => c.root === root && c.origin === "repo" && !c.archived && c.cwd === dir).sort((a, b) => b.updatedAt - a.updatedAt)[0];
+  return hit ? metaOf(hit) : createChat(root, provider, { ...opts, origin: "repo", cwd: dir });
 }
 const permModeOf = (c: Chat) => (c.provider === "claude-code" ? (c.mode === "plan" ? "plan" : "bypassPermissions") : c.mode === "full" ? "bypassPermissions" : "acceptEdits");
 // 입력 카드의 고르기 — 실행 AI는 첫 메시지 전만, 모델·권한 모드는 대화 중에도(살아 있으면 바로), 생각 강도는 쉬는 중이면 다시 띄워 적용.
@@ -466,7 +493,7 @@ async function ensureAgentOnce(c: Chat, origin: string) {
   // #1401 봇 대화(root = 봇 폴더) — 시작 때마다 정체성·기억을 새로 읽어 지시문으로 덧붙임. 봇 답이 아직 없으면 첫 실행 규칙도.
   // 한계: 대화 중 바뀐 기억은 다음 시작(새 대화·앱 재시작)부터. 생각 강도 바꾸기(restart)는 SNA가 시작 설정을 이어 받는다고 봄(직접 확인 안 함).
   // 첫 실행 규칙은 사람과의 첫 대화에만 — 자동화 실행 대화엔 안 붙임, 노트(#1406)는 봇 답이 아님
-  const system = isBotHome(c.root) ? botSystemPrompt(c.root, !c.origin && c.tl.items.every((i) => i.k === "user" || i.k === "note")) : undefined;
+  const system = isBotHome(c.root) ? botSystemPrompt(c.root, !c.origin && c.tl.items.every((i) => i.k === "user" || i.k === "note"), c.cwd) : undefined;
   const config = {
     provider: c.provider, model: c.model || defaultModel(c.provider), cwd: c.cwd,
     ...(system ? { appendSystemPrompt: system } : {}),
