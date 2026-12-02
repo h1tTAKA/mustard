@@ -10,6 +10,7 @@ import BotSidebar, { type BotProject } from "./BotSidebar";
 import BotInfo from "./BotInfo";
 import BotItems from "./BotItems";
 import BotSuggestions from "./BotSuggestions";
+import { OPEN_BOT_EVENT } from "@/components/workspace/WorkspaceTabs";
 import { BotExportDialog, BotImportDialog } from "./BotPackDialog";
 import BotAutomations from "./BotAutomations";
 import BotChat from "./BotChat";
@@ -54,6 +55,12 @@ export default function BotHome({ modeSwitch, active, projects, onOpenProject }:
   // 지난번에 휴지통에 못 보낸 삭제 폴더 — 봇 홈을 다시 읽을 때 조용히 다시 부탁(실패해도 알림 안 함, 다음에 또)
   useEffect(() => { for (const p of trashLeft) void trashOnce(p)?.catch(() => {}); }, [trashLeft]);
   const pick = (id: string | null) => { setPicked(id); try { if (id) localStorage.setItem(SEL_KEY, id); else localStorage.removeItem(SEL_KEY); } catch { /* ignore */ } };
+  // #1422 팔레트 "봇 열기" — 고른 봇으로(목록에 아직 없으면 다시 읽음)
+  useEffect(() => {
+    const on = (e: Event) => { const id = (e as CustomEvent<string>).detail; if (typeof id === "string") { pick(id); reload(); } };
+    window.addEventListener(OPEN_BOT_EVENT, on);
+    return () => window.removeEventListener(OPEN_BOT_EVENT, on);
+  }, [reload]); // pick은 매번 새로 만들어지지만 하는 일은 같음
   const bot = bots?.find((b) => b.id === picked) ?? bots?.[0] ?? null;
   // 삭제 → 서버가 비켜 둔 봇 폴더를 데스크톱에 휴지통으로 부탁(웹·실패면 봇 폴더 안 .deleted-* 로 남음 — 목록엔 안 보임)
   const remove = async (id: string): Promise<"ok" | "rejected" | "unknown"> => {

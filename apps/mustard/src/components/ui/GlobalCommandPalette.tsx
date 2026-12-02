@@ -5,8 +5,9 @@
 import { type RefObject, useEffect, useMemo, useState } from "react";
 import {
   IconCode, IconFileText, IconMessage2, IconLayoutDashboard, IconCards, IconHome, IconSettings,
-  IconFiles, IconFileCode, IconMessages, IconTerminal2, IconSparkles,
+  IconFiles, IconFileCode, IconMessages, IconTerminal2, IconSparkles, IconRobot,
 } from "@tabler/icons-react";
+import { botName, type Bot } from "@/components/bots/useBots";
 import { useT, useShortcut, useShortcutHint, shortcutHint, installShortcutDispatcher, useQuickCommands, quickCommandsFor, useToast } from "@mustard/core";
 import { runQuickCommand } from "@/lib/quickRun";
 import { CommandPalette, type Command } from "@mustard/nunopi";
@@ -62,6 +63,19 @@ export default function GlobalCommandPalette({
   useShortcut(["settings"], () => { setOpen(false); onOpenSettings(); });
   const settingsHint = useShortcutHint("settings");
 
+  // #1422 봇 열기 — 팔레트 열 때 봇 목록을 한 번 읽음(못 읽으면 없음)
+  const [botCmds, setBotCmds] = useState<Command[]>([]);
+  useEffect(() => {
+    if (!open || vm !== "workspace") return;
+    let alive = true;
+    fetch("/api/crew/bots").then((r) => r.json()).then((j) => {
+      if (!alive || !j?.ok) return;
+      setBotCmds((j.bots as Bot[]).map((b) => ({ id: `bot:${b.id}`, section: t("palette.section.bots"), label: `${t("palette.openBot")}: ${botName(t, b)}`,
+        icon: <IconRobot size={16} stroke={2} aria-hidden />, run: () => workspaceRef.current?.openBot(b.id) })));
+    }).catch(() => {});
+    return () => { alive = false; };
+  }, [open, vm, t, workspaceRef]);
+
   // 워크스페이스 탭 명령은 팔레트 열 때 스냅샷 — ref는 effect서만 읽음(렌더 중 접근 금지).
   // run 클로저는 workspaceRef.current를 직접 호출(캡처 stale 회피).
   useEffect(() => {
@@ -86,11 +100,11 @@ export default function GlobalCommandPalette({
         icon: c.kind === "shell" ? <IconTerminal2 size={16} stroke={2} aria-hidden /> : <IconSparkles size={16} stroke={2} aria-hidden />,
         run: () => { void runQuickCommand(repo.cwd, c).then((r) => { if (!r.ok) toast(t(`quick.fail.${r.reason}`), "error"); }); },
       })) : [];
-      next = [...quickCmds, ...switchTabs, ...newTabs];
+      next = [...quickCmds, ...switchTabs, ...newTabs, ...botCmds];
     }
     // eslint-disable-next-line react-hooks/set-state-in-effect -- 열림/뷰 전환 시 탭 스냅샷 1회 갱신
     setTabCmds(next);
-  }, [open, vm, t, workspaceRef, quick, toast]);
+  }, [open, vm, t, workspaceRef, quick, toast, botCmds]);
 
   const commands = useMemo<Command[]>(() => {
     // Mustard 섹션 — 워크스페이스 + 설정(항상).
