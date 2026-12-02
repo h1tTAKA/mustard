@@ -8,7 +8,7 @@
 // 권한 모드 = plan(Claude만) / default(Crew 정책, 나머지 카드) / full(전부 허용). 탭 닫기 = 보관(기록 패널에서 다시 엶), 지우기는 따로.
 import { createHash, randomUUID } from "node:crypto";
 import { chmodSync, closeSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { isAbsolute, join } from "node:path";
+import { basename, isAbsolute, join } from "node:path";
 import { homedir } from "node:os";
 import { getSnaClient } from "@mustard/core/sna";
 import { defaultSnaModel } from "@mustard/nunopi/server";
@@ -23,6 +23,7 @@ import { takeResultHeader } from "@/lib/crew/crewBotAutomations";
 import { searchIn } from "./chatSearch";
 import { takeRequestHeader } from "@/lib/crew/crewBotRequests";
 import { readOnlyAllowed, slackAllowed } from "@/lib/crew/crewBotLook";
+import { mcpAllowed, readMcp } from "@/lib/crew/crewBotTools";
 import { chatHookSrc } from "./chatHook";
 
 export type ChatProvider = "claude-code" | "codex" | "opencode" | "grok" | "cursor";
@@ -444,6 +445,7 @@ function ask(c: Chat, tool: string, input: Record<string, unknown>): Promise<boo
   // #1406 자동화 실행 대화(지켜보는 사람 없음, 외부 글을 읽음)는 자동화를 만들·바꾸·돌리지 못함 — 지시문 문구만으론 못 믿음(리뷰)
   // 한계: Claude 훅·권한 요청을 거치는 도구만. 권한을 안 묻고 MCP를 부르는 AI는 지시문만 지킴.
   if ((c.origin === "automation" || c.origin === "request") && /(bot_automation_(add|set|remove|run)|bot_offer)$/.test(tool)) return Promise.resolve(false); // #1426 새 봇 제안도(주인이 안 보는 대화) // #1424 요청 대화도(남이 쓴 글로 움직임)
+  if (isBotHome(c.root) && !mcpAllowed(tool, readMcp(basename(c.root)))) return Promise.resolve(false); // #1440 봇별 MCP 허용 목록 — 전부 허용 모드보다 먼저, 묻지 않고 거절
   if (c.origin === "look") return Promise.resolve(readOnlyAllowed(tool, input)); // #1414 둘러보기 = 읽기만(묻지도 않음 — 지켜보는 사람 없음)
   if (c.origin === "slack") return Promise.resolve(slackAllowed(tool, input, c.root)); // #1434 Slack 요청 = 봇 폴더 읽기·할 일 목록만(답이 Slack에 올라감, 리뷰) // #1414 둘러보기 = 읽기만(묻지도 않음 — 지켜보는 사람 없음)
   if (c.mode === "full") return Promise.resolve(true); // 전부 허용 모드
