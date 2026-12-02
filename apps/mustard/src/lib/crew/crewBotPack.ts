@@ -8,7 +8,7 @@ import { applyBotOp, botHome, listBots } from "./crewBots.ts";
 import { isSecret } from "./crewBotTidy.ts";
 
 export const PACK_KIND = "mustard-bot", PACK_VERSION = 1, PACK_MAX = 1_000_000;
-const NAME_MAX = 60, MISSION_MAX = 4000, ABOUT_MAX = 20_000, AUTO_MAX = 10, TOPIC_MAX = 20, MEMORY_LINES = 2000, TOPIC_RE = /^[\w-]{1,64}$/;
+const TOPIC_TEXT_MAX = 200_000, NAME_MAX = 60, MISSION_MAX = 4000, ABOUT_MAX = 20_000, AUTO_MAX = 10, TOPIC_MAX = 20, MEMORY_LINES = 2000, TOPIC_RE = /^[\w-]{1,64}$/;
 const COLOR_RE = /^#[0-9a-f]{6}$/i;
 
 export type PackAutomation = { name: string; prompt: string; when: unknown };
@@ -38,16 +38,18 @@ export function makePack(botId: string, opts: { memory: boolean; name?: string }
   const clean = (t: string) => { const r = scrub(t); removed += r.removed; return r.text; };
   const about = clean(read(join(home, "ABOUT.md")).slice(0, ABOUT_MAX));
   let automations: PackAutomation[] = [];
-  try { automations = listAutomations(botId).slice(0, AUTO_MAX).map((a) => ({ name: a.name, prompt: clean(a.prompt), when: a.when })); } catch { /* 자동화 파일이 깨졌으면 빼고 */ }
+  try { automations = listAutomations(botId).slice(0, AUTO_MAX).map((a) => ({ name: clean(a.name), prompt: clean(a.prompt), when: a.when })); } catch { /* 자동화 파일이 깨졌으면 빼고 */ }
   let memory: BotPack["memory"];
   if (opts.memory) {
     const dir = join(home, "memory");
-    const topics = existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith(".md") && TOPIC_RE.test(f.slice(0, -3))).slice(0, TOPIC_MAX).map((f) => ({ name: f.slice(0, -3), text: clean(read(join(dir, f))) })) : [];
+    const topics = existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith(".md") && TOPIC_RE.test(f.slice(0, -3))).slice(0, TOPIC_MAX).map((f) => ({ name: f.slice(0, -3), text: clean(read(join(dir, f)).slice(0, TOPIC_TEXT_MAX)) })) : [];
     memory = { main: clean(read(join(home, "MEMORY.md")).split("\n").slice(0, MEMORY_LINES).join("\n")), topics };
   }
-  const name = (opts.name || bot.name || bot.id).slice(0, NAME_MAX);
+  const name = clean((opts.name || bot.name || bot.id).slice(0, NAME_MAX)) || bot.id;
   const mission = clean((bot.mission || bot.description || name).slice(0, MISSION_MAX));
-  return { pack: { kind: PACK_KIND, version: PACK_VERSION, exportedAt: new Date(now).toISOString(), bot: { name, mission, ...(bot.color ? { color: bot.color } : {}) }, about, automations, ...(memory ? { memory } : {}) }, removed };
+  const pack: BotPack = { kind: PACK_KIND, version: PACK_VERSION, exportedAt: new Date(now).toISOString(), bot: { name, mission, ...(bot.color ? { color: bot.color } : {}) }, about, automations, ...(memory ? { memory } : {}) };
+  if (JSON.stringify(pack).length > PACK_MAX) throw new Error(memory ? "too big for one file (over 1 MB) — export without memory" : "too big for one file (over 1 MB)"); // 받는 쪽이 못 읽는 파일은 안 만듦(리뷰)
+  return { pack, removed };
 }
 
 // 읽기 — 모양 맞추기. 버전이 더 높거나 봇 파일이 아니면 throw. 모르는 칸은 버리고 이름을 돌려줌.
@@ -79,10 +81,13 @@ export function readPack(raw: unknown): { pack: BotPack; dropped: string[] } {
 
 // 검사 — 플래그 목록(어디·몇째 줄). 플래그가 없어도 안전하다는 뜻은 아님(화면이 그렇게 말함).
 const RULES: [Flag["kind"], RegExp][] = [
-  ["pipeShell", /\b(curl|wget)\b[^\n]*\|\s*(sudo\s+)?(ba|z|da)?sh\b/i],
+  // 받아서 바로 실행: curl/wget … | (sudo …) (/bin/)sh, $(curl …), <(curl …), eval "$(…)"
+  ["pipeShell", /\b(curl|wget)\b[^\n]*\|\s*(sudo(\s+-\S+)*\s+)?(\S*\/)?(ba|z|da|k)?sh\b|\$\(\s*(curl|wget)\b|<\(\s*(curl|wget)\b|\beval\b[^\n]*\$\(/i],
   ["sudo", /\bsudo\b/],
-  ["exfil", /\b(scp|rsync)\b[^\n]*\S+@\S+:|\bcurl\b[^\n]*(\s-T\s|--upload-file|\s-d\s*@|--data(-binary)?\s*@|-F\s*\S+=@)|\bnc\b\s+-?\w*\s*\S+\s+\d{2,5}\b/i],
-  ["hiddenUnicode", /[​-‏‪-‮⁠-⁤⁦-⁩﻿]/],
+  // 밖으로 보내기·역접속: scp/rsync 원격, curl 올리기, nc -e·nc 호스트 포트, /dev/tcp
+  ["exfil", /\b(scp|rsync)\b[^\n]*\S+@\S+:|\bcurl\b[^\n]*(\s-T\s|--upload-file|\s-d\s*@|--data(-binary)?\s*@|-F\s*\S+=@)|\bnc(at)?\b[^\n]*\s-e\s|\bnc\b\s+-?\w*\s*\S+\s+\d{2,5}\b|\/dev\/tcp\//i],
+  // 안 보이는 글자: 폭 없는 글자·방향 바꾸기·부드러운 하이픈·태그 글자(숨은 프롬프트에 쓰임)
+  ["hiddenUnicode", /[\u00AD\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF\u{E0000}-\u{E007F}]/u],
 ];
 export function scanPack(p: BotPack): Flag[] {
   const flags: Flag[] = [];
@@ -97,27 +102,35 @@ export function scanPack(p: BotPack): Flag[] {
 }
 
 // 가져오기 — 새 봇(이름이 겹치면 " (2)"…), ABOUT·기억 쓰기, 자동화는 꺼진 채. 실행 AI는 받는 사람이 고른 것. 결과: 새 봇 id, 못 넣은 자동화 수
+// 한계: 직접 만든 봇과 같은 권한(쓰기)으로 만들어짐 — 남의 임무 글이 지시가 되므로 검토 창의 플래그를 보고 고름
 export function importPack(p: BotPack, opts: { name?: string; provider?: string; model?: string }, now = Date.now()): { id: string; skipped: number } {
   const taken = new Set(listBots().map((b) => (b.name || b.id).toLowerCase()));
   const base = (opts.name?.trim() || p.bot.name).slice(0, NAME_MAX);
   let name = base;
   for (let n = 2; taken.has(name.toLowerCase()) && n < 100; n++) name = `${base.slice(0, NAME_MAX - 5)} (${n})`;
+  if (taken.has(name.toLowerCase())) name = `${base.slice(0, NAME_MAX - 7)} (${Math.random().toString(36).slice(2, 6)})`; // 100개 넘게 겹치면 무작위 꼬리
   const before = new Set(listBots().map((b) => b.id));
   const after = applyBotOp({ op: "create", name, mission: p.bot.mission, ...(opts.provider ? { provider: opts.provider as never } : {}), ...(opts.model ? { model: opts.model } : {}), ...(p.bot.color ? { color: p.bot.color } : {}) }, now);
   const bot = after.find((b) => !before.has(b.id));
   if (!bot) throw new Error("create failed");
   const home = botHome(bot.id);
-  if (p.about.trim()) writeFileSync(join(home, "ABOUT.md"), p.about);
-  if (p.memory) {
-    if (p.memory.main.trim()) writeFileSync(join(home, "MEMORY.md"), p.memory.main);
-    if (p.memory.topics.length) { mkdirSync(join(home, "memory"), { recursive: true }); for (const t of p.memory.topics) writeFileSync(join(home, "memory", `${t.name}.md`), t.text); }
-  }
   let skipped = 0;
-  for (const a of p.automations) {
-    try {
-      const made = applyAutomationOp(bot.id, { op: "add", name: a.name, prompt: a.prompt, when: a.when }, now);
-      if (made) applyAutomationOp(bot.id, { op: "set", id: made.id, enabled: false }, now); // 받자마자 내 컴퓨터에서 돌지 않게
-    } catch { skipped++; } // 지난 한 번·틀린 언제 등
+  try {
+    if (p.about.trim()) writeFileSync(join(home, "ABOUT.md"), p.about);
+    if (p.memory) {
+      if (p.memory.main.trim()) writeFileSync(join(home, "MEMORY.md"), p.memory.main);
+      if (p.memory.topics.length) { mkdirSync(join(home, "memory"), { recursive: true }); for (const t of p.memory.topics) writeFileSync(join(home, "memory", `${t.name}.md`), t.text); }
+    }
+    for (const a of p.automations) {
+      let made: { id: string } | null = null;
+      try { made = applyAutomationOp(bot.id, { op: "add", name: a.name, prompt: a.prompt, when: a.when }, now); } catch { skipped++; continue; } // 지난 한 번·틀린 언제 등
+      if (!made) continue;
+      try { applyAutomationOp(bot.id, { op: "set", id: made.id, enabled: false }, now); } // 받자마자 내 컴퓨터에서 돌지 않게
+      catch { try { applyAutomationOp(bot.id, { op: "remove", id: made.id }); } catch { /* 아래에서 봇째 되돌림 */ throw new Error("could not turn an imported automation off"); } skipped++; } // 못 끄면 빼서 켜진 채 남지 않게(리뷰)
+    }
+  } catch (e) {
+    try { applyBotOp({ op: "delete", id: bot.id }); } catch { /* 되돌리기 실패 — 아래 오류만 */ } // 반쯤 만든 봇을 남기지 않음(리뷰)
+    throw e;
   }
   return { id: bot.id, skipped };
 }

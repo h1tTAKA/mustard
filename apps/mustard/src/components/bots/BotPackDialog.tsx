@@ -71,7 +71,7 @@ export function BotImportDialog({ onClose, onCreated }: { onClose: () => void; o
   const [prev, setPrev] = useState<Preview | null>(null);
   const [provider, setProvider] = useState<Provider>("claude-code");
   const [model, setModel] = useState("");
-  const [hasAgent, setHasAgent] = useState(true);
+  const [hasAgent, setHasAgent] = useState<boolean | null>(null); // 고르는 칸이 확인을 마칠 때까지 만들기 막음(리뷰)
   const [busy, setBusy] = useState(false);
   const post = (body: Record<string, unknown>) => fetch("/api/crew/bots/pack", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).then((r) => r.json());
   const pick = async (f: File | undefined) => {
@@ -100,7 +100,7 @@ export function BotImportDialog({ onClose, onCreated }: { onClose: () => void; o
   const s = prev?.summary;
   return (
     <Shell title={t("bots.pack.importTitle")} onClose={onClose} busy={busy}>
-      <input ref={fileRef} type="file" accept=".json,application/json" className="hidden" onChange={(e) => void pick(e.target.files?.[0])} />
+      <input ref={fileRef} type="file" accept=".json,application/json" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; void pick(f); }} /> {/* 같은 파일을 다시 골라도 되게 */}
       {!s ? (
         <>
           <p className="text-[12.5px] leading-relaxed text-zinc-600 dark:text-zinc-300">{t("bots.pack.importHint")}</p>
@@ -133,7 +133,7 @@ export function BotImportDialog({ onClose, onCreated }: { onClose: () => void; o
           </div>
           <div className="flex justify-end gap-2">
             <button type="button" onClick={onClose} disabled={busy} className={`${BTN} text-zinc-600 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-800`}>{t("common.cancel")}</button>
-            <button type="button" onClick={() => void create()} disabled={busy || !hasAgent} className={`${BTN} bg-mustard-500 text-brown-900 hover:bg-mustard-400`}>{busy && <IconLoader2 size={14} className="animate-spin" aria-hidden />}{t("bots.pack.create")}</button>
+            <button type="button" onClick={() => void create()} disabled={busy || hasAgent !== true} className={`${BTN} bg-mustard-500 text-brown-900 hover:bg-mustard-400`}>{busy && <IconLoader2 size={14} className="animate-spin" aria-hidden />}{t("bots.pack.create")}</button>
           </div>
         </>
       )}

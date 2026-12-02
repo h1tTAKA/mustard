@@ -72,7 +72,7 @@ export default function GlobalCommandPalette({
       if (!alive || !j?.ok) return;
       setBotCmds((j.bots as Bot[]).map((b) => ({ id: `bot:${b.id}`, section: t("palette.section.bots"), label: `${t("palette.openBot")}: ${botName(t, b)}`,
         icon: <IconRobot size={16} stroke={2} aria-hidden />, run: () => workspaceRef.current?.openBot(b.id) })));
-    }).catch(() => {});
+    }).catch(() => { if (alive) setBotCmds([]); }); // 못 읽으면 옛 목록(지운 봇) 대신 비움
     return () => { alive = false; };
   }, [open, vm, t, workspaceRef]);
 

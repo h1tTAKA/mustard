@@ -20,7 +20,7 @@ const isFact = (l: string) => !!l.trim() && !/^\s*(#|\||```|<!--|---|\*\*\*|===)
 // 보호 줄 — 주인의 규칙·선호·결정, "항상/절대/앞으로" 같은 지시. 정리가 못 건드림.
 const PROTECT = /^\s*(?:[-*]\s+)?(?:\d{4}-\d{2}-\d{2}\s+)?(?:\(?(?:rule|preference|decision)\)?\s*[:)]|always\b|never\b|from now on\b|항상|절대|앞으로|常に|絶対|今後)|\bprefer|선호|좋아함|싫어함|好み/i; // 선호는 문장 안 어디든(리뷰)
 // 비밀처럼 보이는 줄 — AI에게도 안 보여 줌
-const SECRET = /(sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|xox[abprs]-[A-Za-z0-9-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY|\b[A-Za-z0-9+/_-]{40,}\b)/;
+const SECRET = /(sk-[A-Za-z0-9_-]{16,}|sk_(live|test)_[A-Za-z0-9]{16,}|AIza[0-9A-Za-z_-]{35}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|xox[abprs]-[A-Za-z0-9-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY|\b[A-Za-z0-9+/_-]{40,}\b)/;
 export const isProtected = (l: string) => PROTECT.test(l);
 export const isSecret = (l: string) => SECRET.test(l);
 const sig = (l: string) => createHash("sha256").update(l).digest("hex").slice(0, 4);

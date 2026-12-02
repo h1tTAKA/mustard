@@ -602,7 +602,8 @@ const WorkspaceTabs = forwardRef<WorkspaceTabsHandle, WorkspaceTabsProps>(functi
     activate: (key) => activate(key),
     addTab: (kind) => onPick(kind),
     currentRepo: () => { const tb = tabs.find((x) => tabKey(x) === activeKey); return tb?.type === "repo" ? { main: tb.path, cwd: tb.wt ?? tb.path } : null; },
-    openBot: (id) => { switchMode("bots"); window.dispatchEvent(new CustomEvent(OPEN_BOT_EVENT, { detail: id })); },
+    // 처음 봇 모드를 열 땐 봇 홈이 아직 없어 이벤트를 못 받음 → 고른 봇을 저장해 두면 봇 홈이 뜰 때 읽음(리뷰)
+    openBot: (id) => { try { localStorage.setItem("nunopi:bots-selected", id); } catch { /* 기기 편의 값 */ } switchMode("bots"); window.dispatchEvent(new CustomEvent(OPEN_BOT_EVENT, { detail: id })); },
   }), [tabs, t, activate, onPick, activeKey, switchMode]);
 
   // #968 레포 탭 닫을 때 그 repo(하위 포함)에서 도는 터미널 pty를 데몬서 kill — 유령 세션(닫힌 탭 생존) 방지.

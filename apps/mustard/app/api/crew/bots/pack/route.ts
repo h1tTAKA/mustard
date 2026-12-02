@@ -17,6 +17,7 @@ export async function GET(request: Request): Promise<Response> {
 
 export async function POST(request: Request): Promise<Response> {
   if (crossSite(request)) return Response.json({ ok: false, error: "cross-site" }, { status: 403 });
+  if (Number(request.headers.get("content-length") ?? 0) > 2_200_000) return Response.json({ ok: false, error: "file is larger than 1 MB" }, { status: 413 }); // 다 읽기 전에(리뷰)
   let b: Record<string, unknown>;
   try { b = await request.json(); } catch { return Response.json({ ok: false, error: "bad json" }, { status: 400 }); }
   try {
