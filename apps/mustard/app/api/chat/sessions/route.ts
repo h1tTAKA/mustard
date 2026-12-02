@@ -21,7 +21,7 @@ export async function POST(request: Request): Promise<Response> {
   if (!isAbsolute(root)) return Response.json({ ok: false, error: "absolute root required" }, { status: 400 });
   const id = typeof b.id === "string" ? b.id : "";
   switch (b.op) {
-    case "create": return Response.json({ ok: true, chat: createChat(root, asProvider(b.provider), { model: typeof b.model === "string" ? b.model : undefined, effort: typeof b.effort === "number" ? b.effort : undefined, mode: b.mode === "plan" || b.mode === "full" ? b.mode : undefined }) });
+    case "create": return Response.json({ ok: true, chat: createChat(root, asProvider(b.provider), { model: typeof b.model === "string" ? b.model : undefined, effort: typeof b.effort === "number" ? b.effort : undefined, mode: b.mode === "plan" || b.mode === "full" ? b.mode : undefined, ...(b.origin === "repo" && typeof b.cwd === "string" ? { origin: "repo" as const, cwd: b.cwd } : {}) }) }); // #1420 레포 대화(봇 폴더 root만 cwd를 받음)
     case "options": { const chat = await setOptions(root, id, b); return Response.json({ ok: !!chat, chat }); }
     case "close": return Response.json({ ok: await closeChat(root, id) });
     case "reopen": { const chat = reopenChat(root, id); return Response.json({ ok: !!chat, chat }); }
