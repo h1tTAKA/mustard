@@ -58,7 +58,7 @@ assert.deepStrictEqual(sk.skills!.map((k) => k.name), ["release-notes", "run"]);
 assert.ok(scanPack(sk).some((f) => f.kind === "pipeShell" && f.where === "skills/run/SKILL.md"), "스킬도 검사");
 const si = importPack(sk, {}, now);
 assert.ok(readFileSync(join(botHome(si.id), "skills", "release-notes", "SKILL.md"), "utf8").includes("read PRs"), "가져오면 파일로");
-for (let i = 0; i < 9; i++) { mkdirSync(join(home, "skills", `big${i}`), { recursive: true }); writeFileSync(join(home, "skills", `big${i}`, "SKILL.md"), "- step one of the procedure\n".repeat(2300)); }
-const bigOut = makePack(bot, { memory: false }, now);
-assert.ok(bigOut.skillsLeft === 1 && bigOut.pack.skills!.length === 9, `스킬 전체 512KB까지, 넘는 건 수만: ${bigOut.skillsLeft} ${bigOut.pack.skills?.map((k) => k.name + ":" + k.text.length)}`);
+for (let i = 0; i < 20; i++) { mkdirSync(join(home, "skills", `big${String(i).padStart(2, "0")}`), { recursive: true }); writeFileSync(join(home, "skills", `big${String(i).padStart(2, "0")}`, "SKILL.md"), "- \"quoted\" step\n".repeat(3500)); }
+const bigOut = makePack(bot, { memory: true }, now);
+assert.ok(bigOut.skillsLeft > 0 && Buffer.byteLength(JSON.stringify(bigOut.pack)) <= 1_000_000, `1MB 넘으면 스킬을 빼고 수를 알림: ${bigOut.skillsLeft}`);
 console.log("crewBotPack OK");

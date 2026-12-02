@@ -8,7 +8,7 @@ import { applyBotOp, botHome, listBots } from "./crewBots.ts";
 import { isSecret } from "./crewBotTidy.ts";
 import { listSkills, NAME_RE as SKILL_NAME_RE, SKILL_BYTES, SKILL_MAX } from "./crewBotSkills.ts";
 
-export const PACK_KIND = "mustard-bot", PACK_VERSION = 1, PACK_MAX = 1_000_000, SKILLS_BYTES_MAX = 512 * 1024;
+export const PACK_KIND = "mustard-bot", PACK_VERSION = 1, PACK_MAX = 1_000_000;
 const TOPIC_TEXT_MAX = 200_000, MEMORY_MAX = 400_000, NAME_MAX = 60, MISSION_MAX = 4000, ABOUT_MAX = 20_000, AUTO_MAX = 10, TOPIC_MAX = 20, MEMORY_LINES = 2000, TOPIC_RE = /^[\w-]{1,64}$/;
 const COLOR_RE = /^#[0-9a-f]{6}$/i;
 
@@ -41,9 +41,7 @@ export function makePack(botId: string, opts: { memory: boolean; name?: string }
   const about = clean(read(join(home, "ABOUT.md")).slice(0, ABOUT_MAX));
   let automations: PackAutomation[] = [];
   try { automations = listAutomations(botId).slice(0, AUTO_MAX).map((a) => ({ name: clean(a.name), prompt: clean(a.prompt), when: a.when })); } catch { /* 자동화 파일이 깨졌으면 빼고 */ }
-  // 이름·크기·개수는 목록이 거름. 스킬 전체는 512KB까지(20×64KB면 1MB를 넘어 내보내기가 막힘, 리뷰) — 넘는 건 빼고 수를 알림
-  let budget = SKILLS_BYTES_MAX, skillsLeft = 0;
-  const skills = listSkills(home).skills.map((k) => ({ name: k.name, text: clean(read(k.path)) })).filter((k) => { const n = Buffer.byteLength(k.text); if (n > budget) { skillsLeft++; return false; } budget -= n; return true; });
+  const skills = listSkills(home).skills.map((k) => ({ name: k.name, text: clean(read(k.path)) })); // 이름·크기·개수는 목록이 거름
   let memory: BotPack["memory"];
   if (opts.memory) {
     const dir = join(home, "memory");
@@ -53,6 +51,10 @@ export function makePack(botId: string, opts: { memory: boolean; name?: string }
   const name = clean((opts.name || bot.name || bot.id).slice(0, NAME_MAX)) || bot.id;
   const mission = clean((bot.mission || bot.description || name).slice(0, MISSION_MAX));
   const pack: BotPack = { kind: PACK_KIND, version: PACK_VERSION, exportedAt: new Date(now).toISOString(), bot: { name, mission, ...(bot.color ? { color: bot.color } : {}) }, about, automations, ...(skills.length ? { skills } : {}), ...(memory ? { memory } : {}) };
+  // 1MB를 넘으면 스킬을 뒤에서부터 빼고 수를 알림(20×64KB·JSON 이스케이프·기억까지 실제 크기로 잼, 리뷰). 스킬을 다 빼도 넘으면 아래 오류.
+  let skillsLeft = 0;
+  while (pack.skills?.length && Buffer.byteLength(JSON.stringify(pack)) > PACK_MAX) { pack.skills.pop(); skillsLeft++; }
+  if (pack.skills && !pack.skills.length) delete pack.skills;
   if (Buffer.byteLength(JSON.stringify(pack)) > PACK_MAX) throw new Error(memory ? "too big for one file (over 1 MB) — export without memory" : "too big for one file (over 1 MB)"); // 받는 쪽이 못 읽는 파일은 안 만듦(리뷰)
   return { pack, removed, skillsLeft };
 }
