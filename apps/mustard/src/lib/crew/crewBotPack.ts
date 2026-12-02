@@ -1,11 +1,12 @@
 // 봇 파일(#1422 H9) — 봇 하나를 `<이름>.mustard-bot.json` 하나로 내보내고 가져옴. 서버 전용.
-// 들어가는 것: 이름·임무·색, ABOUT.md, 자동화(언제·할 일 글), 기억(고른 경우만). 실행 AI·실행 기록·대화는 안 넣음.
+// 들어가는 것: 이름·임무·색, ABOUT.md, 자동화(언제·할 일 글), 스킬(#1428), 기억(고른 경우만). 실행 AI·실행 기록·대화는 안 넣음.
 // 내보낼 때 비밀처럼 보이는 줄은 뺌. 가져올 때는 남이 만든 글이라 플래그로 경고하고, 자동화는 전부 꺼진 채, 실행 AI는 받는 사람이 고름.
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { applyAutomationOp, listAutomations } from "./crewBotAutomations.ts";
 import { applyBotOp, botHome, listBots } from "./crewBots.ts";
 import { isSecret } from "./crewBotTidy.ts";
+import { listSkills, NAME_RE as SKILL_NAME_RE, SKILL_BYTES, SKILL_MAX } from "./crewBotSkills.ts";
 
 export const PACK_KIND = "mustard-bot", PACK_VERSION = 1, PACK_MAX = 1_000_000;
 const TOPIC_TEXT_MAX = 200_000, MEMORY_MAX = 400_000, NAME_MAX = 60, MISSION_MAX = 4000, ABOUT_MAX = 20_000, AUTO_MAX = 10, TOPIC_MAX = 20, MEMORY_LINES = 2000, TOPIC_RE = /^[\w-]{1,64}$/;
@@ -18,6 +19,7 @@ export type BotPack = {
   about: string;
   automations: PackAutomation[];
   memory?: { main: string; topics: { name: string; text: string }[] };
+  skills?: { name: string; text: string }[]; // #1428 skills/<name>/SKILL.md
 };
 export type Flag = { kind: "secret" | "pipeShell" | "sudo" | "exfil" | "hiddenUnicode"; where: string; line: number };
 
@@ -30,7 +32,7 @@ function scrub(text: string): { text: string; removed: number } {
 const read = (p: string) => { try { return readFileSync(p, "utf8"); } catch { return ""; } };
 
 // 내보내기 — 결과와 빼낸 비밀 줄 수
-export function makePack(botId: string, opts: { memory: boolean; name?: string }, now = Date.now()): { pack: BotPack; removed: number } {
+export function makePack(botId: string, opts: { memory: boolean; name?: string }, now = Date.now()): { pack: BotPack; removed: number; skillsLeft: number } {
   const bot = listBots().find((b) => b.id === botId);
   if (!bot) throw new Error("not a bot");
   const home = botHome(botId);
@@ -39,6 +41,7 @@ export function makePack(botId: string, opts: { memory: boolean; name?: string }
   const about = clean(read(join(home, "ABOUT.md")).slice(0, ABOUT_MAX));
   let automations: PackAutomation[] = [];
   try { automations = listAutomations(botId).slice(0, AUTO_MAX).map((a) => ({ name: clean(a.name), prompt: clean(a.prompt), when: a.when })); } catch { /* 자동화 파일이 깨졌으면 빼고 */ }
+  const skills = listSkills(home).skills.map((k) => ({ name: k.name, text: clean(read(k.path)) })); // 이름·크기·개수는 목록이 거름
   let memory: BotPack["memory"];
   if (opts.memory) {
     const dir = join(home, "memory");
@@ -47,9 +50,13 @@ export function makePack(botId: string, opts: { memory: boolean; name?: string }
   }
   const name = clean((opts.name || bot.name || bot.id).slice(0, NAME_MAX)) || bot.id;
   const mission = clean((bot.mission || bot.description || name).slice(0, MISSION_MAX));
-  const pack: BotPack = { kind: PACK_KIND, version: PACK_VERSION, exportedAt: new Date(now).toISOString(), bot: { name, mission, ...(bot.color ? { color: bot.color } : {}) }, about, automations, ...(memory ? { memory } : {}) };
+  const pack: BotPack = { kind: PACK_KIND, version: PACK_VERSION, exportedAt: new Date(now).toISOString(), bot: { name, mission, ...(bot.color ? { color: bot.color } : {}) }, about, automations, ...(skills.length ? { skills } : {}), ...(memory ? { memory } : {}) };
+  // 1MB를 넘으면 스킬을 뒤에서부터 빼고 수를 알림(20×64KB·JSON 이스케이프·기억까지 실제 크기로 잼, 리뷰). 스킬을 다 빼도 넘으면 아래 오류.
+  let skillsLeft = 0;
+  while (pack.skills?.length && Buffer.byteLength(JSON.stringify(pack)) > PACK_MAX) { pack.skills.pop(); skillsLeft++; }
+  if (pack.skills && !pack.skills.length) delete pack.skills;
   if (Buffer.byteLength(JSON.stringify(pack)) > PACK_MAX) throw new Error(memory ? "too big for one file (over 1 MB) — export without memory" : "too big for one file (over 1 MB)"); // 받는 쪽이 못 읽는 파일은 안 만듦(리뷰)
-  return { pack, removed };
+  return { pack, removed, skillsLeft };
 }
 
 // 읽기 — 모양 맞추기. 버전이 더 높거나 봇 파일이 아니면 throw. 모르는 칸은 버리고 이름을 돌려줌.
@@ -60,7 +67,7 @@ export function readPack(raw: unknown): { pack: BotPack; dropped: string[] } {
   try { j = typeof raw === "string" ? JSON.parse(raw) : (raw as Record<string, unknown>); } catch { throw new Error("not a JSON file"); }
   if (!j || typeof j !== "object" || j.kind !== PACK_KIND) throw new Error("not a Mustard bot file");
   if (typeof j.version !== "number" || j.version > PACK_VERSION) throw new Error("made by a newer Mustard — update to import it");
-  const known = new Set(["kind", "version", "exportedAt", "bot", "about", "automations", "memory"]);
+  const known = new Set(["kind", "version", "exportedAt", "bot", "about", "automations", "memory", "skills"]);
   const dropped = Object.keys(j).filter((k) => !known.has(k));
   const str = (v: unknown, n: number) => (typeof v === "string" ? v.slice(0, n) : "");
   const b = (j.bot ?? {}) as Record<string, unknown>;
@@ -72,9 +79,12 @@ export function readPack(raw: unknown): { pack: BotPack; dropped: string[] } {
     main: str(m.main, MEMORY_MAX).split("\n").slice(0, MEMORY_LINES).join("\n"),
     topics: (Array.isArray(m.topics) ? m.topics : []).map((x) => { const o = (x ?? {}) as Record<string, unknown>; return { name: str(o.name, 64), text: str(o.text, 200_000) }; }).filter((x) => TOPIC_RE.test(x.name)).slice(0, TOPIC_MAX),
   } : undefined;
+  const seen = new Set<string>(); // 같은 이름 두 번이면 앞의 것만
+  const skills = (Array.isArray(j.skills) ? j.skills : []).map((x) => { const o = (x ?? {}) as Record<string, unknown>; return { name: str(o.name, 64), text: typeof o.text === "string" ? o.text : "" }; })
+    .filter((x) => SKILL_NAME_RE.test(x.name) && x.text && Buffer.byteLength(x.text) <= SKILL_BYTES && !seen.has(x.name) && !!seen.add(x.name)).slice(0, SKILL_MAX);
   const color = typeof b.color === "string" && COLOR_RE.test(b.color) ? b.color : undefined;
   return {
-    pack: { kind: PACK_KIND, version: PACK_VERSION, exportedAt: str(j.exportedAt, 40), bot: { name, mission: str(b.mission, MISSION_MAX).trim() || name, ...(color ? { color } : {}) }, about: str(j.about, ABOUT_MAX), automations: autos, ...(memory ? { memory } : {}) },
+    pack: { kind: PACK_KIND, version: PACK_VERSION, exportedAt: str(j.exportedAt, 40), bot: { name, mission: str(b.mission, MISSION_MAX).trim() || name, ...(color ? { color } : {}) }, about: str(j.about, ABOUT_MAX), automations: autos, ...(skills.length ? { skills } : {}), ...(memory ? { memory } : {}) },
     dropped,
   };
 }
@@ -97,6 +107,7 @@ export function scanPack(p: BotPack): Flag[] {
   });
   scan("name", p.bot.name); scan("mission", p.bot.mission); scan("ABOUT.md", p.about);
   p.automations.forEach((a, i) => scan(`automation ${i + 1} (${a.name})`, `${a.name}\n${a.prompt}`));
+  p.skills?.forEach((k) => scan(`skills/${k.name}/SKILL.md`, k.text));
   if (p.memory) { scan("MEMORY.md", p.memory.main); p.memory.topics.forEach((t) => scan(`memory/${t.name}.md`, t.text)); }
   return flags.slice(0, 200);
 }
@@ -117,6 +128,7 @@ export function importPack(p: BotPack, opts: { name?: string; provider?: string;
   let skipped = 0;
   try {
     if (p.about.trim()) writeFileSync(join(home, "ABOUT.md"), p.about);
+    for (const k of p.skills ?? []) { mkdirSync(join(home, "skills", k.name), { recursive: true }); writeFileSync(join(home, "skills", k.name, "SKILL.md"), k.text); }
     if (p.memory) {
       if (p.memory.main.trim()) writeFileSync(join(home, "MEMORY.md"), p.memory.main);
       if (p.memory.topics.length) { mkdirSync(join(home, "memory"), { recursive: true }); for (const t of p.memory.topics) writeFileSync(join(home, "memory", `${t.name}.md`), t.text); }

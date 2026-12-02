@@ -1,6 +1,6 @@
 // crewBotPrompt 점검 — MUSTARD_CREW_DIR=<임시> MUSTARD_BOTS_DIR=<임시> node --experimental-strip-types src/lib/crew/crewBotPrompt.check.ts
 import assert from "node:assert";
-import { writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { buildBotPrompt, botSystemPrompt } from "./crewBotPrompt.ts";
 import { applyBotOp, botsDir } from "./crewBots.ts";
@@ -32,4 +32,12 @@ assert.ok(fresh.startsWith("You are Release Bot") && fresh.includes("Ship releas
 assert.ok(!botSystemPrompt(bot.home, false)!.includes("## First run"), "봇 답이 있으면 첫 실행 아님");
 writeFileSync(join(bot.home, "MEMORY.md"), "# Memory\n\n- 2026-11-28 owner prefers Korean\n");
 assert.ok(!botSystemPrompt(`${bot.home}/`, true)!.includes("## First run"), "기억이 있으면(오래 쓴 봇 새 대화) 첫 실행 아님, 끝 / 허용");
+// 스킬(#1428) — 목록은 지시문에(설명은 따옴표), 레포 대화는 절대 경로
+mkdirSync(join(bot.home, "skills", "release-notes"), { recursive: true });
+writeFileSync(join(bot.home, "skills", "release-notes", "SKILL.md"), "---\nname: release-notes\ndescription: How we write \"notes\"\n---\n1. read PRs");
+let sp = botSystemPrompt(bot.home, false)!;
+assert.ok(sp.includes("## Skills") && sp.includes('- release-notes: "How we write \\"notes\\"" (skills/release-notes/SKILL.md)') && sp.indexOf("## Skills") < sp.indexOf("## Rules"), sp);
+sp = botSystemPrompt(bot.home, false, "/tmp/some-repo")!;
+assert.ok(sp.includes(`(${join(bot.home, "skills", "release-notes", "SKILL.md")})`), "레포 대화는 절대 경로");
+assert.ok(!buildBotPrompt({ name: "R", about: "", memory: "", firstRun: false }).includes("## Skills"), "스킬 없으면 칸 없음");
 console.log("crewBotPrompt OK");

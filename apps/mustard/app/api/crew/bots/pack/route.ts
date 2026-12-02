@@ -9,9 +9,9 @@ const err = (e: unknown) => Response.json({ ok: false, error: String((e as Error
 export async function GET(request: Request): Promise<Response> {
   const sp = new URL(request.url).searchParams;
   try {
-    const { pack, removed } = makePack(sp.get("bot") ?? "", { memory: sp.get("memory") === "1" });
+    const { pack, removed, skillsLeft } = makePack(sp.get("bot") ?? "", { memory: sp.get("memory") === "1" });
     const file = `${pack.bot.name.replace(/[\\/:*?"<>|\s]+/g, "-").replace(/^-+|-+$/g, "") || "bot"}.mustard-bot.json`;
-    return Response.json({ ok: true, pack, removed, file });
+    return Response.json({ ok: true, pack, removed, skillsLeft, file });
   } catch (e) { return err(e); }
 }
 
@@ -26,7 +26,7 @@ export async function POST(request: Request): Promise<Response> {
     if (b.op === "preview") {
       return Response.json({ ok: true, dropped, flags: scanPack(pack), summary: {
         name: pack.bot.name, mission: pack.bot.mission, color: pack.bot.color ?? null, aboutLines: pack.about ? pack.about.split("\n").length : 0,
-        automations: pack.automations.map((a) => a.name), memoryLines: pack.memory ? pack.memory.main.split("\n").filter((l) => l.trim()).length : 0, topics: pack.memory?.topics.length ?? 0,
+        automations: pack.automations.map((a) => a.name), skills: (pack.skills ?? []).map((k) => k.name), memoryLines: pack.memory ? pack.memory.main.split("\n").filter((l) => l.trim()).length : 0, topics: pack.memory?.topics.length ?? 0,
       } });
     }
     if (b.op !== "import") throw new Error("unknown op");

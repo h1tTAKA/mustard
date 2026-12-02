@@ -9,6 +9,7 @@ import BotAvatar from "./BotAvatar";
 import BotTidy from "./BotTidy";
 import BotLook from "./BotLook";
 import BotConnections from "./BotConnections";
+import BotSkills from "./BotSkills";
 import { botDesc, botName, type Bot } from "./useBots";
 
 export default function BotInfo({ bot, onDelete, onEdit, onExport }: { bot: Bot | null; onDelete: (id: string) => Promise<"ok" | "rejected" | "unknown">; onEdit: () => void; onExport?: () => void }) {
@@ -58,6 +59,7 @@ export default function BotInfo({ bot, onDelete, onEdit, onExport }: { bot: Bot 
             )}
           </div>
         ))}
+        {row(t("bots.skills.title"), <BotSkills key={bot.id} botId={bot.id} />)}
         {row(t("bots.tidy.title"), <BotTidy key={bot.id} botId={bot.id} />)}
         {row(t("bots.look.title"), <BotLook key={bot.id} botId={bot.id} />)}
         {row(t("bots.conn.title"), <BotConnections provider={PROVIDER_LABEL[bot.provider] ?? bot.provider} />)}
