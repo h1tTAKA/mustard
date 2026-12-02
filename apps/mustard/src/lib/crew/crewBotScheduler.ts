@@ -12,6 +12,7 @@ import { fetchEvents, whyFailed, type BotEvent, type EventWhen } from "./crewBot
 import { botHome, listBots, type Bot } from "./crewBots";
 import { tickTidy } from "./crewBotTidyRun";
 import { tickLook } from "./crewBotLookRun";
+import { tickRequests } from "./crewBotRequestRun";
 
 const TICK_MS = 30_000, FIRST_MS = 15_000, WATCH_MAX_MS = 6 * 3600_000, LAUNCH_WAIT_MS = 60_000;
 const POLL_MS = 60_000, EVENTS_PER_RUN = 5, EVENT_RUNS_PER_HOUR = 6, CAPPED = "too many event runs this hour; waiting (is it waking itself?)";
@@ -32,6 +33,7 @@ export async function tick(now = Date.now()) {
     for (const bot of listBots()) {
       tickTidy(bot, now); // #1412 밤 기억 정리(기다리지 않음)
       try { tickLook(bot, now); } catch (e) { console.error("[bots] look", bot.id, e); } // #1414 둘러보기(시작은 기다리지 않음)
+      try { tickRequests(bot, now); } catch (e) { console.error("[bots] requests", bot.id, e); } // #1424 봇끼리 요청 끝 판정
       if (!existsSync(join(botHome(bot.id), "automations.json"))) continue;
       let items: Automation[];
       try { items = listAutomations(bot.id); } catch { continue; } // 깨진 파일 — 그 봇만 건너뜀
@@ -141,22 +143,29 @@ export async function launch(bot: Bot, a: Automation, due: number | null, now = 
   }
 }
 
-// 실행 끝 판정 — 쉬는 중이고, 보낸 글 뒤에 끝·오류·멈춤 줄이 있으면 끝
-function watch(bot: Bot, a: Automation, runId: string, chatId: string | undefined, startedAt: number, now: number) {
-  const home = botHome(bot.id);
+// 실행 끝 판정 — 쉬는 중이고, 보낸 글 뒤에 끝·오류·멈춤 줄이 있으면 끝. 자동화·요청(#1424) 대화 공용.
+// wait = 아직(또는 대화가 아직 안 붙음), timeout = 6시간 넘음(부르는 쪽이 멈춤), missing = 대화가 10분 넘게 없음
+type RunEnd = { s: "wait" | "timeout" | "missing" | "quiet" } | { s: "failed"; reason: string } | { s: "done"; text: string };
+export function runEnd(home: string, chatId: string | undefined, startedAt: number, now: number): RunEnd {
   const st = chatId ? chatState(home, chatId) : null;
-  if (!st) { if (now - startedAt > 10 * 60_000) finish(bot, a, runId, chatId, "failed", { reason: "run chat missing" }); return; } // 대화는 시작 직후 붙음 — 10분 넘게 없으면 시작 도중 꺼진 것
+  if (!st) return now - startedAt > 10 * 60_000 ? { s: "missing" } : { s: "wait" }; // 대화는 시작 직후 붙음 — 10분 넘게 없으면 시작 도중 꺼진 것
   const lastUser = st.items.map((i) => i.k).lastIndexOf("user");
   const after = st.items.slice(lastUser + 1);
   const end = [...after].reverse().find((i) => i.k === "done" || i.k === "error" || i.k === "stopped");
-  if (st.busy || !end) {
-    if (now - startedAt > WATCH_MAX_MS) { void stopChat(home, chatId!); finish(bot, a, runId, chatId, "failed", { reason: "timed out" }); } // 6시간 — 감시 중단
-    return;
-  }
-  if (end.k !== "done") { finish(bot, a, runId, chatId, "failed", { reason: end.k === "error" ? end.text : "stopped" }); return; }
+  if (st.busy || !end) return now - startedAt > WATCH_MAX_MS ? { s: "timeout" } : { s: "wait" }; // 6시간 — 감시 중단
+  if (end.k !== "done") return { s: "failed", reason: end.k === "error" ? end.text : "stopped" };
   const text = [...after].reverse().find((i): i is Extract<ChatItem, { k: "text" }> => i.k === "text")?.text.trim() ?? "";
-  if (!text || text === "NO_REPLY" || /^NO_REPLY\W*$/.test(text)) finish(bot, a, runId, chatId, "quiet");
-  else finish(bot, a, runId, chatId, "done", { result: text });
+  return !text || /^NO_REPLY\W*$/.test(text) ? { s: "quiet" } : { s: "done", text };
+}
+
+function watch(bot: Bot, a: Automation, runId: string, chatId: string | undefined, startedAt: number, now: number) {
+  const e = runEnd(botHome(bot.id), chatId, startedAt, now);
+  if (e.s === "wait") return;
+  if (e.s === "missing") finish(bot, a, runId, chatId, "failed", { reason: "run chat missing" });
+  else if (e.s === "timeout") { void stopChat(botHome(bot.id), chatId!); finish(bot, a, runId, chatId, "failed", { reason: "timed out" }); }
+  else if (e.s === "failed") finish(bot, a, runId, chatId, "failed", { reason: e.reason });
+  else if (e.s === "quiet") finish(bot, a, runId, chatId, "quiet");
+  else if (e.s === "done") finish(bot, a, runId, chatId, "done", { result: e.text });
 }
 
 function finish(bot: Bot, a: Automation, runId: string, chatId: string | undefined, status: "done" | "quiet" | "failed", detail: { result?: string; reason?: string } = {}) {

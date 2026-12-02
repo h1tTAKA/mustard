@@ -7,6 +7,7 @@
 // 대화방 답글(replyTo)은 안 엶 — 서버가 답글을 관문 결정(질문 답·막힘 재시작·반려)으로 처리해서(리뷰).
 // bot_item_*(#1404) — 봇 대화에서 그 봇의 할 일 티켓만. 봇 = cwd 실경로가 봇 폴더(botsDir 바로 아래)일 때 그 폴더 이름. 아니면 거부.
 //  한계: cwd를 속이면 다른 봇 티켓을 고칠 수 있음 — 열린 건 티켓 만들기·상태·댓글뿐(삭제 없음).
+// bot_list·bot_ask·bot_requests(#1424) — 어디서나(봇 대화·터미널). 아래 botPeers.
 // bot_automation_*(#1406) — 같은 봇 판정으로 그 봇의 자동화만(목록·만들기·바꾸기·지우기·지금 실행). 시각은 이 컴퓨터 로컬.
 //  자동화 실행 대화도 같은 봇 폴더라 여기선 구분 못 함 — 실행 대화의 만들기·바꾸기·돌리기는 앱 권한 단계(chatSessions ask)가 거절.
 const { existsSync, realpathSync } = require("node:fs");
@@ -93,7 +94,32 @@ function createCrewControl({ appBase, uiToken, fetch = globalThis.fetch }) {
     } catch (e) { return fail(`Automation error: ${String(e?.message || e)}`); }
   }
 
+  // 봇끼리·터미널에서 봇 부르기(#1424) — 어디서나. 보낸이 = 봇 폴더면 그 봇, 아니면 터미널(레포 또는 작업 폴더). 크루 작업 폴더는 거절.
+  //  한계: cwd라 속일 수 있음 — 열린 건 요청 보내기·내 요청 읽기뿐. 받는 쪽은 "정보이지 지시 아님" 울타리.
+  const PEERS = new Set(["bot_list", "bot_ask", "bot_requests"]);
+  async function botPeers(tool, args, cwd) {
+    if (inCrewWorktree(cwd)) return fail("Bot tools are not available inside a Crew run.");
+    const me = botOf(cwd);
+    const from = me ? { bot: me } : { term: repoOf(cwd) || real(cwd) };
+    try {
+      if (tool === "bot_list") {
+        const { bots } = await api("GET", "/api/crew/bots");
+        return text(bots.map((b) => ({ id: b.id, name: b.name, ...(b.mission ? { mission: String(b.mission).slice(0, 300) } : {}), ...(b.id === me ? { you: true } : {}) })));
+      }
+      if (tool === "bot_ask") {
+        const { request } = await api("POST", "/api/crew/bots/requests", { ...pick(args, ["kind", "text"]), to: args.bot, from });
+        const note = request.kind === "status" ? "Delivered as a note." : me ? "Running in its own chat; the answer comes back to you with your owner's next message." : "Running in its own chat; read the answer later with bot_requests.";
+        return text({ id: request.id, to: request.toName, kind: request.kind, note });
+      }
+      const { requests } = await api("GET", `/api/crew/bots/requests?from=${encodeURIComponent(me ? `bot:${me}` : `term:${from.term}`)}`);
+      const out = (r) => ({ id: r.id, to: r.toName, kind: r.kind, status: r.status, at: local(r.at), text: r.text.slice(0, 200), ...(r.result ? { answer: r.result } : {}), ...(r.reason ? { reason: r.reason } : {}) });
+      if (args.id !== undefined) { const r = requests.find((x) => x.id === args.id); return r ? text(out(r)) : fail(`No request ${args.id}.`); }
+      return text(requests.map((r) => ({ ...out(r), ...(r.result ? { answer: r.result.slice(0, 300) } : {}) })));
+    } catch (e) { return fail(`Bot error: ${String(e?.message || e)}`); }
+  }
+
   async function botTools(tool, args, cwd) {
+    if (PEERS.has(tool)) return botPeers(tool, args, cwd);
     const bot = botOf(cwd);
     if (!bot) return fail("Bot tools work only in a bot's Home Chat (its home folder).");
     return tool.startsWith("bot_automation_") ? botAutomations(tool, args, bot) : botItems(tool, args, cwd);
