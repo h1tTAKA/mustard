@@ -2,7 +2,7 @@
 // 봇 홈(#1397, 에픽 #1391 재정의 2) — 레포 없이 봇들만 보는 화면. 왼쪽 목록 · 가운데 · 오른쪽 [할 일 | 자동화 | 정보] 탭(#1404·#1406) 3단.
 // 좁은 폭: 본문 폭을 재서 오른쪽 칸(900px 미만) → 왼쪽 칸(560px 미만) 순으로 붙박이에서 빠짐.
 // 빠진 칸은 헤더 토글로 가운데 위에 덮어 열고, 가운데를 누르면 닫힘. 붙박이 칸의 토글은 그냥 접기/펴기.
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { IconPlus, IconLayoutSidebarLeftExpand, IconLayoutSidebarLeftCollapse, IconLayoutSidebarRightExpand, IconLayoutSidebarRightCollapse } from "@tabler/icons-react";
 import { useT, useToast } from "@mustard/core";
 import { useFullscreen } from "@mustard/nunopi";
@@ -12,6 +12,8 @@ import BotItems from "./BotItems";
 import BotSuggestions from "./BotSuggestions";
 import { OPEN_BOT_EVENT } from "@/components/workspace/WorkspaceTabs";
 import { BotExportDialog, BotImportDialog } from "./BotPackDialog";
+import BotGroupChat from "./BotGroupChat";
+import BotGroupDialog, { BotGroupInfo } from "./BotGroupDialog";
 import BotChats from "./BotChats";
 import BotFiles from "./BotFiles";
 import BotAutomations from "./BotAutomations";
@@ -22,6 +24,7 @@ import { botName, useBots } from "./useBots";
 const SEL_KEY = "nunopi:bots-selected";
 const TAB_KEY = "nunopi:bots-right-tab"; // 오른쪽 탭 기억(할 일 | 자동화 | 대화 | 파일 | 정보)
 type Tab = "items" | "auto" | "chats" | "files" | "info";
+export type GroupRow = { id: string; name: string; bots: string[]; reply: "mention" | "all"; updatedAt: number; answering: string[] };
 const TABS: Tab[] = ["items", "auto", "chats", "files", "info"];
 // 휴지통 부탁 중인 삭제 폴더 — 삭제 직후 부탁과 "남은 폴더 다시 부탁"이 같은 폴더를 겹쳐 부탁하면 뒤쪽이 실패로 보임(리뷰).
 // 겹치면 진행 중인 부탁을 같이 기다림(새로 안 보냄) → 누가 불러도 진짜 결과를 받음. 데스크톱이 아니면 null.
@@ -45,6 +48,17 @@ export default function BotHome({ modeSwitch, active, projects, onOpenProject }:
   const [creating, setCreating] = useState(false); // 새 봇 창 열림
   const [editing, setEditing] = useState<string | null>(null); // 설정 창을 연 봇 id
   const [pack, setPack] = useState<"export" | "import" | null>(null); // #1422 봇 파일 창
+  // #1432 그룹 방 — 목록(보일 때 10초마다)·고른 방·만들기 창. 방을 고르면 가운데·오른쪽이 그 방으로, 봇을 고르면 풀림
+  const [groups, setGroups] = useState<GroupRow[]>([]);
+  const [groupSel, setGroupSel] = useState<string | null>(null);
+  const [newGroup, setNewGroup] = useState(false);
+  const loadGroups = useCallback(() => { fetch("/api/crew/bots/groups").then((r) => r.json()).then((j) => { if (j?.ok) setGroups(j.groups); }).catch(() => {}); }, []);
+  useEffect(() => {
+    if (!active) return;
+    loadGroups();
+    const id = setInterval(() => { if (document.visibilityState === "visible") loadGroups(); }, 10_000);
+    return () => clearInterval(id);
+  }, [active, loadGroups]);
   const [tab, setTabState] = useState<Tab>(() => { try { const v = localStorage.getItem(TAB_KEY) as Tab; return TABS.includes(v) ? v : "items"; } catch { return "items"; } });
   // 가운데에 연 자동화 실행 대화(#1406) — 봇이 바뀌면 안 보임(botId로 짝지음)
   const [view, setView] = useState<{ botId: string; chatId: string } | null>(null);
@@ -56,7 +70,7 @@ export default function BotHome({ modeSwitch, active, projects, onOpenProject }:
   useEffect(() => { if (editing && bots && !bots.some((b) => b.id === editing)) setEditing(null); }, [bots, editing]); // eslint-disable-line react-hooks/set-state-in-effect -- 목록이 바뀐 결과로 닫음
   // 지난번에 휴지통에 못 보낸 삭제 폴더 — 봇 홈을 다시 읽을 때 조용히 다시 부탁(실패해도 알림 안 함, 다음에 또)
   useEffect(() => { for (const p of trashLeft) void trashOnce(p)?.catch(() => {}); }, [trashLeft]);
-  const pick = (id: string | null) => { setPicked(id); try { if (id) localStorage.setItem(SEL_KEY, id); else localStorage.removeItem(SEL_KEY); } catch { /* ignore */ } };
+  const pick = (id: string | null) => { setGroupSel(null); setPicked(id); try { if (id) localStorage.setItem(SEL_KEY, id); else localStorage.removeItem(SEL_KEY); } catch { /* ignore */ } };
   // #1422 팔레트 "봇 열기" — 고른 봇으로(목록에 아직 없으면 다시 읽음)
   useEffect(() => {
     const on = (e: Event) => { const id = (e as CustomEvent<string>).detail; if (typeof id === "string") { pick(id); reload(); } };
@@ -80,8 +94,10 @@ export default function BotHome({ modeSwitch, active, projects, onOpenProject }:
     return "ok";
   };
   const openNew = () => setCreating(true);
-  const left = <BotSidebar bots={bots} error={error} selected={bot?.id ?? null} onSelect={pick} onNew={openNew} onImport={() => setPack("import")} onRetry={reload} projects={projects} onOpenProject={onOpenProject} />;
-  const center = bot ? (
+  const group = groupSel ? groups.find((g) => g.id === groupSel) ?? null : null; // 지워졌으면(다른 창) 봇 화면으로
+  const left = <BotSidebar bots={bots} error={error} selected={group ? null : bot?.id ?? null} onSelect={pick} onNew={openNew} onImport={() => setPack("import")} onRetry={reload} projects={projects} onOpenProject={onOpenProject}
+    groups={groups} selectedGroup={group?.id ?? null} onSelectGroup={setGroupSel} onNewGroup={(bots?.length ?? 0) >= 2 ? () => setNewGroup(true) : undefined} />;
+  const center = group && bots ? <BotGroupChat key={group.id} groupId={group.id} bots={bots} /> : bot ? (
     <BotChat key={bot.id} bot={bot} view={view?.botId === bot.id ? view.chatId : null} onCloseView={() => setView(null)} prefill={prefill?.botId === bot.id ? prefill : undefined} onPrefillTaken={() => setPrefill(null)} /> // #1401 Home Chat
 ) : bots && bots.length === 0 ? (
     // 봇 없음 — 가운데는 조용히 한 줄 + [새 봇](만들기는 창으로)
@@ -99,7 +115,7 @@ export default function BotHome({ modeSwitch, active, projects, onOpenProject }:
       {t(`bots.tab.${v}`)}
     </button>
   );
-  const right = bot ? (
+  const right = group && bots ? <BotGroupInfo key={`${group.id}:${group.updatedAt}`} group={group} bots={bots} onChanged={loadGroups} onDeleted={() => { setGroupSel(null); loadGroups(); }} /> : bot ? (
     <>
       <div role="tablist" className="flex shrink-0 items-center gap-1 border-b border-zinc-200 px-2 py-1.5 dark:border-zinc-800">{TABS.map(tabBtn)}</div>
       {tab === "items"
@@ -173,6 +189,7 @@ export default function BotHome({ modeSwitch, active, projects, onOpenProject }:
         )}
       </div>
       {creating && <BotDialog onClose={() => setCreating(false)} submit={create} />}
+      {newGroup && bots && <BotGroupDialog bots={bots} onClose={() => setNewGroup(false)} onCreated={(id) => { setNewGroup(false); loadGroups(); setGroupSel(id); }} />}
       {pack === "export" && bot && <BotExportDialog bot={bot} name={botName(t, bot)} onClose={() => setPack(null)} />}
       {pack === "import" && <BotImportDialog onClose={() => setPack(null)} onCreated={(id) => { setPack(null); reload(); pick(id); }} />}
       {(() => { const eb = editing ? bots?.find((b) => b.id === editing) : undefined; // 설정 중 봇이 사라지면(다른 창 삭제) 창도 닫힘
