@@ -43,4 +43,7 @@ assert.ok(!buildBotPrompt({ name: "R", about: "", memory: "", firstRun: false })
 // 워커(#1430) — 레포 대화에만, 자기 id로
 assert.ok(sp.includes("## Workers") && sp.includes(`crew_add_task with role ${JSON.stringify(bot.id)}`), "레포 대화엔 워커 안내");
 assert.ok(!botSystemPrompt(bot.home, false)!.includes("## Workers"), "Home Chat엔 없음");
+// MCP 허용 목록(#1440) — 고르면 안내, all이면 없음
+assert.ok(buildBotPrompt({ name: "R", about: "", memory: "", firstRun: false, mcp: ["github"] }).includes('MCP servers you may use: "github"'));
+assert.ok(!buildBotPrompt({ name: "R", about: "", memory: "", firstRun: false }).includes("## Tools"));
 console.log("crewBotPrompt OK");

@@ -15,6 +15,6 @@ assert.ok(r[0].snippet.startsWith("…") && r[0].snippet.endsWith("…") && r[0]
 assert.strictEqual(r[1].snippet, "지난주 릴리스 노트 정리해 줘", "대화당 첫 곳만");
 assert.deepStrictEqual(searchIn(chats, "  RELEASE ").map((x) => [x.chat.id, x.snippet]), [["b", ""]], "제목·대소문자 무시");
 assert.deepStrictEqual(searchIn(chats, "(.*"), [], "정규식 아님");
-assert.ok(searchIn([c("d", "x", 1, [["text", "İİİİ abc 찾을말 def"]])], "찾을말")[0].snippet.includes("찾을말"), "소문자 길이 다른 글자 앞에서도 조각 맞음");
+assert.ok(searchIn([c("d", "x", 1, [["text", "İ".repeat(60) + " abc 찾을말 def"]])], "찾을말")[0].snippet.includes("찾을말"), "소문자 길이 다른 글자 앞에서도 조각 맞음(40자보다 길게 — 짧으면 옛 코드도 통과)");
 assert.deepStrictEqual(searchIn([c("e", "빈 대화 제목", 1, [])], "대화 제목").map((x) => x.chat.id), ["e"], "글 없어도 제목은 찾음");
 console.log("chatSearch OK");
