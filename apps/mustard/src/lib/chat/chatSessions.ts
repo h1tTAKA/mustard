@@ -20,13 +20,14 @@ import { projectDirFor } from "@/lib/subagents";
 import { observeChat } from "./chatNarrate";
 import { botSystemPrompt, isBotHome } from "@/lib/crew/crewBotPrompt";
 import { takeResultHeader } from "@/lib/crew/crewBotAutomations";
+import { takeRequestHeader } from "@/lib/crew/crewBotRequests";
 import { readOnlyAllowed } from "@/lib/crew/crewBotLook";
 import { chatHookSrc } from "./chatHook";
 
 export type ChatProvider = "claude-code" | "codex" | "opencode" | "grok" | "cursor";
 export const CHAT_PROVIDERS: ChatProvider[] = ["claude-code", "codex", "opencode", "grok", "cursor"];
 export type ChatMode = "plan" | "default" | "full";
-export type ChatOrigin = "automation" | "look" | "repo"; // repo = 레포 패널에서 부른 봇 대화(#1420, cwd = 레포) // #1406 자동화 실행 대화, #1414 둘러보기(읽기 전용) 대화 — 둘 다 Home Chat 고르기에서 빠짐
+export type ChatOrigin = "automation" | "look" | "repo" | "request"; // request = 다른 봇·터미널이 보낸 요청을 하는 대화(#1424) // repo = 레포 패널에서 부른 봇 대화(#1420, cwd = 레포) // #1406 자동화 실행 대화, #1414 둘러보기(읽기 전용) 대화 — 둘 다 Home Chat 고르기에서 빠짐
 export const asProvider = (v: unknown): ChatProvider => (CHAT_PROVIDERS.includes(v as ChatProvider) ? (v as ChatProvider) : "claude-code");
 const AGENT_ID: Record<ChatProvider, string> = { "claude-code": "claude", codex: "codex", opencode: "opencode", grok: "grok", cursor: "cursor" };
 const BACKFILLED = new Set<ChatProvider>(["claude-code", "codex", "cursor"]); // #1358 앱이 꺼진 동안의 작업을 캐치업 백필이 CLI 기록에서 해설하는 AI(agentSessions activityForRoot)
@@ -107,7 +108,7 @@ function load(root: string) {
       if (!ID_RE.test(j.id) || g.chats.has(j.id)) continue;
       // #1358 앱이 꺼진 동안 기다리던 권한 카드는 뺌 — 에이전트가 아직 기다리면 다시 물어 새 카드가 뜸(Claude 훅 재시도·Codex 대기 권한), 끝났으면 의미 없음
       const items = (Array.isArray(j.items) ? j.items : []).filter((it: ChatItem) => !(it.k === "perm" && it.state === "pending"));
-      g.chats.set(j.id, { id: j.id, root, cwd: j.cwd || root, provider: asProvider(j.provider), model: typeof j.model === "string" ? j.model : undefined, effort: typeof j.effort === "number" ? j.effort : undefined, mode: asMode(j.mode), archived: !!j.archived, title: String(j.title ?? ""), createdAt: Number(j.createdAt) || 0, updatedAt: Number(j.updatedAt) || Number(j.createdAt) || 0, sid: j.sid, cc: typeof j.cc === "string" ? j.cc : undefined, cur: Number.isInteger(j.cur) ? j.cur : undefined, token: typeof j.token === "string" && /^[a-f0-9-]{36}$/.test(j.token) ? j.token : randomUUID() /* #1358 앱이 꺼진 동안 살아 있던 claude의 훅이 같은 토큰으로 들어옴 — 매번 새로 만들면 "unknown chat"으로 전부 거부 */, pending: new Map(), handedOff: !!j.handedOff, ...(j.origin === "automation" || j.origin === "look" || j.origin === "repo" ? { origin: j.origin as ChatOrigin } : {}), tl: { items, streaming: "", busy: false } });
+      g.chats.set(j.id, { id: j.id, root, cwd: j.cwd || root, provider: asProvider(j.provider), model: typeof j.model === "string" ? j.model : undefined, effort: typeof j.effort === "number" ? j.effort : undefined, mode: asMode(j.mode), archived: !!j.archived, title: String(j.title ?? ""), createdAt: Number(j.createdAt) || 0, updatedAt: Number(j.updatedAt) || Number(j.createdAt) || 0, sid: j.sid, cc: typeof j.cc === "string" ? j.cc : undefined, cur: Number.isInteger(j.cur) ? j.cur : undefined, token: typeof j.token === "string" && /^[a-f0-9-]{36}$/.test(j.token) ? j.token : randomUUID() /* #1358 앱이 꺼진 동안 살아 있던 claude의 훅이 같은 토큰으로 들어옴 — 매번 새로 만들면 "unknown chat"으로 전부 거부 */, pending: new Map(), handedOff: !!j.handedOff, ...(j.origin === "automation" || j.origin === "look" || j.origin === "repo" || j.origin === "request" ? { origin: j.origin as ChatOrigin } : {}), tl: { items, streaming: "", busy: false } });
       if (j.sid) g.bySid.set(j.sid, j.id);
     } catch { /* 깨진 파일은 건너뜀 */ }
   }
@@ -435,7 +436,7 @@ async function reattach(root: string) {
 function ask(c: Chat, tool: string, input: Record<string, unknown>): Promise<boolean> {
   // #1406 자동화 실행 대화(지켜보는 사람 없음, 외부 글을 읽음)는 자동화를 만들·바꾸·돌리지 못함 — 지시문 문구만으론 못 믿음(리뷰)
   // 한계: Claude 훅·권한 요청을 거치는 도구만. 권한을 안 묻고 MCP를 부르는 AI는 지시문만 지킴.
-  if (c.origin === "automation" && /bot_automation_(add|set|remove|run)$/.test(tool)) return Promise.resolve(false);
+  if ((c.origin === "automation" || c.origin === "request") && /bot_automation_(add|set|remove|run)$/.test(tool)) return Promise.resolve(false); // #1424 요청 대화도(남이 쓴 글로 움직임)
   if (c.origin === "look") return Promise.resolve(readOnlyAllowed(tool, input)); // #1414 둘러보기 = 읽기만(묻지도 않음 — 지켜보는 사람 없음)
   if (c.mode === "full") return Promise.resolve(true); // 전부 허용 모드
   if (decide(tool, input, c.cwd, readPerms()) === "allow") return Promise.resolve(true);
@@ -535,7 +536,10 @@ export async function sendChat(root: string, id: string, text: string, images: {
   persist(c, true);
   let pre: ReturnType<typeof takeResultHeader> = null;
   try {
-    pre = isBotHome(c.root) && !c.origin ? takeResultHeader(c.root) : null; // try 안 — 어디서 실패해도 catch가 release(리뷰)
+    if (isBotHome(c.root) && !c.origin) { // try 안 — 어디서 실패해도 catch가 release(리뷰). #1424 봇끼리 요청·알림도 같이
+      const hs = [takeResultHeader(c.root), takeRequestHeader(c.root)].filter((h) => h !== null);
+      pre = hs.length ? { text: hs.map((h) => h.text).join(""), mark: () => hs.forEach((h) => h.mark()), release: () => hs.forEach((h) => h.release()) } : null;
+    }
     await ensureAgent(c, origin);
     await (await getSnaClient()).agent.send(c.sid!, (pre?.text ?? "") + (text || "(image)"), images.length ? { images: images.map((im) => ({ base64: im.base64, mimeType: im.mime })) } : undefined);
     pre?.mark(); // 보낸 뒤에만 "보냄" — 보내기가 실패하면 다음 메시지에 다시 실림(리뷰)
