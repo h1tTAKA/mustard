@@ -1,12 +1,13 @@
 "use client";
 // 봇 홈 왼쪽 칸(#1397) — 검색 · 봇 목록(정렬·새 봇) · 프로젝트(열린 레포 탭 → 누르면 레포 모드로).
 import { useMemo, useState } from "react";
-import { IconSearch, IconPlus, IconFileImport, IconArrowsSort, IconChevronDown, IconAlertTriangle } from "@tabler/icons-react";
+import { IconSearch, IconPlus, IconFileImport, IconArrowsSort, IconChevronDown, IconAlertTriangle, IconUsersGroup } from "@tabler/icons-react";
 import { useT } from "@mustard/core";
 import RepoAvatar from "@/components/workspace/RepoAvatar";
 import { relTime } from "@/lib/relTime";
 import BotAvatar from "./BotAvatar";
 import { botDesc, botName, type Bot } from "./useBots";
+import type { GroupRow } from "./BotHome";
 
 const SORT_KEY = "nunopi:bots-sort";
 type Sort = "recent" | "name";
@@ -15,15 +16,16 @@ const basename = (p: string) => p.replace(/\/+$/, "").split("/").pop() || p;
 
 export type BotProject = { key: string; path: string };
 
-export default function BotSidebar({ bots, error, selected, onSelect, onNew, onImport, onRetry, projects, onOpenProject }: {
+export default function BotSidebar({ bots, error, selected, onSelect, onNew, onImport, onRetry, projects, onOpenProject, groups = [], selectedGroup = null, onSelectGroup, onNewGroup }: {
   bots: Bot[] | null; error: boolean; selected: string | null;
   onSelect: (id: string) => void; onNew: () => void; onImport?: () => void; onRetry: () => void;
   projects: BotProject[]; onOpenProject: (key: string) => void;
+  groups?: GroupRow[]; selectedGroup?: string | null; onSelectGroup?: (id: string) => void; onNewGroup?: () => void; // #1432 그룹 방
 }) {
   const t = useT();
   const [q, setQ] = useState("");
   const [sort, setSort] = useState<Sort>(() => { try { return localStorage.getItem(SORT_KEY) === "name" ? "name" : "recent"; } catch { return "recent"; } });
-  const [botsOpen, setBotsOpen] = useState(true), [projOpen, setProjOpen] = useState(true);
+  const [botsOpen, setBotsOpen] = useState(true), [projOpen, setProjOpen] = useState(true), [groupsOpen, setGroupsOpen] = useState(true);
   const flipSort = () => setSort((s) => { const n = s === "recent" ? "name" : "recent"; try { localStorage.setItem(SORT_KEY, n); } catch { /* ignore */ } return n; });
 
   const rows = useMemo(() => {
@@ -105,6 +107,32 @@ export default function BotSidebar({ bots, error, selected, onSelect, onNew, onI
             })}
           </div>
         )}
+        {(groups.length > 0 || onNewGroup) && <>
+          {section(t("bots.group.section"), groupsOpen, () => setGroupsOpen((o) => !o), onNewGroup && (
+            <button type="button" onClick={onNewGroup} className={ICON_BTN} title={t("bots.group.new")} aria-label={t("bots.group.new")}>
+              <IconPlus size={14} stroke={2} aria-hidden />
+            </button>
+          ))}
+          {groupsOpen && (
+            <div className="flex flex-col gap-px px-1.5">
+              {!groups.length && <p className="px-2.5 py-1 text-[12px] leading-relaxed text-zinc-400 dark:text-zinc-500">{t("bots.group.none")}</p>}
+              {groups.map((g) => {
+                const on = g.id === selectedGroup;
+                return (
+                  <button key={g.id} type="button" onClick={() => onSelectGroup?.(g.id)} aria-current={on ? "true" : undefined}
+                    className={`flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left transition ${on ? "bg-white shadow-sm ring-1 ring-inset ring-zinc-200 dark:bg-zinc-800 dark:ring-zinc-700" : "hover:bg-zinc-200/60 dark:hover:bg-zinc-800/60"}`}>
+                    <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-zinc-200 text-zinc-500 dark:bg-zinc-700 dark:text-zinc-300"><IconUsersGroup size={16} stroke={1.8} aria-hidden /></span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[13px] font-semibold text-zinc-800 dark:text-zinc-100">{g.name}</span>
+                      <span className="block truncate text-[12px] text-zinc-500 dark:text-zinc-400">{g.answering.length ? t("bots.group.answeringShort") : t("bots.group.count", { n: g.bots.length })}</span>
+                    </span>
+                    {g.answering.length > 0 && <span className="size-1.5 shrink-0 animate-pulse rounded-full bg-mustard-500" aria-hidden />}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </>}
         {projects.length > 0 && <>
           {section(t("bots.projects"), projOpen, () => setProjOpen((o) => !o))}
           {projOpen && (
