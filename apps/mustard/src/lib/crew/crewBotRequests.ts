@@ -61,16 +61,17 @@ export function sendRequest(o: { to: unknown; from: { bot?: string; term?: strin
   if ("bot" in from && recent >= BOT_PER_HOUR) throw new Error(`paused: ${target.name} got ${BOT_PER_HOUR} requests from you this hour — tell your owner instead of handing off again`);
   if ("term" in from && recent >= TERM_PER_HOUR) throw new Error(`paused: ${target.name} got ${TERM_PER_HOUR} requests from this terminal this hour`);
   const r: Request = { id: randomUUID().slice(0, 8), from, kind: o.kind as Kind, text, at: now, status: o.kind === "status" ? "done" : "running", ...(o.kind === "status" ? { endedAt: now } : {}) };
-  s.items = trim([...s.items, r]);
+  s.items = trim([...s.items, r], now);
   write(target.id, s);
   return { ...r, to: target.id };
 }
 
 // 최근 KEEP개 — 진행 중·아직 안 전한 답은 남김(밀려나면 끝나도 노트·답이 사라짐, 리뷰). 그래도 3배를 넘으면 오래된 끝난 것부터.
 const delivered = (r: Request) => r.status !== "running" && !!r.carriedTo && (!("bot" in r.from) || r.kind === "status" || !!r.carriedFrom);
-function trim(items: Request[]): Request[] {
+// 지난 한 시간 것도 남김 — 지우면 시간당 상한을 다시 셈(리뷰). 한계: 3배 상한에선 한 시간 안 것도 밀림(그만큼 몰리면 상한이 느슨해짐).
+function trim(items: Request[], now: number): Request[] {
   let over = items.length - KEEP;
-  if (over > 0) items = items.filter((r) => !(over > 0 && delivered(r) && over-- > 0));
+  if (over > 0) items = items.filter((r) => !(over > 0 && delivered(r) && r.at <= now - HOUR && over-- > 0));
   over = items.length - KEEP * 3;
   if (over > 0) items = items.filter((r) => !(over > 0 && r.status !== "running" && over-- > 0));
   return items;
