@@ -1,0 +1,45 @@
+// crewBotSlack 점검 — MUSTARD_CREW_DIR=<임시> MUSTARD_BOTS_DIR=<임시> node --experimental-strip-types src/lib/crew/crewBotSlack.check.ts
+import assert from "node:assert";
+import { markOut, pendingOut, pickBot, queueOut, setDefaultBot, slackConfig } from "./crewBotSlack.ts";
+import { endRequest, sendRequest, takeRequestHeader } from "./crewBotRequests.ts";
+import { applyBotOp, botHome } from "./crewBots.ts";
+
+assert.ok(process.env.MUSTARD_CREW_DIR && process.env.MUSTARD_BOTS_DIR, "임시 디렉터리 둘 다 필수(실 데이터 보호)");
+const made = (name: string) => applyBotOp({ op: "create", name, mission: "m" }).find((x) => x.name === name)!.id;
+const rev = made("Review Bot"), rel = made("Release");
+const B = [{ id: rev, name: "Review Bot" }, { id: rel, name: "Release" }];
+
+// 봇 고르기 — 맨 앞 이름(긴 것부터·@·조사), 없으면 기본 봇, 기본도 없으면 null
+assert.deepStrictEqual(pickBot("review bot, PR 12 봐 줘", B, null), { bot: rev, text: "PR 12 봐 줘" });
+assert.deepStrictEqual(pickBot("@Release 언제 나가?", B, rev), { bot: rel, text: "언제 나가?" });
+assert.strictEqual(pickBot("Release로그 보여줘", B, null), null, "이름 뒤 한글은 이름 아님");
+assert.deepStrictEqual(pickBot("Releaser notes", B, rev), { bot: rev, text: "Releaser notes" }, "더 긴 단어는 이름 아님 → 기본 봇");
+assert.strictEqual(pickBot("hi", B, null), null);
+assert.deepStrictEqual(pickBot("Review Bot", B, null), { bot: rev, text: "Review Bot" }, "이름만이면 글은 그대로");
+
+// 설정 — 없는 봇은 거절, 지운 봇이면 없음
+assert.throws(() => setDefaultBot("ghost"), /not a bot/);
+setDefaultBot(rel);
+assert.strictEqual(slackConfig().defaultBot, rel);
+applyBotOp({ op: "delete", id: rel });
+assert.strictEqual(slackConfig().defaultBot, null, "지운 봇은 기본 아님");
+
+// 보낼 함 — 보낸 것 지움, 3번 실패하면 버림
+queueOut("C9", "9.9", "ok\ntoken ghp_abcdefghijklmnopqrstuvwxyz0123\nend");
+assert.ok(!pendingOut()[0].text.includes("ghp_") && pendingOut()[0].text.includes("end"), "비밀 줄은 빼고 보냄");
+markOut([pendingOut()[0].id], []);
+queueOut("C1", "1.2", "답 1"); queueOut("C1", "1.3", "답 2");
+const [a, b] = pendingOut();
+markOut([a.id], [b.id]); markOut([], [b.id]);
+assert.deepStrictEqual(pendingOut().map((x) => [x.text, x.tries]), [["답 2", 2]]);
+markOut([], [b.id]);
+assert.strictEqual(pendingOut().length, 0, "3번 실패하면 버림");
+
+// 요청 — 보낸이 Slack, 같은 사람·채널 진행 중 1개, 머리말엔 안 실림
+const r = sendRequest({ to: rev, from: { slack: { key: "C1/U1", name: "Slack U1", channel: "C1", thread: "1.2" } }, kind: "question", text: "x" }, 1);
+assert.ok("slack" in r.from && r.from.thread === "1.2");
+assert.throws(() => sendRequest({ to: rev, from: { slack: { key: "C1/U1", name: "Slack U1", channel: "C1", thread: "1.5" } }, kind: "question", text: "y" }, 2), /still running/);
+assert.ok(sendRequest({ to: rev, from: { slack: { key: "C1/U2", name: "Slack U2", channel: "C1", thread: "1.6" } }, kind: "question", text: "z" }, 3), "다른 사람은 따로");
+endRequest(rev, r.id, "done", { result: "slack 답" }, 4);
+assert.ok(!takeRequestHeader(botHome(rev))?.text.includes("slack 답"), "Slack 답은 머리말에 안 실림(스레드에 있음)");
+console.log("crewBotSlack OK");

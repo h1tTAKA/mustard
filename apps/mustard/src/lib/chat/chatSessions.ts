@@ -21,13 +21,13 @@ import { observeChat } from "./chatNarrate";
 import { botSystemPrompt, isBotHome } from "@/lib/crew/crewBotPrompt";
 import { takeResultHeader } from "@/lib/crew/crewBotAutomations";
 import { takeRequestHeader } from "@/lib/crew/crewBotRequests";
-import { readOnlyAllowed } from "@/lib/crew/crewBotLook";
+import { readOnlyAllowed, slackAllowed } from "@/lib/crew/crewBotLook";
 import { chatHookSrc } from "./chatHook";
 
 export type ChatProvider = "claude-code" | "codex" | "opencode" | "grok" | "cursor";
 export const CHAT_PROVIDERS: ChatProvider[] = ["claude-code", "codex", "opencode", "grok", "cursor"];
 export type ChatMode = "plan" | "default" | "full";
-export type ChatOrigin = "automation" | "look" | "repo" | "request"; // request = 다른 봇·터미널이 보낸 요청을 하는 대화(#1424) // repo = 레포 패널에서 부른 봇 대화(#1420, cwd = 레포) // #1406 자동화 실행 대화, #1414 둘러보기(읽기 전용) 대화 — 둘 다 Home Chat 고르기에서 빠짐
+export type ChatOrigin = "automation" | "look" | "repo" | "request" | "slack"; // slack = Slack에서 온 요청(#1434, 읽기 전용) // request = 다른 봇·터미널이 보낸 요청을 하는 대화(#1424) // repo = 레포 패널에서 부른 봇 대화(#1420, cwd = 레포) // #1406 자동화 실행 대화, #1414 둘러보기(읽기 전용) 대화 — 둘 다 Home Chat 고르기에서 빠짐
 export const asProvider = (v: unknown): ChatProvider => (CHAT_PROVIDERS.includes(v as ChatProvider) ? (v as ChatProvider) : "claude-code");
 const AGENT_ID: Record<ChatProvider, string> = { "claude-code": "claude", codex: "codex", opencode: "opencode", grok: "grok", cursor: "cursor" };
 const BACKFILLED = new Set<ChatProvider>(["claude-code", "codex", "cursor"]); // #1358 앱이 꺼진 동안의 작업을 캐치업 백필이 CLI 기록에서 해설하는 AI(agentSessions activityForRoot)
@@ -108,7 +108,7 @@ function load(root: string) {
       if (!ID_RE.test(j.id) || g.chats.has(j.id)) continue;
       // #1358 앱이 꺼진 동안 기다리던 권한 카드는 뺌 — 에이전트가 아직 기다리면 다시 물어 새 카드가 뜸(Claude 훅 재시도·Codex 대기 권한), 끝났으면 의미 없음
       const items = (Array.isArray(j.items) ? j.items : []).filter((it: ChatItem) => !(it.k === "perm" && it.state === "pending"));
-      g.chats.set(j.id, { id: j.id, root, cwd: j.cwd || root, provider: asProvider(j.provider), model: typeof j.model === "string" ? j.model : undefined, effort: typeof j.effort === "number" ? j.effort : undefined, mode: asMode(j.mode), archived: !!j.archived, title: String(j.title ?? ""), createdAt: Number(j.createdAt) || 0, updatedAt: Number(j.updatedAt) || Number(j.createdAt) || 0, sid: j.sid, cc: typeof j.cc === "string" ? j.cc : undefined, cur: Number.isInteger(j.cur) ? j.cur : undefined, token: typeof j.token === "string" && /^[a-f0-9-]{36}$/.test(j.token) ? j.token : randomUUID() /* #1358 앱이 꺼진 동안 살아 있던 claude의 훅이 같은 토큰으로 들어옴 — 매번 새로 만들면 "unknown chat"으로 전부 거부 */, pending: new Map(), handedOff: !!j.handedOff, ...(j.origin === "automation" || j.origin === "look" || j.origin === "repo" || j.origin === "request" ? { origin: j.origin as ChatOrigin } : {}), tl: { items, streaming: "", busy: false } });
+      g.chats.set(j.id, { id: j.id, root, cwd: j.cwd || root, provider: asProvider(j.provider), model: typeof j.model === "string" ? j.model : undefined, effort: typeof j.effort === "number" ? j.effort : undefined, mode: asMode(j.mode), archived: !!j.archived, title: String(j.title ?? ""), createdAt: Number(j.createdAt) || 0, updatedAt: Number(j.updatedAt) || Number(j.createdAt) || 0, sid: j.sid, cc: typeof j.cc === "string" ? j.cc : undefined, cur: Number.isInteger(j.cur) ? j.cur : undefined, token: typeof j.token === "string" && /^[a-f0-9-]{36}$/.test(j.token) ? j.token : randomUUID() /* #1358 앱이 꺼진 동안 살아 있던 claude의 훅이 같은 토큰으로 들어옴 — 매번 새로 만들면 "unknown chat"으로 전부 거부 */, pending: new Map(), handedOff: !!j.handedOff, ...(j.origin === "automation" || j.origin === "look" || j.origin === "repo" || j.origin === "request" || j.origin === "slack" ? { origin: j.origin as ChatOrigin } : {}), tl: { items, streaming: "", busy: false } });
       if (j.sid) g.bySid.set(j.sid, j.id);
     } catch { /* 깨진 파일은 건너뜀 */ }
   }
@@ -438,6 +438,7 @@ function ask(c: Chat, tool: string, input: Record<string, unknown>): Promise<boo
   // 한계: Claude 훅·권한 요청을 거치는 도구만. 권한을 안 묻고 MCP를 부르는 AI는 지시문만 지킴.
   if ((c.origin === "automation" || c.origin === "request") && /(bot_automation_(add|set|remove|run)|bot_offer)$/.test(tool)) return Promise.resolve(false); // #1426 새 봇 제안도(주인이 안 보는 대화) // #1424 요청 대화도(남이 쓴 글로 움직임)
   if (c.origin === "look") return Promise.resolve(readOnlyAllowed(tool, input)); // #1414 둘러보기 = 읽기만(묻지도 않음 — 지켜보는 사람 없음)
+  if (c.origin === "slack") return Promise.resolve(slackAllowed(tool, input, c.root)); // #1434 Slack 요청 = 봇 폴더 읽기·할 일 목록만(답이 Slack에 올라감, 리뷰) // #1414 둘러보기 = 읽기만(묻지도 않음 — 지켜보는 사람 없음)
   if (c.mode === "full") return Promise.resolve(true); // 전부 허용 모드
   if (decide(tool, input, c.cwd, readPerms()) === "allow") return Promise.resolve(true);
   const permId = randomUUID();

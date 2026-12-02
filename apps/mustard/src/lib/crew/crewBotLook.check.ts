@@ -1,7 +1,10 @@
 // crewBotLook 점검 — MUSTARD_CREW_DIR=<임시> MUSTARD_BOTS_DIR=<임시> node --experimental-strip-types src/lib/crew/crewBotLook.check.ts
 import assert from "node:assert";
-import { addSuggestions, feedback, lookDue, parseSuggestions, readLook, readSuggestions, readOnlyAllowed, readOnlyCommand, setLook, setSuggestion } from "./crewBotLook.ts";
-import { applyBotOp } from "./crewBots.ts";
+import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { addSuggestions, feedback, lookDue, parseSuggestions, readLook, readSuggestions, readOnlyAllowed, readOnlyCommand, setLook, setSuggestion, slackAllowed } from "./crewBotLook.ts";
+import { applyBotOp, botHome } from "./crewBots.ts";
 
 // 읽기 전용 판정
 for (const ok of ["git log --oneline -20", "git status", "git diff main...HEAD", "git show HEAD~1", "git branch -a", "git remote -v", "gh pr list --state open", "gh pr view 12 --comments", "gh run list --limit 5", "gh pr checks 12", "ls -la", "cat README.md", "grep -rn TODO src", "find . -name index.ts"])
@@ -49,4 +52,13 @@ setSuggestion(bot, first.id, "started", now);
 assert.ok(feedback(bot, now).started.includes(first.title) && feedback(bot, now).open.length === 4);
 addSuggestions(bot, [], now + 4 * 86_400_000);
 assert.ok(readSuggestions(bot).filter((x) => x.state === "open").length === 0, "3일 넘게 열린 건 자동 무시");
+// Slack(#1434) — 봇 폴더 안 읽기·할 일·봇 목록만, 명령·밖 파일·숨김·링크로 밖 안 됨
+const home = botHome(bot);
+writeFileSync(join(home, "notes.md"), "x");
+mkdirSync(join(home, ".secret"), { recursive: true }); writeFileSync(join(home, ".secret", "k"), "x");
+const outside = mkdtempSync(join(tmpdir(), "out-")); writeFileSync(join(outside, "f"), "x"); symlinkSync(outside, join(home, "link"));
+assert.ok(slackAllowed("Read", { file_path: join(home, "notes.md") }, home) && slackAllowed("Read", { file_path: "notes.md" }, home));
+assert.ok(slackAllowed("mcp__mustard__bot_item_list", {}, home) && !slackAllowed("mcp__mustard__bot_list", {}, home), "봇 목록은 Slack에 안 보임");
+for (const [tool, input] of [["Bash", { command: "ls" }], ["Read", { file_path: "/etc/hosts" }], ["Read", { file_path: join(home, "..", "x") }], ["Read", { file_path: join(home, ".secret", "k") }], ["Read", { file_path: join(home, "link", "f") }], ["Grep", { path: home }], ["Glob", { path: home, pattern: "../../**/*" }], ["WebFetch", {}], ["mcp__mustard__bot_ask", {}]] as const)
+  assert.ok(!slackAllowed(tool, input as Record<string, unknown>, home), `Slack 거절: ${tool} ${JSON.stringify(input)}`);
 console.log("crewBotLook OK");

@@ -7,11 +7,11 @@ import { IconSearch } from "@tabler/icons-react";
 import { useT } from "@mustard/core";
 import { fmtDateTime } from "@/lib/relTime";
 
-type Chat = { id: string; title: string; updatedAt: number; busy: boolean; archived: boolean; count: number; origin?: "automation" | "look" | "repo" | "request"; cwd?: string };
+type Chat = { id: string; title: string; updatedAt: number; busy: boolean; archived: boolean; count: number; origin?: "automation" | "look" | "repo" | "request" | "slack"; cwd?: string };
 const POLL_MS = 5_000, SHOW = 30;
 type Group = "now" | "past" | "repo" | "request" | "automation" | "look";
 const GROUPS: Group[] = ["now", "past", "repo", "request", "automation", "look"]; // request = 다른 봇·터미널이 보낸 요청 대화(#1424)
-const groupOf = (c: Chat): Group => (c.origin === "repo" ? (c.archived ? "past" : "repo") : c.origin ?? (c.archived ? "past" : "now")); // 닫힌 레포 대화는 지난 대화로(리뷰)
+const groupOf = (c: Chat): Group => (c.origin === "repo" ? (c.archived ? "past" : "repo") : c.origin === "slack" ? "request" : c.origin ?? (c.archived ? "past" : "now")); // Slack 요청도 받은 요청 묶음 // 닫힌 레포 대화는 지난 대화로(리뷰)
 
 export default function BotChats({ home, active, current, onOpen }: { home: string; active: boolean; current: string | null; onOpen: (id: string, isHome: boolean) => void }) {
   const t = useT();

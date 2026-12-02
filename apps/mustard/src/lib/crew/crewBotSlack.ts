@@ -1,0 +1,51 @@
+// Slack 연결(#1434 H14) — Next 쪽: 받은 글 → 봇 고르기, 봇 답 "보낼 함"(main이 가져가 Slack 스레드에 답글). 서버 전용.
+// 토큰은 여기 없음(main 키체인). 설정 = 기본 봇(botsDir/.slack.json), 보낼 함 = botsDir/.slack-outbox.json(최근 200, 3번 실패하면 버림).
+import { randomUUID } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { botsDir, listBots, type Bot } from "./crewBots.ts";
+import { isSecret } from "./crewBotTidy.ts";
+
+export type OutItem = { id: string; channel: string; thread: string; text: string; at: number; tries: number };
+const OUT_KEEP = 200, TRIES_MAX = 3, TEXT_MAX = 4000;
+const cfgFile = () => join(botsDir(), ".slack.json"), outFile = () => join(botsDir(), ".slack-outbox.json");
+const readJson = <T,>(f: string, empty: T): T => { try { return existsSync(f) ? (JSON.parse(readFileSync(f, "utf8")) as T) : empty; } catch { return empty; } };
+const writeJson = (f: string, v: unknown) => { mkdirSync(botsDir(), { recursive: true }); writeFileSync(`${f}.tmp`, JSON.stringify(v, null, 1)); renameSync(`${f}.tmp`, f); };
+
+export function slackConfig(): { defaultBot: string | null } {
+  const c = readJson<{ defaultBot?: unknown }>(cfgFile(), {});
+  const id = typeof c.defaultBot === "string" && listBots().some((b) => b.id === c.defaultBot) ? c.defaultBot : null; // 지운 봇이면 없음
+  return { defaultBot: id };
+}
+export function setDefaultBot(id: unknown) {
+  if (id !== null && !(typeof id === "string" && listBots().some((b) => b.id === id))) throw new Error("not a bot");
+  writeJson(cfgFile(), { defaultBot: id });
+}
+
+// 글 → 봇. 맨 앞이 봇 이름(또는 @이름·id)이고 뒤가 띄어쓰기·문장부호·끝이면 그 봇(긴 이름부터), 아니면 기본 봇. 이름 뒤 한글은 이름 아님("빌드로그" ≠ 빌드, 리뷰).
+export function pickBot(text: string, bots: Pick<Bot, "id" | "name">[], def: string | null): { bot: string; text: string } | null {
+  const t = text.trim();
+  const keys = bots.flatMap((b) => [{ id: b.id, key: b.name }, { id: b.id, key: b.id }]).filter((k) => k.key).sort((a, b) => b.key.length - a.key.length);
+  for (const k of keys) {
+    const m = new RegExp(`^@?${k.key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?=$|[\\s.,!?:;、。，])[\\s.,!?:;、。，]*`, "i").exec(t);
+    if (m) { const rest = t.slice(m[0].length).trim(); return { bot: k.id, text: rest || t }; }
+  }
+  return def ? { bot: def, text: t } : null;
+}
+
+// 보낼 함
+export function queueOut(channel: string, thread: string, text: string, now = Date.now()) {
+  const box = readJson<{ items: OutItem[] }>(outFile(), { items: [] });
+  // 공개 채널일 수 있음 — 비밀처럼 보이는 줄은 빼고 길이 상한(리뷰)
+  const clean = text.split("\n").map((l) => (isSecret(l) ? "[removed: looked like a secret]" : l)).join("\n").slice(0, TEXT_MAX);
+  box.items = [...box.items, { id: randomUUID().slice(0, 8), channel, thread, text: clean, at: now, tries: 0 }].slice(-OUT_KEEP);
+  writeJson(outFile(), box);
+}
+export function pendingOut(): OutItem[] { return readJson<{ items: OutItem[] }>(outFile(), { items: [] }).items.slice(0, 20); }
+export function markOut(sent: string[], failed: string[]) {
+  const box = readJson<{ items: OutItem[] }>(outFile(), { items: [] });
+  const s = new Set(sent), f = new Set(failed);
+  box.items = box.items.filter((x) => !s.has(x.id)).map((x) => (f.has(x.id) ? { ...x, tries: x.tries + 1 } : x)).filter((x) => x.tries < TRIES_MAX);
+  writeJson(outFile(), box);
+}
+

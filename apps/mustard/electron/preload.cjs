@@ -117,6 +117,11 @@ contextBridge.exposeInMainWorld("nunopiDesktop", {
     syncGet: () => ipcRenderer.invoke("trackers:sync-get"),
     syncSet: (cfg) => ipcRenderer.invoke("trackers:sync-set", cfg),
   },
+  slack: { // #1434 Slack 연결 — 토큰은 main에만(여기선 넘기기만, 돌려받지 않음)
+    connect: (payload) => ipcRenderer.invoke("slack:connect", payload),
+    disconnect: () => ipcRenderer.invoke("slack:disconnect"),
+    status: () => ipcRenderer.invoke("slack:status"),
+  },
   setKeepAwake: (mode) => ipcRenderer.send("power:keep-awake", mode), // #1197 잠자기 막기
   checkUpdate: () => ipcRenderer.invoke("update:check"), // #1200
   keyboardInputSource: () => ipcRenderer.invoke("keyboard:input-source"), // #1213 지금 입력 소스 ID(맥, 못 읽으면 null)
