@@ -26,7 +26,7 @@ export async function POST(request: Request): Promise<Response> {
     if (b.op === "preview") {
       return Response.json({ ok: true, dropped, flags: scanPack(pack), summary: {
         name: pack.bot.name, mission: pack.bot.mission, color: pack.bot.color ?? null, aboutLines: pack.about ? pack.about.split("\n").length : 0,
-        automations: pack.automations.map((a) => a.name), memoryLines: pack.memory ? pack.memory.main.split("\n").filter((l) => l.trim()).length : 0, topics: pack.memory?.topics.length ?? 0,
+        automations: pack.automations.map((a) => a.name), skills: (pack.skills ?? []).map((k) => k.name), memoryLines: pack.memory ? pack.memory.main.split("\n").filter((l) => l.trim()).length : 0, topics: pack.memory?.topics.length ?? 0,
       } });
     }
     if (b.op !== "import") throw new Error("unknown op");

@@ -9,7 +9,7 @@ import AgentModelPicker from "./AgentModelPicker";
 import type { Bot } from "./useBots";
 
 type Flag = { kind: string; where: string; line: number };
-type Preview = { summary: { name: string; mission: string; aboutLines: number; automations: string[]; memoryLines: number; topics: number }; flags: Flag[]; dropped: string[] };
+type Preview = { summary: { name: string; mission: string; aboutLines: number; automations: string[]; skills?: string[]; memoryLines: number; topics: number }; flags: Flag[]; dropped: string[] };
 const BTN = "inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-[12.5px] font-medium transition disabled:opacity-50";
 
 function Shell({ title, onClose, busy, children }: { title: string; onClose: () => void; busy: boolean; children: React.ReactNode }) {
@@ -116,6 +116,7 @@ export function BotImportDialog({ onClose, onCreated }: { onClose: () => void; o
             <dt className="text-zinc-400 dark:text-zinc-500">{t("bots.pack.mission")}</dt><dd className="line-clamp-3 min-w-0 text-zinc-700 [overflow-wrap:anywhere] dark:text-zinc-200">{s.mission}</dd>
             <dt className="text-zinc-400 dark:text-zinc-500">ABOUT.md</dt><dd className="text-zinc-700 dark:text-zinc-200">{t("bots.pack.lines", { n: s.aboutLines })}</dd>
             <dt className="text-zinc-400 dark:text-zinc-500">{t("bots.pack.automations")}</dt><dd className="min-w-0 text-zinc-700 [overflow-wrap:anywhere] dark:text-zinc-200">{s.automations.length ? `${s.automations.join(", ")} — ${t("bots.pack.autoOff")}` : "—"}</dd>
+            <dt className="text-zinc-400 dark:text-zinc-500">{t("bots.pack.skills")}</dt><dd className="min-w-0 text-zinc-700 [overflow-wrap:anywhere] dark:text-zinc-200">{s.skills?.length ? s.skills.join(", ") : "—"}</dd>
             <dt className="text-zinc-400 dark:text-zinc-500">{t("bots.pack.memory")}</dt><dd className="text-zinc-700 dark:text-zinc-200">{s.memoryLines || s.topics ? t("bots.pack.memoryOf", { lines: s.memoryLines, topics: s.topics }) : "—"}</dd>
           </dl>
           {prev.flags.length > 0 && (
