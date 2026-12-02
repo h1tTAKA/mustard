@@ -2,7 +2,7 @@
 import assert from "node:assert";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { applyAutomationOp, takeResultHeader, beginRun, cleanWhen, dueSlot, endRun, listAutomations, nextAfter, nextRun, attachChat, noteEvents, FAIL_STOP } from "./crewBotAutomations.ts";
+import { applyAutomationOp, takeResultHeader, beginRun, hookIn, takeInbox, HOOK_INBOX, cleanWhen, dueSlot, endRun, listAutomations, nextAfter, nextRun, attachChat, noteEvents, FAIL_STOP } from "./crewBotAutomations.ts";
 import { applyBotOp, botHome } from "./crewBots.ts";
 
 assert.ok(process.env.MUSTARD_CREW_DIR && process.env.MUSTARD_BOTS_DIR, "임시 디렉터리 둘 다 필수(실 데이터 보호)");
@@ -19,7 +19,7 @@ assert.throws(() => cleanWhen({ kind: "every", hours: 2, start: "20:00", end: "0
 assert.throws(() => cleanWhen({ kind: "once", at: mon - 1 }, mon), /future/);
 assert.throws(() => cleanWhen({ kind: "once", at: mon + 91 * 86_400_000 }, mon), /90 days/);
 assert.strictEqual((cleanWhen({ kind: "once", at: "2026-12-01T09:00" }, mon) as { at: number }).at, L(2026, 12, 1, 9), "로컬 시각 글자");
-assert.throws(() => cleanWhen({ kind: "cron" }, mon), /daily, every, once or event/);
+assert.throws(() => cleanWhen({ kind: "cron" }, mon), /daily, every, once, event or hook/);
 
 // ── 이벤트 when(#1408) ──
 assert.deepStrictEqual(cleanWhen({ kind: "event", source: "github", repo: "https://github.com/o/r.git", event: "issue_opened", contains: " @mustard ", label: "x" }, mon), { kind: "event", source: "github", repo: "o/r", event: "issue_opened", contains: "@mustard" }, "주소 → owner/name, 이 이벤트에 안 맞는 칸 버림");
@@ -143,6 +143,25 @@ assert.ok(hand.name === "a_h" && hand.enabled === false && Array.isArray(hand.ru
 assert.ok(bad.name === "틀림" && !bad.enabled && bad.paused === "failing" && none && !none.enabled, "언제가 틀려도 지우지 않고 멈춤");
 assert.strictEqual(nextRun(bad, mon), null, "멈춘 건 다음 시각 계산 안 함(안 터짐)");
 assert.throws(() => applyAutomationOp(bot, { op: "set", id: "a_bad", enabled: true }, mon), /when is invalid/, "틀린 언제는 그 이유로 거절");
+// 로컬 웹훅(#1438) — key는 서버가(봇 값 무시), 바꿔도 그대로, 틀린 key·없는 것은 같은 "not found", 실행 중이면 대기함(5개), 시각 슬롯 없음
+const hb = applyBotOp({ op: "create", name: "Hook Bot", mission: "m" }).find((x) => x.name === "Hook Bot")!.id;
+const h = applyAutomationOp(hb, { op: "add", name: "빌드 끝", prompt: "결과 보고", when: { kind: "hook", key: "mine" } as never }, 1000)!;
+assert.ok(h.when.kind === "hook" && /^[a-f0-9]{24}$/.test(h.when.key), "key는 서버가");
+const key = (h.when as { key: string }).key;
+assert.strictEqual(applyAutomationOp(hb, { op: "set", id: h.id, when: { kind: "hook" } }, 1001)!.when.kind === "hook" && (listAutomations(hb)[0].when as { key: string }).key, key, "바꿔도 key 그대로");
+assert.strictEqual(nextAfter(h.when, 0), null, "시각 없음");
+assert.throws(() => hookIn(hb, h.id, "x".repeat(24), "t", 2000), /not found/);
+assert.throws(() => hookIn(hb, h.id, "short", "t", 2000), /not found/);
+assert.throws(() => hookIn(hb, "nope", key, "t", 2000), /not found/);
+assert.strictEqual(hookIn(hb, h.id, key, "t", 2000), "start");
+beginRun(hb, h.id, 2000, 2000);
+for (let i = 0; i < HOOK_INBOX; i++) assert.strictEqual(hookIn(hb, h.id, key, `q${i}`, 2001 + i), "queued");
+assert.throws(() => hookIn(hb, h.id, key, "more", 2100), /busy/);
+assert.deepStrictEqual(takeInbox(hb, h.id).map((x) => x.text), ["q0", "q1", "q2", "q3", "q4"]);
+assert.deepStrictEqual(takeInbox(hb, h.id), [], "꺼내면 비움");
+applyAutomationOp(hb, { op: "set", id: h.id, enabled: false }, 2200);
+assert.throws(() => hookIn(hb, h.id, key, "t", 2300), /paused/);
+
 writeFileSync(join(botHome(bot), "automations.json"), "{broken");
 assert.throws(() => applyAutomationOp(bot, { op: "add", name: "x", prompt: "p", when: { kind: "every", hours: 1 } }), /unreadable/);
 console.log("crewBotAutomations OK");

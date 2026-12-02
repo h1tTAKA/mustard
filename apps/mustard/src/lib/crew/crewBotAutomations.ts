@@ -1,7 +1,7 @@
 // 봇 자동화(#1406 H6) — 봇 폴더의 automations.json. 서버 전용.
 // 자동화 = 이름 · 할 일 글(prompt) · 언제(when) · 켜짐 · 실행 기록. 언제 = 매일(요일·시각 여러 개) / N시간마다(시작~끝) / 한 번 / 이벤트(#1408).
 // 시각은 컴퓨터 로컬. since(이 시각 이후 슬롯만 — 켤 때·바꿀 때 = 지금)와 last(마지막으로 처리한 슬롯)로 옛 슬롯 폭주·중복을 막음.
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { botHome, listBots } from "./crewBots.ts";
@@ -12,7 +12,8 @@ export type When =
   | { kind: "once"; at: number }
   // #1408 이벤트 — GitHub(gh 폴링)·트래커(나에게 배정). once = 다음 한 번만(대기), until = 대기 마감(그때까지 없으면 "안 생김"으로 한 번)
   | { kind: "event"; source: "github"; repo: string; event: GithubEvent; label?: string; branch?: string; contains?: string; once?: boolean; until?: number }
-  | { kind: "event"; source: "linear" | "jira"; event: "assigned"; contains?: string; once?: boolean; until?: number };
+  | { kind: "event"; source: "linear" | "jira"; event: "assigned"; contains?: string; once?: boolean; until?: number }
+  | { kind: "hook"; key: string }; // #1438 로컬 웹훅 — 같은 컴퓨터 스크립트가 key로 깨움(key는 서버가 만듦)
 export const GITHUB_EVENTS = ["issue_opened", "pr_opened", "comment", "ci_failed", "pr_merged", "labeled"] as const;
 export type GithubEvent = (typeof GITHUB_EVENTS)[number];
 export type RunStatus = "running" | "done" | "quiet" | "skipped" | "failed"; // quiet = 할 말 없음(NO_REPLY)
@@ -23,6 +24,7 @@ export type Automation = {
   paused?: "failing" | "ended"; // 스스로 멈춘 이유(연속 실패·한 번 실행 끝)
   runs: AutomationRun[];
   seen?: string[]; primed?: boolean; error?: string; // #1408 이벤트 — 본 id(최근 300)·처음 보기 끝남·마지막 조회 실패 한 줄
+  inbox?: { at: number; text: string }[]; // #1438 웹훅 대기함(실행 중에 온 것, 최대 5)
 };
 
 export const MAX_AUTOMATIONS = 20, RUNS_KEEP = 50, ONCE_MAX_DAYS = 90, FAIL_STOP = 5, MISSED_GRACE_MS = 60 * 60_000, WAIT_DEFAULT_DAYS = 30, SEEN_KEEP = 300;
@@ -36,8 +38,9 @@ const clip = (s: unknown, max: number) => (typeof s === "string" ? s.trim().slic
 const line = (s: unknown) => clip(typeof s === "string" ? s.replace(/\s+/g, " ") : s, NAME_MAX); // 이름은 한 줄(알림 머리줄에 들어감)
 
 // when 검사 — 틀리면 이유를 던짐(봇 도구가 그대로 봇에게 보여 줌). now는 한 번(once) 범위 검사용.
-export function cleanWhen(w: unknown, now: number): When {
+export function cleanWhen(w: unknown, now: number, prevKey?: string): When {
   const o = (w && typeof w === "object" ? w : {}) as Record<string, unknown>;
+  if (o.kind === "hook") return { kind: "hook", key: prevKey ?? randomBytes(12).toString("hex") }; // key는 늘 서버가(봇이 준 값은 무시), 바꿀 땐 그대로
   const days = (v: unknown) => {
     if (v === undefined) return ALL_DAYS;
     const d = Array.isArray(v) ? [...new Set(v.map(Number))].filter((x) => Number.isInteger(x) && x >= 0 && x <= 6).sort() : [];
@@ -90,7 +93,7 @@ export function cleanWhen(w: unknown, now: number): When {
     if (o.event === "labeled" && !label) throw new Error("labeled needs a label");
     return { kind: "event", source: "github", repo, event: o.event as GithubEvent, ...(o.event === "labeled" ? { label } : {}), ...(o.event === "ci_failed" && branch ? { branch } : {}), ...tail };
   }
-  throw new Error("when.kind must be daily, every, once or event");
+  throw new Error("when.kind must be daily, every, once, event or hook");
 }
 // owner/name — "."·".."는 안 됨(gh api 경로에 들어감, 리뷰)
 const repoOk = (r: unknown) => typeof r === "string" && /^[\w.-]+\/[\w.-]+$/.test(r) && !r.split("/").some((p) => /^\.+$/.test(p));
@@ -104,6 +107,7 @@ const atLocal = (day: Date, min: number) => new Date(day.getFullYear(), day.getM
 // 한계: 서머타임으로 없는 시각은 Date가 앞으로 밀어 줌, 겹친 시각은 첫 번째 — 따로 처리 안 함(참고 제품과 같은 결과).
 export function nextAfter(w: When, t: number): number | null {
   if (w.kind === "once") return w.at > t ? w.at : null;
+  if (w.kind === "hook") return null; // 웹훅은 시각이 없음(부를 때만)
   if (w.kind === "event") return w.once && w.until && w.until > t ? w.until : null; // 이벤트는 시각이 없음 — 대기만 마감이 슬롯(그때까지 안 생기면 실행)
   const mins = w.kind === "daily" ? w.times.map(minutes) : (() => { const out: number[] = []; for (let m = minutes(w.start); m <= minutes(w.end); m += w.hours * 60) out.push(m); return out; })();
   const d0 = new Date(t);
@@ -130,6 +134,7 @@ function whenOk(w: unknown): w is When {
   if (o.kind === "daily") return Array.isArray(o.times) && o.times.length > 0 && o.times.every((t) => typeof t === "string" && HHMM.test(t)) && intList(o.days);
   if (o.kind === "every") return Number.isInteger(o.hours) && (o.hours as number) >= 1 && typeof o.start === "string" && HHMM.test(o.start) && typeof o.end === "string" && HHMM.test(o.end) && intList(o.days);
   if (o.kind === "once") return Number.isFinite(o.at);
+  if (o.kind === "hook") return typeof o.key === "string" && /^[a-f0-9]{24}$/.test(o.key);
   if (o.kind === "event") return (o.source === "github" && repoOk(o.repo) && GITHUB_EVENTS.includes(o.event as GithubEvent)) || ((o.source === "linear" || o.source === "jira") && o.event === "assigned");
   return false;
 }
@@ -180,7 +185,7 @@ export function applyAutomationOp(bot: string, op: AutomationOp, now = Date.now(
   if (op.op !== "set") throw new Error("unknown op");
   if (op.name !== undefined) { const n = line(op.name); if (!n) throw new Error("name required"); a.name = n; }
   if (op.prompt !== undefined) { const p = clip(op.prompt, PROMPT_MAX); if (!p) throw new Error("prompt required"); a.prompt = p; }
-  if (op.when !== undefined) { a.when = cleanWhen(op.when, now); a.since = now; a.last = 0; delete a.paused; delete a.seen; delete a.primed; delete a.error; } // 언제가 바뀌면 지금부터(옛 슬롯·이벤트 안 따라잡음)
+  if (op.when !== undefined) { a.when = cleanWhen(op.when, now, a.when.kind === "hook" ? a.when.key : undefined); delete a.inbox; a.since = now; a.last = 0; delete a.paused; delete a.seen; delete a.primed; delete a.error; } // 언제가 바뀌면 지금부터(옛 슬롯·이벤트 안 따라잡음)
   if (op.enabled !== undefined) {
     const on = op.enabled === true;
     if (on && a.paused === "ended") throw new Error("this one-time automation already ran; add a new one");
@@ -193,6 +198,27 @@ export function applyAutomationOp(bot: string, op: AutomationOp, now = Date.now(
   a.updatedAt = now;
   write(bot, s);
   return a;
+}
+
+// ── 로컬 웹훅(#1438) ──
+// 부름 — key(시간 일정 비교)·켜짐·한 시간 60번. 실행 중이 아니면 "start"(부르는 쪽이 바로 실행), 실행 중이면 대기함에(5개 넘으면 거절).
+export const HOOK_PER_HOUR = 60, HOOK_INBOX = 5, HOOK_TEXT = 4000;
+export function hookIn(bot: string, id: string, key: string, text: string, now = Date.now()): "start" | "queued" {
+  ensureBot(bot);
+  const s = read(bot);
+  const a = s.items.find((x) => x.id === id);
+  const want = a?.when.kind === "hook" ? Buffer.from(a.when.key) : null, got = Buffer.from(key);
+  if (!a || !want || want.length !== got.length || !timingSafeEqual(want, got)) throw new Error("not found"); // 없는 것과 key 틀림을 구분하지 않음
+  if (!a.enabled) throw new Error("this automation is paused");
+  if (a.runs.filter((r) => r.at > now - 3600_000).length + (a.inbox?.length ?? 0) >= HOOK_PER_HOUR) throw new Error("too many calls this hour");
+  if (!a.runs.some((r) => r.status === "running")) return "start";
+  if ((a.inbox?.length ?? 0) >= HOOK_INBOX) throw new Error("busy: 5 calls already waiting");
+  a.inbox = [...(a.inbox ?? []), { at: now, text: text.slice(0, HOOK_TEXT) }];
+  write(bot, s);
+  return "queued";
+}
+export function takeInbox(bot: string, id: string): { at: number; text: string }[] {
+  return mutate(bot, id, (a) => { const box = a.inbox ?? []; delete a.inbox; return box; }) ?? [];
 }
 
 // ── 실행 기록(스케줄러 전용) ──
