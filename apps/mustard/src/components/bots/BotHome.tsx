@@ -11,15 +11,16 @@ import BotInfo from "./BotInfo";
 import BotItems from "./BotItems";
 import BotSuggestions from "./BotSuggestions";
 import BotChats from "./BotChats";
+import BotFiles from "./BotFiles";
 import BotAutomations from "./BotAutomations";
 import BotChat from "./BotChat";
 import BotDialog, { type BotFields, type CreateResult } from "./BotDialog";
 import { botName, useBots } from "./useBots";
 
 const SEL_KEY = "nunopi:bots-selected";
-const TAB_KEY = "nunopi:bots-right-tab"; // 오른쪽 탭 기억(할 일 | 자동화 | 대화 | 정보)
-type Tab = "items" | "auto" | "chats" | "info";
-const TABS: Tab[] = ["items", "auto", "chats", "info"];
+const TAB_KEY = "nunopi:bots-right-tab"; // 오른쪽 탭 기억(할 일 | 자동화 | 대화 | 파일 | 정보)
+type Tab = "items" | "auto" | "chats" | "files" | "info";
+const TABS: Tab[] = ["items", "auto", "chats", "files", "info"];
 // 휴지통 부탁 중인 삭제 폴더 — 삭제 직후 부탁과 "남은 폴더 다시 부탁"이 같은 폴더를 겹쳐 부탁하면 뒤쪽이 실패로 보임(리뷰).
 // 겹치면 진행 중인 부탁을 같이 기다림(새로 안 보냄) → 누가 불러도 진짜 결과를 받음. 데스크톱이 아니면 null.
 const trashing = new Map<string, Promise<{ ok: boolean }>>();
@@ -101,6 +102,7 @@ export default function BotHome({ modeSwitch, active, projects, onOpenProject }:
         )
         : tab === "auto" ? <BotAutomations key={bot.id} botId={bot.id} active={active} onOpenChat={(chatId) => setView({ botId: bot.id, chatId })} />
         : tab === "chats" ? <BotChats key={bot.id} home={bot.home} active={active} current={view?.botId === bot.id ? view.chatId : null} onOpen={(chatId, isHome) => setView(isHome ? null : { botId: bot.id, chatId })} />
+        : tab === "files" ? <BotFiles key={bot.id} botId={bot.id} home={bot.home} active={active} />
         : <BotInfo bot={bot} onDelete={remove} onEdit={() => setEditing(bot.id)} />}
     </>
   ) : error ? <BotInfo bot={null} onDelete={remove} onEdit={() => {}} /> : null; // 읽는 중·봇 없음엔 비움
