@@ -38,8 +38,8 @@ export function readOnlyCommand(cmd: string): boolean {
 }
 
 // Slack 요청(#1434) — 워크스페이스 누구나 보낼 수 있고 답은 Slack에 올라감 → 둘러보기보다 좁게:
-// 명령(Bash)·웹·검색(Grep·Glob) 없음, 파일 읽기(Read)는 봇 폴더 안(실경로, 숨김 제외)만, 도구는 할 일·봇 목록 읽기만(리뷰).
-const SLACK_MCP = new Set(["mcp__mustard__bot_item_list", "mcp__mustard__bot_list"]);
+// 명령(Bash)·웹·검색(Grep·Glob) 없음, 파일 읽기(Read)는 봇 폴더 안(실경로, 숨김 제외)만, 도구는 자기 할 일 읽기만(리뷰).
+const SLACK_MCP = new Set(["mcp__mustard__bot_item_list"]); // 봇 목록(다른 봇 임무)은 Slack에 안 보임(리뷰)
 export function slackAllowed(tool: string, input: Record<string, unknown>, home: string): boolean {
   if (SLACK_MCP.has(tool)) return true;
   if (tool !== "Read") return false; // Grep·Glob은 패턴·숨김 검색으로 밖 이름·숨김 내용이 샐 수 있어 뺌(리뷰) — 파일 하나씩 읽기만
