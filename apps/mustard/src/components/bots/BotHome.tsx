@@ -85,7 +85,7 @@ export default function BotHome({ modeSwitch, active, projects, onOpenProject }:
     </div>
   ) : null; // 읽는 중·못 읽음
   const tabBtn = (v: Tab) => (
-    <button key={v} type="button" role="tab" aria-selected={tab === v} onClick={() => setTab(v)}
+    <button key={v} type="button" role="tab" aria-selected={tab === v} onClick={() => setTab(v)} title={t(`bots.tab.${v}`)}
       className={`h-7 min-w-0 flex-1 truncate whitespace-nowrap rounded-md px-1 text-[12px] font-medium transition ${tab === v ? "bg-zinc-100 text-zinc-900 dark:bg-zinc-800 dark:text-zinc-50" : "text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200"}`}>
       {t(`bots.tab.${v}`)}
     </button>

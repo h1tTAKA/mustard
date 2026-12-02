@@ -17,7 +17,7 @@ export default function BotFiles({ botId, home, active }: { botId: string; home:
   const [more, setMore] = useState(false);
   const [error, setError] = useState(false);
   const [open, setOpen] = useState<Opened | null>(null);
-  const seq = useRef(0);
+  const seq = useRef(0), viewSeq = useRef(0); // 목록·읽기 따로(목록을 다시 읽어도 연 파일 응답을 버리지 않게, 리뷰)
   const load = useCallback(() => {
     const n = ++seq.current;
     fetch(`/api/crew/bots/files?bot=${encodeURIComponent(botId)}`).then((r) => r.json()).then((j) => {
@@ -28,12 +28,12 @@ export default function BotFiles({ botId, home, active }: { botId: string; home:
   }, [botId]);
   useEffect(() => { if (active) load(); }, [active, load]);
   const view = (path: string) => {
-    const n = ++seq.current;
+    const n = ++viewSeq.current;
     fetch(`/api/crew/bots/files?bot=${encodeURIComponent(botId)}&path=${encodeURIComponent(path)}`).then((r) => r.json()).then((j) => {
-      if (n !== seq.current) return;
+      if (n !== viewSeq.current) return;
       if (!j?.ok) throw new Error(j?.error);
       setOpen(j);
-    }).catch(() => { if (n === seq.current) toast(t("bots.files.readFailed"), "error"); });
+    }).catch(() => { if (n === viewSeq.current) toast(t("bots.files.readFailed"), "error"); });
   };
   const canOpen = typeof window !== "undefined" && !!window.nunopiDesktop?.openIn;
   const reveal = (path?: string) => void window.nunopiDesktop?.openIn?.("finder", path ? `${home}/${path}` : home).then((r) => { if (!r?.ok) toast(t("openIn.failed", { app: "Finder" }), "error"); }, () => toast(t("openIn.failed", { app: "Finder" }), "error"));

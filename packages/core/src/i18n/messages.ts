@@ -5973,7 +5973,7 @@ const en: Dict = {
   "bots.chat.failed": "Couldn't open the chat with this bot",
   "bots.tab.items": "Items",
   "bots.tab.info": "Info",
-  "bots.tab.auto": "Automations",
+  "bots.tab.auto": "Auto",
   "bots.auto.empty": "No automations yet. Ask your bot something like \"check open PRs every morning at 9\" and it will set one up here.",
   "bots.auto.loadFailed": "Couldn't load automations",
   "bots.auto.actionFailed": "Couldn't do that: {why}",
