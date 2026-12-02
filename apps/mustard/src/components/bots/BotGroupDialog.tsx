@@ -77,12 +77,13 @@ export function BotGroupInfo({ group, bots, onChanged, onDeleted }: { group: Pic
   const t = useT();
   const toast = useToast();
   const confirm = useConfirm();
-  const [f, setF] = useState<Form>({ name: group.name, bots: group.bots, reply: group.reply });
-  const dirty = f.name !== group.name || f.reply !== group.reply || f.bots.join() !== group.bots.join();
+  const [init, setInit] = useState<Form>({ name: group.name, bots: group.bots, reply: group.reply }); // 처음(또는 마지막 저장) 값 — 바꾼 칸은 이것과 비교
+  const [f, setF] = useState<Form>(init);
+  const dirty = f.name !== init.name || f.reply !== init.reply || f.bots.join() !== init.bots.join();
   const save = async () => {
     // 바꾼 칸만 보냄 — 다른 창에서 바꾼 칸을 옛 값으로 되돌리지 않게(리뷰)
-    const changed = { ...(f.name !== group.name ? { name: f.name } : {}), ...(f.reply !== group.reply ? { reply: f.reply } : {}), ...(f.bots.join() !== group.bots.join() ? { bots: f.bots } : {}) };
-    try { const j = await post({ op: "update", id: group.id, ...changed }); if (!j?.ok) throw new Error(j?.error); onChanged(); }
+    const changed = { ...(f.name !== init.name ? { name: f.name } : {}), ...(f.reply !== init.reply ? { reply: f.reply } : {}), ...(f.bots.join() !== init.bots.join() ? { bots: f.bots } : {}) };
+    try { const j = await post({ op: "update", id: group.id, ...changed }); if (!j?.ok) throw new Error(j?.error); const g = j.group as Form; setInit({ name: g.name, bots: g.bots, reply: g.reply }); setF({ name: g.name, bots: g.bots, reply: g.reply }); onChanged(); }
     catch { toast(t("bots.group.saveFailed"), "error"); }
   };
   const remove = async () => {
