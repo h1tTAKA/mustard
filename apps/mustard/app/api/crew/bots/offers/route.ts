@@ -20,10 +20,11 @@ export async function POST(request: Request): Promise<Response> {
   const bot = typeof b.bot === "string" ? b.bot : "";
   try {
     if (b.op === "add") {
-      const offer = addOffer(bot, b);
-      // 카드 = Home Chat 노트(id만 — 상태는 카드가 읽음). Home Chat 전이면(첫 대화 전엔 bot_offer를 못 부르지만) 카드 없이 목록에만
+      // 카드 = Home Chat 노트(id만 — 상태는 카드가 읽음). Home Chat이 없으면 받지 않음(카드 없이 쌓이지 않게, 리뷰)
       const home = listChats(botHome(bot)).filter((c) => !c.origin).sort((x, y) => y.updatedAt - x.updatedAt)[0];
-      if (home) addNote(botHome(bot), home.id, { title: offer.name, text: offer.id, at: offer.at, code: "offer" });
+      if (!home) throw new Error("offers work only in your Home Chat");
+      const offer = addOffer(bot, b);
+      addNote(botHome(bot), home.id, { title: offer.name, text: offer.id, at: offer.at, code: "offer" });
       return Response.json({ ok: true, offer });
     }
     if (b.op === "create" || b.op === "dismiss") return Response.json({ ok: true, offer: decideOffer(bot, String(b.id ?? ""), b.op) });
