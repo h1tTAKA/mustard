@@ -71,6 +71,8 @@ assert.match((await runAs("tok", "mcp__github__list", 5000)).out, /"permissionDe
 assert.match((await runAs("tok", "mcp__mustard__bot_item_list", 5000)).out, /"permissionDecision":"allow"/, "mustard는 늘");
 assert.equal((await runAs("tok", "mcp__notion__search", 2500)).out, "", "목록 밖 서버는 앱을 기다림");
 assert.equal((await runAs("tok", "mcp__github__x__y", 2500)).out, "", "__가 더 있으면 다른 서버로 봄");
+writeFileSync(join(home, "tools.json"), JSON.stringify({ mcp: ["a__b"] }));
+assert.equal((await runAs("tok", "mcp__a__b__t", 2500)).out, "", "손으로 넣은 __ 이름도 훅이 거름");
 writeFileSync(join(sub, `${id}.json`), JSON.stringify({ id, mode: "default", token: "tok" }));
 const def = await runAs("tok", "Write", 2500);
 assert.equal(def.out, "", "기본 모드는 앱을 기다림");

@@ -19,7 +19,7 @@ export function readMcp(bot: string): McpSetting {
 }
 export function writeMcp(bot: string, v: unknown): McpSetting {
   if (!listBots().some((b) => b.id === bot)) throw new Error("not a bot");
-  const val: McpSetting = v === "all" ? "all" : Array.isArray(v) ? [...new Set(v.filter((x): x is string => typeof x === "string" && NAME_RE.test(x)).map(normServer).filter((x) => x !== ALWAYS))].slice(0, MAX) /* 도구 이름 모양으로 저장(.과 _는 같은 서버로 보임, 리뷰) */ : (() => { throw new Error("mcp must be \"all\" or a list of server names"); })();
+  const val: McpSetting = v === "all" ? "all" : Array.isArray(v) ? [...new Set(v.filter((x): x is string => typeof x === "string").map(normServer).filter((x) => NAME_RE.test(x) && x !== ALWAYS))].slice(0, MAX) /* 도구 이름 모양으로 바꾼 뒤 검사(a..b → a__b는 거절, 리뷰) */ : (() => { throw new Error("mcp must be \"all\" or a list of server names"); })();
   const f = file(bot);
   writeFileSync(`${f}.tmp`, JSON.stringify({ mcp: val }, null, 1)); renameSync(`${f}.tmp`, f);
   return val;
@@ -35,7 +35,7 @@ export function mcpAllowed(tool: string, setting: McpSetting): boolean {
   return [ALWAYS, ...setting].some((n) => { const p = `mcp__${normServer(n)}__`; return tool.startsWith(p) && !tool.slice(p.length).includes("__"); });
 }
 // 훅 스크립트용 같은 규칙(문자열) — chatHook이 앱 없이 봇 폴더 tools.json을 읽어 씀
-export const MCP_ALLOWED_SRC = `const mcpAllowed = (tool, list) => !tool.startsWith("mcp__") || !Array.isArray(list) || ["${ALWAYS}", ...list].some((n) => { const p = "mcp__" + String(n).replace(/[^A-Za-z0-9_-]/g, "_") + "__"; return tool.startsWith(p) && !tool.slice(p.length).includes("__"); });
+export const MCP_ALLOWED_SRC = `const mcpAllowed = (tool, list) => !tool.startsWith("mcp__") || !Array.isArray(list) || ["${ALWAYS}", ...list.filter((n) => typeof n === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(n) && !n.includes("__"))].some((n) => { const p = "mcp__" + String(n).replace(/[^A-Za-z0-9_-]/g, "_") + "__"; return tool.startsWith(p) && !tool.slice(p.length).includes("__"); });
 `;
 
 // 설치된 서버 이름 — 파일 위치는 점검용으로 바꿀 수 있음

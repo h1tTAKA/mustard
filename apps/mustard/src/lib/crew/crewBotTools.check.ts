@@ -21,6 +21,7 @@ assert.strictEqual(readMcp(bot), "all");
 assert.deepStrictEqual(writeMcp(bot, ["github", "github", "mustard", "../x", 3, "my.srv", "my_srv"]), ["github", "my_srv"], "도구 이름 모양으로, 겹치면 하나");
 assert.deepStrictEqual(readMcp(bot), ["github", "my_srv"]);
 assert.throws(() => writeMcp(bot, "some"), /mcp must be/);
+assert.deepStrictEqual(writeMcp(bot, ["a..b", "github", "my_srv"]), ["github", "my_srv"], "바꾼 뒤 __가 되면 거절");
 assert.throws(() => writeMcp("nope", "all"), /not a bot/);
 writeFileSync(join(botHome(bot), "tools.json"), "{bad");
 assert.strictEqual(readMcp(bot), "all", "깨지면 all");
