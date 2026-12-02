@@ -48,14 +48,14 @@ export function makePack(botId: string, opts: { memory: boolean; name?: string }
   const name = clean((opts.name || bot.name || bot.id).slice(0, NAME_MAX)) || bot.id;
   const mission = clean((bot.mission || bot.description || name).slice(0, MISSION_MAX));
   const pack: BotPack = { kind: PACK_KIND, version: PACK_VERSION, exportedAt: new Date(now).toISOString(), bot: { name, mission, ...(bot.color ? { color: bot.color } : {}) }, about, automations, ...(memory ? { memory } : {}) };
-  if (JSON.stringify(pack).length > PACK_MAX) throw new Error(memory ? "too big for one file (over 1 MB) — export without memory" : "too big for one file (over 1 MB)"); // 받는 쪽이 못 읽는 파일은 안 만듦(리뷰)
+  if (Buffer.byteLength(JSON.stringify(pack)) > PACK_MAX) throw new Error(memory ? "too big for one file (over 1 MB) — export without memory" : "too big for one file (over 1 MB)"); // 받는 쪽이 못 읽는 파일은 안 만듦(리뷰)
   return { pack, removed };
 }
 
 // 읽기 — 모양 맞추기. 버전이 더 높거나 봇 파일이 아니면 throw. 모르는 칸은 버리고 이름을 돌려줌.
 export function readPack(raw: unknown): { pack: BotPack; dropped: string[] } {
   const text = typeof raw === "string" ? raw : JSON.stringify(raw ?? null);
-  if (text.length > PACK_MAX) throw new Error("file is larger than 1 MB");
+  if (Buffer.byteLength(text) > PACK_MAX) throw new Error("file is larger than 1 MB"); // 바이트로 — 화면의 파일 크기와 같은 단위(한글은 글자당 3바이트, 리뷰)
   let j: Record<string, unknown>;
   try { j = typeof raw === "string" ? JSON.parse(raw) : (raw as Record<string, unknown>); } catch { throw new Error("not a JSON file"); }
   if (!j || typeof j !== "object" || j.kind !== PACK_KIND) throw new Error("not a Mustard bot file");
