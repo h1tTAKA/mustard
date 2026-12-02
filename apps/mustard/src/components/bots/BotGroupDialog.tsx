@@ -80,7 +80,9 @@ export function BotGroupInfo({ group, bots, onChanged, onDeleted }: { group: Pic
   const [f, setF] = useState<Form>({ name: group.name, bots: group.bots, reply: group.reply });
   const dirty = f.name !== group.name || f.reply !== group.reply || f.bots.join() !== group.bots.join();
   const save = async () => {
-    try { const j = await post({ op: "update", id: group.id, ...f }); if (!j?.ok) throw new Error(j?.error); onChanged(); }
+    // 바꾼 칸만 보냄 — 다른 창에서 바꾼 칸을 옛 값으로 되돌리지 않게(리뷰)
+    const changed = { ...(f.name !== group.name ? { name: f.name } : {}), ...(f.reply !== group.reply ? { reply: f.reply } : {}), ...(f.bots.join() !== group.bots.join() ? { bots: f.bots } : {}) };
+    try { const j = await post({ op: "update", id: group.id, ...changed }); if (!j?.ok) throw new Error(j?.error); onChanged(); }
     catch { toast(t("bots.group.saveFailed"), "error"); }
   };
   const remove = async () => {
