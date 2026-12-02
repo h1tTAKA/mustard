@@ -99,11 +99,16 @@ async function readClaudeTokenFromKeychain() {
 }
 
 // 토큰 후보 — 파일 토큰이 만료됐으면(Claude Code가 새 토큰을 키체인에만 둔 경우) 키체인 먼저(#1444). 401이면 다음 후보로.
+const kcMemo = { token: null, at: 0 };
 // 후보는 "부르면 토큰을 주는 함수" — 키체인은 파일 토큰이 없거나 만료됐을 때, 또는 401일 때만 읽음(매번 security를 띄우지 않게, 리뷰)
 async function claudeTokenCandidates() {
   let file = null;
   try { file = extractClaudeCred(await readFile(join(homedir(), ".claude", ".credentials.json"), "utf8")); } catch { /* 파일 없음 */ }
-  const kc = () => readClaudeTokenFromKeychain();
+  const kc = async () => { // 키체인은 5분 기억 — 쉬는 중 확인·폴링마다 security를 띄우지 않게(리뷰)
+    if (kcMemo.at && Date.now() - kcMemo.at < 5 * 60_000) return kcMemo.token;
+    kcMemo.token = await readClaudeTokenFromKeychain(); kcMemo.at = Date.now();
+    return kcMemo.token;
+  };
   const fromFile = async () => file?.token ?? null;
   const expired = file?.expiresAt != null && file.expiresAt < Date.now();
   return !file || expired ? [kc, fromFile] : [fromFile, kc];
@@ -161,7 +166,7 @@ async function fetchClaudeOnce() {
   if (!res) { forget(); return { provider: "claude", status: "unavailable" }; }
   const { data, error, retryAfter } = res;
   if (error) {
-    if (statusForError(error) === "unavailable") { forget(); return { provider: "claude", status: "unavailable", code: error }; }
+    if (statusForError(error) === "unavailable") { forget(); kcMemo.at = 0; return { provider: "claude", status: "unavailable", code: error }; } // 다음엔 키체인을 다시 읽음(새로 로그인했을 수 있음)
     // 쉬기는 429(서버가 정한 시간, 없으면 5분)·5xx(1분)만 — 네트워크 끊김은 바로 다시 물어도 됨(리뷰)
     if (error === "http-429") claudeMemo.until = now + (retryAfter ? Math.min(3600, retryAfter) * 1000 : COOL_MS);
     else if (/^http-5/.test(error)) claudeMemo.until = now + 60_000;
