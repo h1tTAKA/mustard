@@ -25,4 +25,8 @@ assert.strictEqual(r.skipped, 4, "이름·크기·SKILL.md 없음·링크(숨김
 for (let i = 0; i < 25; i++) add(`s${String(i).padStart(2, "0")}`, `# skill ${i}`);
 r = listSkills(home);
 assert.ok(r.skills.length === 20 && r.skipped === 4 + 6, "20개까지");
+const home2 = mkdtempSync(join(tmpdir(), "skills2-"));
+mkdirSync(join(outside, "x")); writeFileSync(join(outside, "x", "SKILL.md"), "# outside");
+symlinkSync(outside, join(home2, "skills"));
+assert.deepStrictEqual(listSkills(home2), { skills: [], skipped: 1 }, "skills 폴더 자체가 링크면 안 읽음");
 console.log("crewBotSkills OK");

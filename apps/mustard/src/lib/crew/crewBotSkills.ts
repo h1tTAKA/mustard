@@ -20,6 +20,7 @@ export function describe(text: string): string {
 export function listSkills(home: string): { skills: Skill[]; skipped: number } {
   const dir = join(home, "skills");
   if (!existsSync(dir)) return { skills: [], skipped: 0 };
+  try { if (!lstatSync(dir).isDirectory()) return { skills: [], skipped: 1 }; } catch { return { skills: [], skipped: 0 }; } // skills 자체가 링크면 안 읽음(봇 폴더 밖, 리뷰)
   let names: string[];
   try { names = readdirSync(dir).sort(); } catch { return { skills: [], skipped: 0 }; }
   const skills: Skill[] = [];

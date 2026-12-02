@@ -9,9 +9,9 @@ const err = (e: unknown) => Response.json({ ok: false, error: String((e as Error
 export async function GET(request: Request): Promise<Response> {
   const sp = new URL(request.url).searchParams;
   try {
-    const { pack, removed } = makePack(sp.get("bot") ?? "", { memory: sp.get("memory") === "1" });
+    const { pack, removed, skillsLeft } = makePack(sp.get("bot") ?? "", { memory: sp.get("memory") === "1" });
     const file = `${pack.bot.name.replace(/[\\/:*?"<>|\s]+/g, "-").replace(/^-+|-+$/g, "") || "bot"}.mustard-bot.json`;
-    return Response.json({ ok: true, pack, removed, file });
+    return Response.json({ ok: true, pack, removed, skillsLeft, file });
   } catch (e) { return err(e); }
 }
 

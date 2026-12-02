@@ -43,7 +43,7 @@ export function BotExportDialog({ bot, name, onClose }: { bot: Bot; name: string
       const a = document.createElement("a");
       a.href = url; a.download = j.file; document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 10_000);
-      toast(j.removed ? t("bots.pack.savedRemoved", { n: j.removed }) : t("bots.pack.saved"), "success");
+      toast(`${j.removed ? t("bots.pack.savedRemoved", { n: j.removed }) : t("bots.pack.saved")}${j.skillsLeft ? ` · ${t("bots.pack.skillsLeft", { n: j.skillsLeft })}` : ""}`, "success"); // #1428 스킬이 커서 다 못 담으면 같이 알림
       onClose();
     } catch (e) { toast(t("bots.pack.failed", { why: String((e as Error)?.message ?? e) }), "error"); }
     finally { setBusy(false); }

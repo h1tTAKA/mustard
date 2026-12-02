@@ -8,7 +8,7 @@ import { applyBotOp, botHome, listBots } from "./crewBots.ts";
 import { isSecret } from "./crewBotTidy.ts";
 import { listSkills, NAME_RE as SKILL_NAME_RE, SKILL_BYTES, SKILL_MAX } from "./crewBotSkills.ts";
 
-export const PACK_KIND = "mustard-bot", PACK_VERSION = 1, PACK_MAX = 1_000_000;
+export const PACK_KIND = "mustard-bot", PACK_VERSION = 1, PACK_MAX = 1_000_000, SKILLS_BYTES_MAX = 512 * 1024;
 const TOPIC_TEXT_MAX = 200_000, MEMORY_MAX = 400_000, NAME_MAX = 60, MISSION_MAX = 4000, ABOUT_MAX = 20_000, AUTO_MAX = 10, TOPIC_MAX = 20, MEMORY_LINES = 2000, TOPIC_RE = /^[\w-]{1,64}$/;
 const COLOR_RE = /^#[0-9a-f]{6}$/i;
 
@@ -32,7 +32,7 @@ function scrub(text: string): { text: string; removed: number } {
 const read = (p: string) => { try { return readFileSync(p, "utf8"); } catch { return ""; } };
 
 // 내보내기 — 결과와 빼낸 비밀 줄 수
-export function makePack(botId: string, opts: { memory: boolean; name?: string }, now = Date.now()): { pack: BotPack; removed: number } {
+export function makePack(botId: string, opts: { memory: boolean; name?: string }, now = Date.now()): { pack: BotPack; removed: number; skillsLeft: number } {
   const bot = listBots().find((b) => b.id === botId);
   if (!bot) throw new Error("not a bot");
   const home = botHome(botId);
@@ -41,7 +41,9 @@ export function makePack(botId: string, opts: { memory: boolean; name?: string }
   const about = clean(read(join(home, "ABOUT.md")).slice(0, ABOUT_MAX));
   let automations: PackAutomation[] = [];
   try { automations = listAutomations(botId).slice(0, AUTO_MAX).map((a) => ({ name: clean(a.name), prompt: clean(a.prompt), when: a.when })); } catch { /* 자동화 파일이 깨졌으면 빼고 */ }
-  const skills = listSkills(home).skills.map((k) => ({ name: k.name, text: clean(read(k.path)) })); // 이름·크기·개수는 목록이 거름
+  // 이름·크기·개수는 목록이 거름. 스킬 전체는 512KB까지(20×64KB면 1MB를 넘어 내보내기가 막힘, 리뷰) — 넘는 건 빼고 수를 알림
+  let budget = SKILLS_BYTES_MAX, skillsLeft = 0;
+  const skills = listSkills(home).skills.map((k) => ({ name: k.name, text: clean(read(k.path)) })).filter((k) => { const n = Buffer.byteLength(k.text); if (n > budget) { skillsLeft++; return false; } budget -= n; return true; });
   let memory: BotPack["memory"];
   if (opts.memory) {
     const dir = join(home, "memory");
@@ -52,7 +54,7 @@ export function makePack(botId: string, opts: { memory: boolean; name?: string }
   const mission = clean((bot.mission || bot.description || name).slice(0, MISSION_MAX));
   const pack: BotPack = { kind: PACK_KIND, version: PACK_VERSION, exportedAt: new Date(now).toISOString(), bot: { name, mission, ...(bot.color ? { color: bot.color } : {}) }, about, automations, ...(skills.length ? { skills } : {}), ...(memory ? { memory } : {}) };
   if (Buffer.byteLength(JSON.stringify(pack)) > PACK_MAX) throw new Error(memory ? "too big for one file (over 1 MB) — export without memory" : "too big for one file (over 1 MB)"); // 받는 쪽이 못 읽는 파일은 안 만듦(리뷰)
-  return { pack, removed };
+  return { pack, removed, skillsLeft };
 }
 
 // 읽기 — 모양 맞추기. 버전이 더 높거나 봇 파일이 아니면 throw. 모르는 칸은 버리고 이름을 돌려줌.
