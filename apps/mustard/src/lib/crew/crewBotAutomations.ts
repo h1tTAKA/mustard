@@ -222,7 +222,7 @@ export function takeInbox(bot: string, id: string): { at: number; text: string }
 }
 
 export function requeueInbox(bot: string, id: string, box: { at: number; text: string }[]) {
-  mutate(bot, id, (a) => { if (a.when.kind === "hook" && a.enabled) a.inbox = [...box, ...(a.inbox ?? [])]; }); // 자르지 않음 — 이미 "queued"로 답한 것(시간당 60이 상한, 리뷰)
+  mutate(bot, id, (a) => { if (a.when.kind === "hook") a.inbox = [...box, ...(a.inbox ?? [])]; }); // 꺼졌어도(실패 연속으로 멈춤) 남김 — 다시 켜면 돎(리뷰) // 자르지 않음 — 이미 "queued"로 답한 것(시간당 60이 상한, 리뷰)
 }
 // 화면 밖(봇 Bash의 curl 등)에 key를 안 보임(리뷰) — 앱 창 요청일 때만 그대로
 export const hideKey = (a: Automation): Automation => (a.when.kind === "hook" ? { ...a, when: { kind: "hook", key: "" } } : a);

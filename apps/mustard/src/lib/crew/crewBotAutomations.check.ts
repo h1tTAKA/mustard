@@ -164,6 +164,8 @@ assert.deepStrictEqual(takeInbox(hb, h.id).map((x) => x.text), ["back"], "시작
 assert.strictEqual((hideKey(listAutomations(hb)[0]).when as { key: string }).key, "", "화면 밖엔 key 없음");
 applyAutomationOp(hb, { op: "set", id: h.id, enabled: false }, 2200);
 assert.throws(() => hookIn(hb, h.id, key, "t", 2300), /paused/);
+requeueInbox(hb, h.id, [{ at: 2, text: "kept" }]);
+assert.deepStrictEqual(takeInbox(hb, h.id).map((x) => x.text), ["kept"], "꺼져도 되돌린 건 남음");
 
 writeFileSync(join(botHome(bot), "automations.json"), "{broken");
 assert.throws(() => applyAutomationOp(bot, { op: "add", name: "x", prompt: "p", when: { kind: "every", hours: 1 } }), /unreadable/);
