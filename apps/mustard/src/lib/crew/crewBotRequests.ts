@@ -10,7 +10,7 @@ import { botHome, listBots } from "./crewBots.ts";
 
 export const KINDS = ["question", "handoff", "status"] as const;
 export type Kind = (typeof KINDS)[number];
-export type From = { bot: string; name: string } | { term: string; name: string } | { group: string; name: string }; // term = 터미널 에이전트의 레포(없으면 작업 폴더) 경로, group = 봇 홈 그룹 방(#1432, 주인 글)
+export type From = { bot: string; name: string } | { term: string; name: string } | { group: string; name: string } | { slack: string; name: string; channel: string; thread: string }; // term = 터미널 에이전트의 레포(없으면 작업 폴더) 경로, group = 봇 홈 그룹 방(#1432, 주인 글), slack = 채널/사용자(#1434, 답은 그 스레드)
 export type ReqStatus = "running" | "done" | "quiet" | "failed";
 export type Request = {
   id: string; from: From; kind: Kind; text: string; at: number; status: ReqStatus;
@@ -33,12 +33,12 @@ function read(bot: string): Store {
   } catch { throw new Error("requests.json unreadable"); } // 깨진 파일 위에 빈 목록을 덮어쓰지 않음
 }
 function write(bot: string, s: Store) { const f = file(bot); writeFileSync(`${f}.tmp`, JSON.stringify(s, null, 1)); renameSync(`${f}.tmp`, f); }
-const fromKey = (f: From) => ("bot" in f ? `bot:${f.bot}` : "group" in f ? `group:${f.group}` : `term:${f.term}`);
+const fromKey = (f: From) => ("bot" in f ? `bot:${f.bot}` : "group" in f ? `group:${f.group}` : "slack" in f ? `slack:${f.slack}` : `term:${f.term}`);
 
 export function listRequests(bot: string): Request[] { if (!botRow(bot)) throw new Error("not a bot"); return read(bot).items; }
 
 // 보내기 — 검사·상한 뒤 기록. 실행(요청 대화)은 부르는 쪽이(스케줄러) — 여기는 파일만.
-export function sendRequest(o: { to: unknown; from: { bot?: string; term?: string; group?: string; groupName?: string }; kind: unknown; text: unknown }, now = Date.now()): Request & { to: string } {
+export function sendRequest(o: { to: unknown; from: { bot?: string; term?: string; group?: string; groupName?: string; slack?: { key: string; name: string; channel: string; thread: string } }; kind: unknown; text: unknown }, now = Date.now()): Request & { to: string } {
   const to = typeof o.to === "string" ? o.to.trim() : "";
   const target = botRow(to) ?? listBots().find((b) => b.name.toLowerCase() === to.toLowerCase()); // 이름으로 불러도 됨(같은 이름이면 앞의 것)
   if (!target) throw new Error(`no bot ${JSON.stringify(to)} — call bot_list for ids`);
@@ -53,6 +53,7 @@ export function sendRequest(o: { to: unknown; from: { bot?: string; term?: strin
     if (me.id === target.id) throw new Error("that is you");
     from = { bot: me.id, name: me.name };
   } else if (o.from.group) from = { group: o.from.group, name: o.from.groupName || o.from.group };
+  else if (o.from.slack) from = { slack: o.from.slack.key, name: o.from.slack.name, channel: o.from.slack.channel, thread: o.from.slack.thread };
   else if (o.from.term) from = { term: o.from.term, name: `terminal (${basename(o.from.term) || o.from.term})` };
   else throw new Error("unknown sender");
   const s = read(target.id);
@@ -121,7 +122,7 @@ export function takeRequestHeader(root: string, now = Date.now()): { text: strin
     type Row = { bot: string; r: Request; side: "to" | "from"; line: string };
     const rows: Row[] = [];
     for (const r of read(me).items) { // 내가 받은 것 — 알림, 또는 요청 대화에서 내가 답한 것
-      if (r.carriedTo || inFlight.has(`to:${r.id}`) || r.status !== "done" || "group" in r.from) continue; // 그룹 답은 그룹 방에 있음(#1432 리뷰)
+      if (r.carriedTo || inFlight.has(`to:${r.id}`) || r.status !== "done" || "group" in r.from || "slack" in r.from) continue; // 그룹·Slack 답은 그쪽에 있음(#1432 리뷰, #1434)
       const body = r.kind === "status" ? r.text : r.result ?? "";
       if (!body) continue;
       rows.push({ bot: me, r, side: "to", line: r.kind === "status" ? `- ${JSON.stringify(r.from.name)} told you (${hhmm(r.at)}): ${JSON.stringify(body.replace(/\s+/g, " ").slice(0, PER))}` : `- you answered ${JSON.stringify(r.from.name)}'s ${r.kind} in a separate chat (${hhmm(r.endedAt ?? now)}): ${JSON.stringify(body.replace(/\s+/g, " ").slice(0, PER))}` });
