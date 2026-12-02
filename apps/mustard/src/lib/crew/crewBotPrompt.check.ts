@@ -40,4 +40,7 @@ assert.ok(sp.includes("## Skills") && sp.includes('- release-notes: "How we writ
 sp = botSystemPrompt(bot.home, false, "/tmp/some-repo")!;
 assert.ok(sp.includes(`(${join(bot.home, "skills", "release-notes", "SKILL.md")})`), "레포 대화는 절대 경로");
 assert.ok(!buildBotPrompt({ name: "R", about: "", memory: "", firstRun: false }).includes("## Skills"), "스킬 없으면 칸 없음");
+// 워커(#1430) — 레포 대화에만, 자기 id로
+assert.ok(sp.includes("## Workers") && sp.includes(`crew_add_task with role ${JSON.stringify(bot.id)}`), "레포 대화엔 워커 안내");
+assert.ok(!botSystemPrompt(bot.home, false)!.includes("## Workers"), "Home Chat엔 없음");
 console.log("crewBotPrompt OK");
