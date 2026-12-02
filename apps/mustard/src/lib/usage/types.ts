@@ -15,6 +15,9 @@ export type ProviderUsage = {
   fableWeekly?: UsageWindow | null; // Claude 전용
   needsRefresh?: boolean; // Grok 전용 — 토큰 stale = "터미널서 grok 한번 돌려 갱신"(재로그인 아님)
   signedIn?: boolean;     // Grok 전용 — 로그인은 됐으나 노출할 한도 없음(무료 계정). "로그인 안 됨"과 구분
+  stale?: boolean;        // #1444 지금 못 불러와 마지막 성공 값을 보여 줌(429·5xx·네트워크)
+  code?: string;          // #1444 실패 이유(http-429·network·shape·cooling 등) — 화면에 작게
+  keys?: string[];        // #1444 code=shape일 때 응답 맨 위 칸 이름(값 없음) — 응답 모양이 바뀌었는지 보려고
 };
 
 // grok?는 옵셔널 — 앱 재시작 전 옛 main(#874 이전)은 claude/codex만 반환. 소비부는 data.grok 존재 확인 필수.

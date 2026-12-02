@@ -48,13 +48,22 @@ function mapWindow(raw, windowMinutes) {
   return { usedPercent: Math.min(100, Math.max(0, pct)), windowMinutes, resetsAt, resetLabel: resetLabel(resetsAt) };
 }
 
+// Retry-After — 초 또는 HTTP 날짜. 못 읽거나 음수면 null(#1444 리뷰)
+function retryAfterSec(v) {
+  if (!v) return null;
+  const n = Number(v);
+  if (Number.isFinite(n)) return n > 0 ? n : null;
+  const at = Date.parse(v);
+  return Number.isFinite(at) && at > Date.now() ? Math.ceil((at - Date.now()) / 1000) : null;
+}
+
 // Electron net.fetch — main에서 OS 프록시/인증서 스택 사용(Node 전역 fetch보다 견고). app ready 후 호출됨.
 async function fetchJson(url, headers) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
   try {
     const res = await net.fetch(url, { headers, signal: ctrl.signal });
-    if (!res.ok) return { error: `http-${res.status}` };
+    if (!res.ok) return { error: `http-${res.status}`, retryAfter: retryAfterSec(res.headers?.get?.("retry-after")) };
     return { data: await res.json() };
   } catch {
     return { error: "network" };
@@ -64,10 +73,14 @@ async function fetchJson(url, headers) {
 }
 
 function extractClaudeAccessToken(raw) {
+  return extractClaudeCred(raw)?.token ?? null;
+}
+// 토큰 + 만료 시각(expiresAt, ms) — 만료 여부로 파일·키체인 중 고름(#1444)
+function extractClaudeCred(raw) {
   try {
-    const j = JSON.parse(raw);
-    const tok = j?.claudeAiOauth?.accessToken;
-    return typeof tok === "string" && tok.trim() ? tok : null;
+    const o = JSON.parse(raw)?.claudeAiOauth;
+    const tok = o?.accessToken;
+    return typeof tok === "string" && tok.trim() ? { token: tok, expiresAt: typeof o.expiresAt === "number" ? o.expiresAt : null } : null;
   } catch {
     return null;
   }
@@ -85,13 +98,22 @@ async function readClaudeTokenFromKeychain() {
   }
 }
 
-async function readClaudeToken() {
-  try {
-    const raw = await readFile(join(homedir(), ".claude", ".credentials.json"), "utf8");
-    const fromFile = extractClaudeAccessToken(raw);
-    if (fromFile) return fromFile;
-  } catch { /* 파일 없음 → 키체인 시도 */ }
-  return readClaudeTokenFromKeychain();
+// 토큰 후보 — 파일 토큰이 만료됐으면(Claude Code가 새 토큰을 키체인에만 둔 경우) 키체인 먼저(#1444). 401이면 다음 후보로.
+const kcMemo = { token: null, at: 0 };
+// 후보는 "부르면 토큰을 주는 함수" — 키체인은 파일 토큰이 없거나 만료됐을 때, 또는 401일 때만 읽음(매번 security를 띄우지 않게, 리뷰)
+async function claudeTokenCandidates() {
+  let file = null;
+  try { file = extractClaudeCred(await readFile(join(homedir(), ".claude", ".credentials.json"), "utf8")); } catch { /* 파일 없음 */ }
+  const kc = async () => { // 키체인 기억은 "쉬는 중"에만 씀 — 쉬는 동안 폴링마다 security를 띄우지 않게. 평소엔 늘 새로 읽음(로그아웃이 바로 보이게, 리뷰)
+    // 한계: 429로 쉬는 중에 로그아웃하면 최대 5분은 옛 값이 "잠시 전 값(cooling)"으로 남음 — 키체인을 매번 읽는 비용과 바꾼 것
+    if (kcMemo.at && Date.now() < claudeMemo.until && Date.now() - kcMemo.at < 5 * 60_000) return kcMemo.token;
+    const tok = await readClaudeTokenFromKeychain();
+    kcMemo.token = tok; kcMemo.at = tok ? Date.now() : 0; // 없음은 기억 안 함 — 새로 로그인하면 바로 보이게(리뷰)
+    return tok;
+  };
+  const fromFile = async () => file?.token ?? null;
+  const expired = file?.expiresAt != null && file.expiresAt < Date.now();
+  return !file || expired ? [kc, fromFile] : [fromFile, kc];
 }
 
 // 401/403 = 인증 만료·무효 → "로그인 필요"(unavailable), 그 외 = error.
@@ -99,36 +121,68 @@ function statusForError(error) {
   return error === "http-401" || error === "http-403" ? "unavailable" : "error";
 }
 
-// Fable은 top-level 필드가 아니라 limits[] 배열의 weekly_scoped 항목(scope.model.display_name="Fable").
-// 비활성(is_active=false)이어도 percent/resets_at를 가지므로 그대로 노출.
-function fableFromLimits(data) {
+// limits[] 배열(#1444) — 세션(5시간)·주간·Fable이 이 배열로 옮겨 간 응답도 읽음.
+// 항목: { kind, percent, resets_at, scope?: { model?: { display_name } } }. 모델 범위가 있으면 그 모델 것(Fable),
+// 없으면 kind 이름(five_hour·session·seven_day·weekly)으로 세션/주간을 가름. 모르는 kind는 버림.
+function windowsFromLimits(data) {
   const limits = Array.isArray(data.limits) ? data.limits : [];
-  const f = limits.find(
-    (l) => l && l.kind === "weekly_scoped" && String(l.scope?.model?.display_name ?? "").trim().toLowerCase() === "fable",
-  );
-  if (!f || typeof f.percent !== "number") return null;
-  return mapWindow({ used_percentage: f.percent, resets_at: f.resets_at }, 10080);
+  const out = { session: null, weekly: null, fableWeekly: null };
+  for (const l of limits) {
+    if (!l || typeof l.percent !== "number") continue;
+    const kind = String(l.kind ?? "").toLowerCase();
+    const model = String(l.scope?.model?.display_name ?? "").trim().toLowerCase();
+    const weeklyKind = /^(seven_day|weekly|weekly_scoped|week)$/.test(kind);
+    if (model) { if (model === "fable" && weeklyKind && !out.fableWeekly) out.fableWeekly = mapWindow({ used_percentage: l.percent, resets_at: l.resets_at }, 10080); continue; } // 모델 범위는 주간만(리뷰)
+    if (/^(five_hour|session)$/.test(kind) && !out.session) out.session = mapWindow({ used_percentage: l.percent, resets_at: l.resets_at }, 300);
+    else if (/^(seven_day|weekly)$/.test(kind) && !out.weekly) out.weekly = mapWindow({ used_percentage: l.percent, resets_at: l.resets_at }, 10080); // 이름이 정확히 맞을 때만(weekly_opus 등 오인 안 함, 리뷰)
+  }
+  return out;
 }
 
-async function fetchClaudeUsage() {
-  const token = await readClaudeToken();
-  if (!token) return { provider: "claude", status: "unavailable" };
-  const { data, error } = await fetchJson(CLAUDE_OAUTH_USAGE_URL, {
-    Authorization: `Bearer ${token}`,
-    "anthropic-beta": "oauth-2025-04-20",
-    "User-Agent": "claude-code/2.1.0",
-  });
-  if (error) return { provider: "claude", status: statusForError(error) };
-  if (!data) return { provider: "claude", status: "error" };
-  // Fable 주간: limits[] 스코프 항목 우선, 없으면 옛 top-level 필드명 폴백.
-  const fableWeekly = fableFromLimits(data) ?? mapWindow(data.fable_weekly, 10080) ?? mapWindow(data.fable_seven_day, 10080) ?? mapWindow(data.seven_day_fable, 10080) ?? null;
-  return {
-    provider: "claude",
-    status: "ok",
-    session: mapWindow(data.five_hour, 300),
-    weekly: mapWindow(data.seven_day, 10080),
-    fableWeekly,
-  };
+// 마지막 성공 값·쉬는 시각 — 429·5xx·네트워크면 마지막 값을 "잠시 전 값"(stale)으로, Retry-After까지 다시 안 물음(#1444)
+const claudeMemo = { last: null, until: 0, inflight: null }; // inflight = 묻는 중이면 같은 결과를 나눠 씀(겹친 호출이 같이 429를 맞지 않게, 리뷰)
+let deps = { fetchJson: (...a) => fetchJson(...a), tokens: () => claudeTokenCandidates(), now: () => Date.now() };
+const COOL_MS = 5 * 60_000; // 429인데 Retry-After가 없을 때
+
+function fetchClaudeUsage() {
+  claudeMemo.inflight ??= fetchClaudeOnce().finally(() => { claudeMemo.inflight = null; });
+  return claudeMemo.inflight;
+}
+async function fetchClaudeOnce() {
+  const now = deps.now();
+  const keep = (code) => (claudeMemo.last ? { ...claudeMemo.last, stale: true, code } : { provider: "claude", status: "error", code });
+  const forget = () => { claudeMemo.last = null; claudeMemo.until = 0; kcMemo.at = 0; }; // 로그아웃·401이면 옛 계정 값을 남기지 않음(리뷰)
+  const getters = await deps.tokens();
+  if (now < claudeMemo.until) { // 쉬는 중에도 로그아웃(토큰 없음)이면 옛 값을 지움(리뷰)
+    for (const get of getters) if (await get()) return keep("cooling");
+    forget(); return { provider: "claude", status: "unavailable" };
+  }
+  let res = null, tried = new Set();
+  for (const get of getters) { // 401·403이면 다음 토큰(파일이 낡았을 수 있음)
+    const token = await get();
+    if (!token || tried.has(token)) continue;
+    tried.add(token);
+    res = await deps.fetchJson(CLAUDE_OAUTH_USAGE_URL, { Authorization: `Bearer ${token}`, "anthropic-beta": "oauth-2025-04-20", "User-Agent": "claude-code/2.1.0" });
+    if (!(res.error === "http-401" || res.error === "http-403")) break;
+  }
+  if (!res) { forget(); return { provider: "claude", status: "unavailable" }; }
+  const { data, error, retryAfter } = res;
+  if (error) {
+    if (statusForError(error) === "unavailable") { forget(); return { provider: "claude", status: "unavailable", code: error }; } // forget이 키체인 기억도 지움(새로 로그인했을 수 있음)
+    // 쉬기는 429(서버가 정한 시간, 없으면 5분)·5xx(1분)만 — 네트워크 끊김은 바로 다시 물어도 됨(리뷰)
+    if (error === "http-429") claudeMemo.until = now + (retryAfter ? Math.min(3600, retryAfter) * 1000 : COOL_MS);
+    else if (/^http-5/.test(error)) claudeMemo.until = now + 60_000;
+    return keep(error);
+  }
+  if (!data || typeof data !== "object") return keep("shape");
+  const lim = windowsFromLimits(data);
+  const session = mapWindow(data.five_hour, 300) ?? lim.session;
+  const weekly = mapWindow(data.seven_day, 10080) ?? lim.weekly;
+  const fableWeekly = lim.fableWeekly ?? mapWindow(data.fable_weekly, 10080) ?? mapWindow(data.fable_seven_day, 10080) ?? mapWindow(data.seven_day_fable, 10080) ?? null;
+  if (!session && !weekly && !fableWeekly) return { provider: "claude", status: "error", code: "shape", keys: Object.keys(data).slice(0, 12) }; // 읽을 칸이 없음 — 칸 이름만(값 없음) 알려 원인을 보게
+  const out = { provider: "claude", status: "ok", session, weekly, fableWeekly };
+  claudeMemo.last = out; claudeMemo.until = 0;
+  return out;
 }
 
 async function readCodexAuth() {
@@ -260,4 +314,4 @@ async function getProviderUsage() {
   return { claude, codex, grok };
 }
 
-module.exports = { getProviderUsage };
+module.exports = { getProviderUsage, _claude: { fetchClaudeUsage, windowsFromLimits, setDeps: (d) => { deps = { ...deps, ...d }; claudeMemo.last = null; claudeMemo.until = 0; claudeMemo.inflight = null; kcMemo.at = 0; } } };
