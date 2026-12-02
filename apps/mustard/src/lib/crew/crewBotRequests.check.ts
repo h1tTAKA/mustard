@@ -52,4 +52,16 @@ for (let i = 0; i < BOT_PER_HOUR - 2; i++) sendRequest({ to: b, from: { bot: a }
 assert.throws(() => sendRequest({ to: b, from: { bot: a }, kind: "status", text: "too many" }, now + 30), /paused/);
 assert.ok(sendRequest({ to: b, from: { bot: a }, kind: "status", text: "later" }, now + 3600_000 + 30), "한 시간 지나면 다시");
 assert.ok(sendRequest({ to: a, from: { bot: b }, kind: "status", text: "other way" }, now + 30), "받는 봇마다 따로 셈");
+const c = made("Docs Bot");
+assert.ok(sendRequest({ to: b, from: { bot: c }, kind: "status", text: "from c" }, now + 31), "보낸이마다 따로 셈");
+
+// 오래된 것 밀어내기 — 진행 중·안 전한 답은 남김
+const run = sendRequest({ to: c, from: { term: "/t" }, kind: "question", text: "keep me" }, now);
+for (let i = 0; i < 150; i++) sendRequest({ to: c, from: { term: `/t${i}` }, kind: "status", text: `n${i}` }, now + i);
+let ids = listRequests(c).map((r) => r.id);
+assert.ok(ids.includes(run.id) && ids.length === 151, "전 안 된 알림·진행 중은 안 밀림");
+takeRequestHeader(botHome(c), now + 200)!.mark();
+sendRequest({ to: c, from: { term: "/u" }, kind: "status", text: "new" }, now + 201);
+ids = listRequests(c).map((r) => r.id);
+assert.ok(ids.includes(run.id) && ids.length === 100, "전한 끝난 것부터 밀어 100개");
 console.log("crewBotRequests OK");

@@ -2,7 +2,7 @@
 // 요청 = 보낸이(봇 또는 터미널 에이전트) · 종류(question 묻기 / handoff 넘기기 / status 알림) · 글.
 // question·handoff는 받는 봇 폴더의 따로 된 요청 대화에서 돎(실행은 crewBotScheduler) — 끝나면 결과를 여기 남김.
 // status는 실행 없이 바로 끝(글 = 결과). 봇은 주인 다음 메시지 머리말로 받음(자동화 결과와 같은 길).
-// 폭주 막기: 같은 보낸이→받는이 진행 중 1개, 받는 봇 기준 한 시간에 봇에게서 6개·터미널에서 20개.
+// 폭주 막기: 같은 보낸이→받는이 진행 중 1개, 같은 보낸이→받는이 한 시간에 봇 6개·터미널 20개.
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
@@ -57,13 +57,23 @@ export function sendRequest(o: { to: unknown; from: { bot?: string; term?: strin
   const s = read(target.id);
   const key = fromKey(from);
   if (o.kind !== "status" && s.items.some((r) => r.status === "running" && fromKey(r.from) === key)) throw new Error(`your earlier request to ${target.name} is still running — wait for it (bot_requests)`);
-  const recent = s.items.filter((r) => r.at > now - HOUR && ("bot" in from ? "bot" in r.from : "term" in r.from)).length;
-  if ("bot" in from && recent >= BOT_PER_HOUR) throw new Error(`paused: ${target.name} got ${BOT_PER_HOUR} requests from bots this hour — tell your owner instead of handing off again`);
-  if ("term" in from && recent >= TERM_PER_HOUR) throw new Error(`paused: ${target.name} got ${TERM_PER_HOUR} requests from terminals this hour`);
+  const recent = s.items.filter((r) => r.at > now - HOUR && fromKey(r.from) === key).length; // 보낸이마다(한 봇이 시끄러워도 다른 봇은 막지 않게, 리뷰)
+  if ("bot" in from && recent >= BOT_PER_HOUR) throw new Error(`paused: ${target.name} got ${BOT_PER_HOUR} requests from you this hour — tell your owner instead of handing off again`);
+  if ("term" in from && recent >= TERM_PER_HOUR) throw new Error(`paused: ${target.name} got ${TERM_PER_HOUR} requests from this terminal this hour`);
   const r: Request = { id: randomUUID().slice(0, 8), from, kind: o.kind as Kind, text, at: now, status: o.kind === "status" ? "done" : "running", ...(o.kind === "status" ? { endedAt: now } : {}) };
-  s.items = [...s.items, r].slice(-KEEP);
+  s.items = trim([...s.items, r]);
   write(target.id, s);
   return { ...r, to: target.id };
+}
+
+// 최근 KEEP개 — 진행 중·아직 안 전한 답은 남김(밀려나면 끝나도 노트·답이 사라짐, 리뷰). 그래도 3배를 넘으면 오래된 끝난 것부터.
+const delivered = (r: Request) => r.status !== "running" && !!r.carriedTo && (!("bot" in r.from) || r.kind === "status" || !!r.carriedFrom);
+function trim(items: Request[]): Request[] {
+  let over = items.length - KEEP;
+  if (over > 0) items = items.filter((r) => !(over > 0 && delivered(r) && over-- > 0));
+  over = items.length - KEEP * 3;
+  if (over > 0) items = items.filter((r) => !(over > 0 && r.status !== "running" && over-- > 0));
+  return items;
 }
 
 function mutate(bot: string, id: string, f: (r: Request) => void): Request | null {
