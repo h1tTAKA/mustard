@@ -48,7 +48,7 @@ function WinRow({ label, w }: { label: string; w: UsageWindow | null | undefined
 }
 
 // provider 한 블록 — 아이콘+이름 + 윈도우들 또는 상태 메시지.
-function ProviderBlock({ u, name, Icon, t }: { u: ProviderUsage; name: string; Icon: typeof IconSparkles; t: (k: string) => string }) {
+function ProviderBlock({ u, name, Icon, t }: { u: ProviderUsage; name: string; Icon: typeof IconSparkles; t: (k: string, v?: Record<string, string | number>) => string }) {
   const hasWindows = u.status === "ok" && (u.session || u.weekly || u.monthly || u.fableWeekly);
   // 상태 메시지 — Grok stale는 "grok 한번 돌려 갱신"(needsRefresh), 로그인됐으나 무료라 한도 없음(signedIn),
   // 로그인 안 됨(unavailable), 그 외 에러.
@@ -68,9 +68,13 @@ function ProviderBlock({ u, name, Icon, t }: { u: ProviderUsage; name: string; I
           <WinRow label={t("usage.weekly")} w={u.weekly} />
           <WinRow label={t("usage.monthly")} w={u.monthly} />
           <WinRow label={t("usage.fable")} w={u.fableWeekly} />
+          {u.stale && <p className="text-[10.5px] text-zinc-400 dark:text-zinc-500">{t("usage.stale", { code: u.code ?? "" })}</p>}
         </div>
       ) : (
-        <p className="text-[11px] text-zinc-400 dark:text-zinc-500">{statusMsg}</p>
+        <p className="text-[11px] text-zinc-400 dark:text-zinc-500">
+          {statusMsg}
+          {u.code && <span className="ml-1 font-mono text-[10.5px]">({u.code}{u.keys?.length ? `: ${u.keys.join(", ")}` : ""})</span>}
+        </p>
       )}
     </div>
   );
