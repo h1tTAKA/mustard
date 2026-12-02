@@ -166,7 +166,7 @@ export function createChat(root: string, provider: ChatProvider, opts: { model?:
   return metaOf(c);
 }
 // 레포 대화 폴더로 안 되는 곳 — /, 홈과 그 위, 시스템 폴더, 홈 바로 아래 숨김 폴더(.ssh 등)와 그 안
-const SYSTEM = ["/bin", "/sbin", "/usr", "/etc", "/var", "/tmp", "/private", "/opt", "/System", "/Library", "/Applications", "/Volumes", "/cores", "/dev"];
+const SYSTEM = ["/bin", "/sbin", "/usr", "/etc", "/var", "/tmp", "/private", "/opt", "/System", "/Library", "/Applications", "/cores", "/dev"];
 function tooBroad(r: string): boolean {
   const home = realpathSync(homedir());
   if (r === "/" || r === home || home.startsWith(`${r}/`)) return true;
