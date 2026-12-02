@@ -35,7 +35,7 @@ export default function HandToBot({ root, tab, agent, pos, onClose }: { root: st
   };
   // 화면 밖으로 안 나가게(좁은 칸·오른쪽 끝 탭)
   const left = typeof window !== "undefined" ? Math.min(pos.x, window.innerWidth - 300) : pos.x;
-  const top = typeof window !== "undefined" ? Math.min(pos.y, window.innerHeight - 320) : pos.y; // 아래 끝 탭에서도 다 보이게(리뷰)
+  const top = typeof window !== "undefined" ? Math.min(pos.y, window.innerHeight - 410) : pos.y; // 아래 끝 탭에서도 다 보이게(봇 목록·도움말 줄바꿈까지 약 400px, 리뷰)
   return (
     <>
       <div className="fixed inset-0 z-40" onClick={onClose} aria-hidden />
