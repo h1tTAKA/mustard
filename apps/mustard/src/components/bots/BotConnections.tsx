@@ -4,10 +4,11 @@ import { useEffect, useState } from "react";
 import { IconBrandGithub, IconCircleCheck, IconCircleDashed, IconAlertTriangle, IconTool } from "@tabler/icons-react";
 import { useT } from "@mustard/core";
 import BotSlack from "./BotSlack";
+import BotTools from "./BotTools";
 
 type Conn = { github: { state: "ok" | "signedOut" | "missing" | "unknown"; account?: string }; linear: "receiving" | "idle"; jira: "receiving" | "idle" };
 
-export default function BotConnections({ provider }: { provider: string }) {
+export default function BotConnections({ provider, botId }: { provider: string; botId?: string }) {
   const t = useT();
   const [c, setC] = useState<Conn | null>(null);
   useEffect(() => {
@@ -29,6 +30,7 @@ export default function BotConnections({ provider }: { provider: string }) {
         gh.state === "ok" ? (gh.account ? t("bots.conn.ghAs", { account: gh.account }) : t("bots.conn.ghOk")) : t(`bots.conn.gh.${gh.state}`), gh.state === "ok" ? "ok" : "warn")}
       {(["linear", "jira"] as const).map((k) => <div key={k}>{line(c[k] === "receiving" ? <IconCircleCheck size={14} stroke={1.8} /> : <IconCircleDashed size={14} stroke={1.8} />, k === "linear" ? "Linear" : "Jira", t(`bots.conn.tracker.${c[k]}`), c[k] === "receiving" ? "ok" : "dim")}</div>)}
       {line(<IconTool size={14} stroke={1.8} />, t("bots.conn.tools"), t("bots.conn.toolsFrom", { agent: provider }), "dim")}
+      {botId && <BotTools key={botId} botId={botId} />}
       <BotSlack />
     </div>
   );
