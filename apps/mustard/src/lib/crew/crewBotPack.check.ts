@@ -61,4 +61,11 @@ assert.ok(readFileSync(join(botHome(si.id), "skills", "release-notes", "SKILL.md
 for (let i = 0; i < 20; i++) { mkdirSync(join(home, "skills", `big${String(i).padStart(2, "0")}`), { recursive: true }); writeFileSync(join(home, "skills", `big${String(i).padStart(2, "0")}`, "SKILL.md"), "- \"quoted\" step\n".repeat(3500)); }
 const bigOut = makePack(bot, { memory: true }, now);
 assert.ok(bigOut.skillsLeft > 0 && Buffer.byteLength(JSON.stringify(bigOut.pack)) <= 1_000_000, `1MB 넘으면 스킬을 빼고 수를 알림: ${bigOut.skillsLeft}`);
+// 웹훅(#1438) — key는 안 실리고 가져오면 새 key
+applyAutomationOp(bot, { op: "add", name: "훅", prompt: "p", when: { kind: "hook" } }, now);
+const hp = makePack(bot, { memory: false }, now).pack;
+assert.ok(!JSON.stringify(hp).match(/"key"/), "key 안 실림");
+const hi = importPack(readPack(JSON.stringify(hp)).pack, {}, now);
+const hw = listAutomations(hi.id).find((a) => a.name === "훅")!.when as { kind: string; key: string };
+assert.ok(hw.kind === "hook" && /^[a-f0-9]{24}$/.test(hw.key), "가져오면 새 key");
 console.log("crewBotPack OK");
