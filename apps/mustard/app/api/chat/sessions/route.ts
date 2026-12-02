@@ -24,7 +24,7 @@ export async function POST(request: Request): Promise<Response> {
   switch (b.op) {
     case "create": {
       if (b.origin === "repo" && crossSite(request)) return Response.json({ ok: false, error: "cross-site" }, { status: 403 });
-      try { return Response.json({ ok: true, chat: createChat(root, asProvider(b.provider), { model: typeof b.model === "string" ? b.model : undefined, effort: typeof b.effort === "number" ? b.effort : undefined, mode: b.mode === "plan" || b.mode === "full" ? b.mode : undefined }) }) }
+      try { return Response.json({ ok: true, chat: createChat(root, asProvider(b.provider), { model: typeof b.model === "string" ? b.model : undefined, effort: typeof b.effort === "number" ? b.effort : undefined, mode: b.mode === "plan" || b.mode === "full" ? b.mode : undefined, ...(b.origin === "repo" && typeof b.cwd === "string" ? { origin: "repo" as const, cwd: b.cwd } : {}) }) }); }
       catch (e) { return Response.json({ ok: false, error: String((e as Error)?.message ?? e) }, { status: 400 }); } // 레포 대화의 틀린 폴더 등
     }
     // #1420 레포 대화 — 이 봇·이 레포의 열린 대화 또는 새로(봇 폴더 root·절대 경로의 있는 폴더만, 아니면 400)

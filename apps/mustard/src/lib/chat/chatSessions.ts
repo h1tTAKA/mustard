@@ -165,6 +165,7 @@ export function createChat(root: string, provider: ChatProvider, opts: { model?:
   persist(c, true);
   return metaOf(c);
 }
+// 한계: 앱이 연 레포 목록과 대조하지 않음(목록은 화면 쪽에 있음) — 같은 앱 화면(crossSite 확인)이 보낸 절대 경로의 있는 폴더면 받음
 function repoDir(root: string, cwd: string): string {
   if (!isBotHome(root) || !isAbsolute(cwd)) throw new Error("repo chats need a bot home and an absolute folder");
   let r: string;
