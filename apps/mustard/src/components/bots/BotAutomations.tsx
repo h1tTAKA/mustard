@@ -21,6 +21,7 @@ function whenText(t: T, w: When): string {
     const src = w.source === "github" ? `GitHub ${w.repo}` : w.source === "linear" ? "Linear" : "Jira";
     return [w.once ? t("bots.auto.ev.wait") : "", src, what, w.source === "github" && w.branch ? w.branch : "", w.contains ? t("bots.auto.ev.contains", { text: w.contains }) : ""].filter(Boolean).join(" · ");
   }
+  if (w.kind === "hook") return t("bots.auto.hook"); // #1438 로컬 웹훅
   const names = t("bots.auto.dayNames").split(",");
   const d = w.days.join("");
   const days = d === "0123456" ? "" : d === "12345" ? t("bots.auto.weekdays") : d === "06" ? t("bots.auto.weekends") : w.days.map((x) => names[x]).join("·");
@@ -87,7 +88,7 @@ export default function BotAutomations({ botId, active, onOpenChat }: { botId: s
   };
 
   const a = open ? items?.find((x) => x.id === open) : undefined;
-  if (a) return <AutomationDetail a={a} onBack={() => setOpen(null)} post={post} onOpenChat={onOpenChat} />;
+  if (a) return <AutomationDetail botId={botId} a={a} onBack={() => setOpen(null)} post={post} onOpenChat={onOpenChat} />;
   if (!items) return error ? <p className="px-4 py-5 text-[12.5px] text-zinc-400 dark:text-zinc-500">{t("bots.auto.loadFailed")}</p> : null;
   if (!items.length) return <p className="px-4 py-5 text-[12.5px] leading-relaxed text-zinc-400 dark:text-zinc-500">{t("bots.auto.empty")}</p>;
   // 켜진 것 먼저(다음 시각 순), 멈춘 것은 아래 이름 순·흐리게
@@ -113,7 +114,7 @@ export default function BotAutomations({ botId, active, onOpenChat }: { botId: s
   );
 }
 
-function AutomationDetail({ a, onBack, post, onOpenChat }: { a: Row; onBack: () => void; post: (b: Record<string, unknown>) => Promise<boolean>; onOpenChat: (chatId: string) => void }) {
+function AutomationDetail({ a, botId, onBack, post, onOpenChat }: { a: Row; botId: string; onBack: () => void; post: (b: Record<string, unknown>) => Promise<boolean>; onOpenChat: (chatId: string) => void }) {
   const t = useT();
   const confirm = useConfirm();
   const [busy, setBusy] = useState(false);
@@ -155,6 +156,7 @@ function AutomationDetail({ a, onBack, post, onOpenChat }: { a: Row; onBack: () 
         </div>
       </div>
       <div className="nunopi-scroll flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-3 py-3">
+        {a.when.kind === "hook" && <HookInfo botId={botId} id={a.id} hookKey={a.when.key} />}
         <section className="flex flex-col gap-1">
           <h3 className="text-[11px] font-medium text-zinc-400 dark:text-zinc-500">{t("bots.auto.prompt")}</h3>
           <p className="whitespace-pre-wrap text-[12px] leading-relaxed text-zinc-700 [overflow-wrap:anywhere] dark:text-zinc-200">{a.prompt}</p>
@@ -182,5 +184,27 @@ function AutomationDetail({ a, onBack, post, onOpenChat }: { a: Row; onBack: () 
         </section>
       </div>
     </div>
+  );
+}
+
+// #1438 웹훅 주소·key·curl 예시 — 같은 컴퓨터에서만(127.0.0.1). key는 기본 가림, [보기]·[복사].
+function HookInfo({ botId, id, hookKey }: { botId: string; id: string; hookKey: string }) {
+  const t = useT();
+  const toast = useToast();
+  const [show, setShow] = useState(false);
+  const url = `${typeof window !== "undefined" ? window.location.origin : "http://127.0.0.1:59720"}/api/crew/bots/hook?bot=${encodeURIComponent(botId)}&id=${encodeURIComponent(id)}`;
+  const curl = `curl -X POST '${url}' -H 'Authorization: Bearer ${hookKey}' -d 'build finished: OK'`;
+  const copy = (v: string) => void navigator.clipboard.writeText(v).then(() => toast(t("bots.auto.hookCopied"), "success"), () => toast(t("bots.auto.hookCopyFailed"), "error"));
+  const btn = "shrink-0 rounded-md px-1.5 py-0.5 text-[11px] font-medium text-mustard-700 transition hover:bg-mustard-500/10 dark:text-mustard-300";
+  return (
+    <section className="flex flex-col gap-1">
+      <h3 className="text-[11px] font-medium text-zinc-400 dark:text-zinc-500">{t("bots.auto.hookTitle")}</h3>
+      <p className="text-[11.5px] leading-snug text-zinc-500 dark:text-zinc-400">{t("bots.auto.hookHelp")}</p>
+      <div className="flex min-w-0 items-center gap-1"><code className="min-w-0 flex-1 truncate font-mono text-[11px] text-zinc-700 dark:text-zinc-200" title={url}>{url}</code><button type="button" className={btn} onClick={() => copy(url)}>{t("bots.auto.hookCopy")}</button></div>
+      <div className="flex min-w-0 items-center gap-1"><code className="min-w-0 flex-1 truncate font-mono text-[11px] text-zinc-700 dark:text-zinc-200">{show ? hookKey : "•".repeat(12)}</code>
+        <button type="button" className={btn} onClick={() => setShow((v) => !v)}>{t(show ? "bots.auto.hookHide" : "bots.auto.hookShow")}</button>
+        <button type="button" className={btn} onClick={() => copy(hookKey)}>{t("bots.auto.hookCopy")}</button></div>
+      <button type="button" className={`${btn} self-start`} onClick={() => copy(curl)}>{t("bots.auto.hookCopyCurl")}</button>
+    </section>
   );
 }
