@@ -171,6 +171,7 @@ function tooBroad(r: string): boolean {
   const home = realpathSync(homedir());
   if (r === "/" || r === home || home.startsWith(`${r}/`)) return true;
   if (SYSTEM.some((d) => r === d || r.startsWith(`${d}/`))) return true;
+  if (r === `${home}/Library` || r.startsWith(`${home}/Library/`)) return true; // 키체인·메일·앱 데이터(리뷰)
   return r.startsWith(`${home}/`) && r.slice(home.length + 1).split("/")[0].startsWith(".");
 }
 // 한계: 앱이 연 레포 목록과 대조하지 않음(목록은 화면 쪽에 있음) — 같은 앱 화면(crossSite 확인)이 보낸 절대 경로의 있는 폴더면 받음
