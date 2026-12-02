@@ -106,8 +106,9 @@ async function claudeTokenCandidates() {
   try { file = extractClaudeCred(await readFile(join(homedir(), ".claude", ".credentials.json"), "utf8")); } catch { /* 파일 없음 */ }
   const kc = async () => { // 키체인은 5분 기억 — 쉬는 중 확인·폴링마다 security를 띄우지 않게(리뷰)
     if (kcMemo.at && Date.now() - kcMemo.at < 5 * 60_000) return kcMemo.token;
-    kcMemo.token = await readClaudeTokenFromKeychain(); kcMemo.at = Date.now();
-    return kcMemo.token;
+    const tok = await readClaudeTokenFromKeychain();
+    kcMemo.token = tok; kcMemo.at = tok ? Date.now() : 0; // 없음은 기억 안 함 — 새로 로그인하면 바로 보이게(리뷰)
+    return tok;
   };
   const fromFile = async () => file?.token ?? null;
   const expired = file?.expiresAt != null && file.expiresAt < Date.now();
@@ -149,7 +150,7 @@ function fetchClaudeUsage() {
 async function fetchClaudeOnce() {
   const now = deps.now();
   const keep = (code) => (claudeMemo.last ? { ...claudeMemo.last, stale: true, code } : { provider: "claude", status: "error", code });
-  const forget = () => { claudeMemo.last = null; claudeMemo.until = 0; }; // 로그아웃·401이면 옛 계정 값을 남기지 않음(리뷰)
+  const forget = () => { claudeMemo.last = null; claudeMemo.until = 0; kcMemo.at = 0; }; // 로그아웃·401이면 옛 계정 값을 남기지 않음(리뷰)
   const getters = await deps.tokens();
   if (now < claudeMemo.until) { // 쉬는 중에도 로그아웃(토큰 없음)이면 옛 값을 지움(리뷰)
     for (const get of getters) if (await get()) return keep("cooling");
@@ -166,7 +167,7 @@ async function fetchClaudeOnce() {
   if (!res) { forget(); return { provider: "claude", status: "unavailable" }; }
   const { data, error, retryAfter } = res;
   if (error) {
-    if (statusForError(error) === "unavailable") { forget(); kcMemo.at = 0; return { provider: "claude", status: "unavailable", code: error }; } // 다음엔 키체인을 다시 읽음(새로 로그인했을 수 있음)
+    if (statusForError(error) === "unavailable") { forget(); return { provider: "claude", status: "unavailable", code: error }; } // forget이 키체인 기억도 지움(새로 로그인했을 수 있음)
     // 쉬기는 429(서버가 정한 시간, 없으면 5분)·5xx(1분)만 — 네트워크 끊김은 바로 다시 물어도 됨(리뷰)
     if (error === "http-429") claudeMemo.until = now + (retryAfter ? Math.min(3600, retryAfter) * 1000 : COOL_MS);
     else if (/^http-5/.test(error)) claudeMemo.until = now + 60_000;
@@ -312,4 +313,4 @@ async function getProviderUsage() {
   return { claude, codex, grok };
 }
 
-module.exports = { getProviderUsage, _claude: { fetchClaudeUsage, windowsFromLimits, setDeps: (d) => { deps = { ...deps, ...d }; claudeMemo.last = null; claudeMemo.until = 0; claudeMemo.inflight = null; } } };
+module.exports = { getProviderUsage, _claude: { fetchClaudeUsage, windowsFromLimits, setDeps: (d) => { deps = { ...deps, ...d }; claudeMemo.last = null; claudeMemo.until = 0; claudeMemo.inflight = null; kcMemo.at = 0; } } };
