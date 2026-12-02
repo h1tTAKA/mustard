@@ -104,8 +104,8 @@ const kcMemo = { token: null, at: 0 };
 async function claudeTokenCandidates() {
   let file = null;
   try { file = extractClaudeCred(await readFile(join(homedir(), ".claude", ".credentials.json"), "utf8")); } catch { /* 파일 없음 */ }
-  const kc = async () => { // 키체인은 5분 기억 — 쉬는 중 확인·폴링마다 security를 띄우지 않게(리뷰)
-    if (kcMemo.at && Date.now() - kcMemo.at < 5 * 60_000) return kcMemo.token;
+  const kc = async () => { // 키체인 기억은 "쉬는 중"에만 씀 — 쉬는 동안 폴링마다 security를 띄우지 않게. 평소엔 늘 새로 읽음(로그아웃이 바로 보이게, 리뷰)
+    if (kcMemo.at && Date.now() < claudeMemo.until && Date.now() - kcMemo.at < 5 * 60_000) return kcMemo.token;
     const tok = await readClaudeTokenFromKeychain();
     kcMemo.token = tok; kcMemo.at = tok ? Date.now() : 0; // 없음은 기억 안 함 — 새로 로그인하면 바로 보이게(리뷰)
     return tok;
