@@ -187,5 +187,17 @@ const { createCrewControl, repoOf, botOf } = require("./crew-control.cjs");
   assert.ok((await pc.call("bot_ask", { bot: "rev", kind: "status", text: "x" }, join(wt, "x"))).isError, "크루 작업 폴더 거절");
   assert.strictEqual(pcalls.length, 0);
 
+  // 새 봇 제안(#1426) — 봇 폴더에서만, 정한 칸만(op·bot 못 바꿈)
+  const ocalls = [];
+  const oc = createCrewControl({ appBase: () => base, uiToken: "SECRET", fetch: async (url, init) => {
+    ocalls.push({ url: url.replace(base, ""), body: init.body && JSON.parse(init.body) });
+    return { ok: true, status: 200, json: async () => ({ ok: true, offer: { id: "o1", name: "Docs" } }) };
+  } });
+  r = JSON.parse((await oc.call("bot_offer", { name: "Docs", purpose: "p", does: "d", op: "create", bot: "other", id: "x" }, relbot)).content[0].text);
+  assert.ok(r.id === "o1");
+  assert.deepStrictEqual(ocalls[0], { url: "/api/crew/bots/offers", body: { name: "Docs", purpose: "p", does: "d", bot: "rel", op: "add" } });
+  assert.ok((await oc.call("bot_offer", { name: "x", purpose: "p" }, repo)).isError, "봇 폴더 밖 거절");
+  assert.strictEqual(ocalls.length, 1);
+
   console.log("crew-control ok");
 })().catch((e) => { console.error(e); process.exit(1); });

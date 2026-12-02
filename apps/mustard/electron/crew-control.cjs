@@ -7,7 +7,7 @@
 // 대화방 답글(replyTo)은 안 엶 — 서버가 답글을 관문 결정(질문 답·막힘 재시작·반려)으로 처리해서(리뷰).
 // bot_item_*(#1404) — 봇 대화에서 그 봇의 할 일 티켓만. 봇 = cwd 실경로가 봇 폴더(botsDir 바로 아래)일 때 그 폴더 이름. 아니면 거부.
 //  한계: cwd를 속이면 다른 봇 티켓을 고칠 수 있음 — 열린 건 티켓 만들기·상태·댓글뿐(삭제 없음).
-// bot_list·bot_ask·bot_requests(#1424) — 어디서나(봇 대화·터미널). 아래 botPeers.
+// bot_list·bot_ask·bot_requests(#1424) — 어디서나(봇 대화·터미널). 아래 botPeers. bot_offer(#1426) — 봇 폴더에서만, 카드만 만듦.
 // bot_automation_*(#1406) — 같은 봇 판정으로 그 봇의 자동화만(목록·만들기·바꾸기·지우기·지금 실행). 시각은 이 컴퓨터 로컬.
 //  자동화 실행 대화도 같은 봇 폴더라 여기선 구분 못 함 — 실행 대화의 만들기·바꾸기·돌리기는 앱 권한 단계(chatSessions ask)가 거절.
 const { existsSync, realpathSync } = require("node:fs");
@@ -122,6 +122,12 @@ function createCrewControl({ appBase, uiToken, fetch = globalThis.fetch }) {
     if (PEERS.has(tool)) return botPeers(tool, args, cwd);
     const bot = botOf(cwd);
     if (!bot) return fail("Bot tools work only in a bot's Home Chat (its home folder).");
+    if (tool === "bot_offer") { // #1426 새 봇 제안 — 카드만(만들기는 주인이 앱에서)
+      try {
+        const { offer } = await api("POST", "/api/crew/bots/offers", { ...pick(args, ["name", "purpose", "watches", "does", "reports"]), bot, op: "add" });
+        return text({ id: offer.id, name: offer.name, note: "Your owner sees a card in this chat and decides. Don't ask again unless they bring it up." });
+      } catch (e) { return fail(`Offer error: ${String(e?.message || e)}`); }
+    }
     return tool.startsWith("bot_automation_") ? botAutomations(tool, args, bot) : botItems(tool, args, cwd);
   }
 
