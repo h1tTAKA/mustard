@@ -8,7 +8,7 @@ import { IconChevronLeft } from "@tabler/icons-react";
 import { getSetting, useT, CHATKEYS, CHAT_DEFAULTS } from "@mustard/core";
 import ChatSession from "@/components/workspace/ChatSession";
 import { PROVIDERS, post, type AppCommand, type Meta } from "@/components/workspace/ChatComposer";
-import type { Bot } from "./useBots";
+import { botDesc, botName, type Bot } from "./useBots";
 
 // 같은 봇 폴더를 동시에 열면(개발 모드 이펙트 두 번·빠른 봇 전환) 대화가 둘 생기지 않게 진행 중인 열기를 같이 씀
 const opening = new Map<string, Promise<Meta | null>>();
@@ -62,7 +62,8 @@ export default function BotChat({ bot, view, onCloseView, prefill, onPrefillTake
   if (!chat) return <div className="flex-1" />; // 여는 중 — 깜빡임 없게 빈 칸
   return (
     <div className="relative min-h-0 flex-1 bg-white dark:bg-[var(--s-pane)]">
-      <ChatSession key={chat.id} root={bot.home} meta={chat} providers={PROVIDERS} onMeta={(m) => setChat((c) => (c && c.id === chat.id ? { ...c, ...m } : c))} onAppCommand={appCommand} prefill={prefill} onPrefillTaken={onPrefillTaken} />
+      <ChatSession key={chat.id} root={bot.home} meta={chat} providers={PROVIDERS} onMeta={(m) => setChat((c) => (c && c.id === chat.id ? { ...c, ...m } : c))} onAppCommand={appCommand} prefill={prefill} onPrefillTaken={onPrefillTaken}
+        emptyText={{ title: t("bots.chat.emptyTitle", { name: botName(t, bot) }), sub: botDesc(t, bot) || t("bots.chat.emptySub") }} />
     </div>
   );
 }
