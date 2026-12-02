@@ -44,7 +44,8 @@ export function addOffer(bot: string, o: Record<string, unknown>, now = Date.now
   if (s.items.filter((x) => x.state === "open").length >= OPEN_MAX) throw new Error(`you already have ${OPEN_MAX} open offers — wait for your owner to answer them`);
   const same = (x: Offer) => x.name.toLowerCase() === name.toLowerCase();
   if (s.items.some((x) => x.state === "open" && same(x))) throw new Error("you already offered a bot with that name");
-  if (s.items.some((x) => x.state === "dismissed" && same(x) && (x.decidedAt ?? 0) > now - 30 * 86_400_000)) throw new Error("your owner passed on that bot recently — don't offer it again unless they ask");
+  if ([...listBots(), ...listRoles()].some((b) => (b.name || b.id).toLowerCase() === name.toLowerCase())) throw new Error("a bot with that name already exists — call bot_list"); // 미리 거절(nameTaken 카드가 되풀이되지 않게, 리뷰)
+  if (s.items.some((x) => (x.state === "dismissed" || x.state === "nameTaken") && same(x) && (x.decidedAt ?? 0) > now - 30 * 86_400_000)) throw new Error("your owner passed on that bot recently — don't offer it again unless they ask");
   const offer: Offer = { id: randomUUID().slice(0, 8), name, purpose, ...(watches ? { watches } : {}), ...(does ? { does } : {}), ...(reports ? { reports } : {}), at: now, state: "open" };
   s.items = [...s.items, offer];
   const open = s.items.filter((x) => x.state === "open"), done = s.items.filter((x) => x.state !== "open");
@@ -77,6 +78,6 @@ export function decideOffer(bot: string, id: string, op: "create" | "dismiss", n
     writeFileSync(join(botHome(made.id), "ABOUT.md"), aboutOf(o));
     o.state = "created"; o.botId = made.id; o.decidedAt = now;
     write(bot, s); // 기록을 못 남기면 봇도 되돌림 — 남기면 다시 눌렀을 때 nameTaken이 되고 [열기]도 없음(리뷰)
-  } catch (e) { try { applyBotOp({ op: "delete", id: made.id }); } catch { /* 아래 오류만 */ } throw e; } // 반쯤 만든 봇을 남기지 않음(H9와 같은 규칙)
+  } catch (e) { try { applyBotOp({ op: "delete", id: made.id }); } catch { /* 아래 오류만 */ } throw e; } // 반쯤 만든 봇을 남기지 않음(H9와 같은 규칙). 한계: 기록·되돌리기가 둘 다 실패하면 봇이 남고 카드는 다음에 nameTaken
   return o;
 }

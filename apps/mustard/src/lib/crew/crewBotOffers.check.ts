@@ -33,7 +33,9 @@ assert.throws(() => decideOffer(me, o.id, "create"), /already created/);
 assert.throws(() => decideOffer(me, o.id, "dismiss"), /already created/);
 
 // 이름이 이미 있으면 nameTaken(봇 안 만듦) → 괜찮아요는 됨
-const t = addOffer(me, { name: "Review Bot", purpose: "dup" });
+assert.throws(() => addOffer(me, { name: "review bot", purpose: "dup" }), /already exists/, "있는 이름은 제안부터 거절");
+const t = addOffer(me, { name: "Later Bot", purpose: "dup" });
+applyBotOp({ op: "create", name: "Later Bot", mission: "made by hand meanwhile" });
 const n0 = listBots().length;
 assert.strictEqual(decideOffer(me, t.id, "create").state, "nameTaken");
 assert.strictEqual(listBots().length, n0);
