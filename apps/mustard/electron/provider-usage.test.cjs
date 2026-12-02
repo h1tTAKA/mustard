@@ -46,6 +46,15 @@ const { _claude } = require("./provider-usage.cjs");
   r = await _claude.fetchClaudeUsage();
   assert.ok(r.status === "error" && !r.stale && r.code === "http-429", "401 뒤엔 옛 값 없음");
 
+  // 쉬는 중 로그아웃 → 옛 값 지움
+  let toks = ["A"];
+  _claude.setDeps({ now: () => t, tokens: async () => toks.map((x) => async () => x), fetchJson: async () => replies.shift() });
+  replies = [{ data: { five_hour: { utilization: 50 } } }, { error: "http-429", retryAfter: 600 }];
+  await _claude.fetchClaudeUsage(); await _claude.fetchClaudeUsage();
+  toks = [];
+  r = await _claude.fetchClaudeUsage();
+  assert.ok(r.status === "unavailable" && !r.stale, "쉬는 중 로그아웃이면 옛 값 없음");
+
   // 네트워크 끊김은 쉬지 않음
   set(["A"]); replies = [{ data: { five_hour: { utilization: 1 } } }, { error: "network" }, { data: { five_hour: { utilization: 2 } } }];
   await _claude.fetchClaudeUsage(); await _claude.fetchClaudeUsage();

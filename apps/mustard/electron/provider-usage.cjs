@@ -144,10 +144,14 @@ function fetchClaudeUsage() {
 async function fetchClaudeOnce() {
   const now = deps.now();
   const keep = (code) => (claudeMemo.last ? { ...claudeMemo.last, stale: true, code } : { provider: "claude", status: "error", code });
-  if (now < claudeMemo.until) return keep("cooling");
   const forget = () => { claudeMemo.last = null; claudeMemo.until = 0; }; // 로그아웃·401이면 옛 계정 값을 남기지 않음(리뷰)
+  const getters = await deps.tokens();
+  if (now < claudeMemo.until) { // 쉬는 중에도 로그아웃(토큰 없음)이면 옛 값을 지움(리뷰)
+    for (const get of getters) if (await get()) return keep("cooling");
+    forget(); return { provider: "claude", status: "unavailable" };
+  }
   let res = null, tried = new Set();
-  for (const get of await deps.tokens()) { // 401·403이면 다음 토큰(파일이 낡았을 수 있음)
+  for (const get of getters) { // 401·403이면 다음 토큰(파일이 낡았을 수 있음)
     const token = await get();
     if (!token || tried.has(token)) continue;
     tried.add(token);
