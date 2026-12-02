@@ -388,6 +388,7 @@ async function boot() {
   //  → 기본 세션 창은 앱 주소만 열 것(외부·localhost 링크는 인앱 브라우저나 OS 브라우저로, 리뷰).
   await require("electron").session.defaultSession.cookies.set({ url: base, name: "mustard_ui", value: UI_TOKEN, httpOnly: true, sameSite: "strict" });
   appBase = base; // #765 버퍼 드라이버 POST 대상
+  { const t = slackTokens(); if (t.app && t.bot) slack.start(); } // #1434 저장된 Slack 연결이 있으면 다시 붙음
   writeMcpEndpoint(); // #1070 MCP가 코드그래프 도구를 앱에 물을 주소
   setupClaudeHooks(base, HOOK_TOKEN);
   createWindow(base);
@@ -807,6 +808,22 @@ ipcMain.handle("trackers:connect", async (_e, { provider, token, site, email }) 
   if (cfg) { mkdirSync(app.getPath("userData"), { recursive: true }); writeFileSync(jiraCfgFile(), JSON.stringify(cfg)); }
   return r;
 });
+// Slack(#1434 H14) — Socket Mode. App·Bot 토큰은 키체인(token-slack-app/-bot), 렌더러엔 연결 여부·팀 이름만.
+const slackTokens = () => ({ app: loadHostToken("slack-app"), bot: loadHostToken("slack-bot") });
+const slack = require("./slack.cjs").createSlack({ tokens: slackTokens, appBase: () => appBase, uiToken: UI_TOKEN, log: (m, e) => console.error("[slack]", m, String(e?.message || e)) });
+ipcMain.handle("slack:connect", async (_e, { app: appTok, bot } = {}) => {
+  const a = String(appTok || "").trim(), b = String(bot || "").trim();
+  try { await slack.check(a, b); } catch (e) { return { ok: false, detail: String(e?.message || e).slice(0, 200) }; }
+  const s1 = saveHostToken("slack-app", a);
+  if (!s1.ok) return s1;
+  const s2 = saveHostToken("slack-bot", b);
+  if (!s2.ok) { clearHostToken("slack-app"); return s2; }
+  slack.start();
+  return { ok: true };
+});
+ipcMain.handle("slack:disconnect", () => { slack.stop(); clearHostToken("slack-app"); clearHostToken("slack-bot"); return { ok: true }; });
+ipcMain.handle("slack:status", () => { const t = slackTokens(); return { ok: true, connected: !!(t.app && t.bot), ...slack.status() }; });
+app.on("before-quit", () => slack.stop());
 ipcMain.handle("trackers:disconnect", (_e, { provider }) => { if (["linear", "jira"].includes(provider)) { clearHostToken(provider); if (provider === "jira") rmSync(jiraCfgFile(), { force: true }); } return { ok: true }; });
 // 상태 — 연결 안 됨이면 not-connected, 됐으면 실제 확인(이름·조직)
 ipcMain.handle("trackers:status", async (_e, { provider }) => {

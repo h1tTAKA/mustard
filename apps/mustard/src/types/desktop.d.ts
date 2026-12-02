@@ -69,6 +69,11 @@ interface NunopiDesktopApi {
     syncGet(): Promise<{ start: boolean; pr: boolean; done: boolean }>;
     syncSet(cfg: Partial<{ start: boolean; pr: boolean; done: boolean }>): Promise<{ start: boolean; pr: boolean; done: boolean }>;
   };
+  slack?: { // #1434
+    connect(payload: { app: string; bot: string }): Promise<{ ok: boolean; detail?: string }>;
+    disconnect(): Promise<{ ok: boolean }>;
+    status(): Promise<{ ok: boolean; connected: boolean; status: "off" | "connecting" | "on" | "error"; team: string | null; error: string | null }>;
+  };
   dictation?: {
     available(): Promise<boolean>;
     start(opts: string | { locale: string; device?: string; engine?: "system" | "local"; modelId?: string; language?: string }): Promise<{ ok: boolean; error?: string; engine?: string; id?: number }>;
