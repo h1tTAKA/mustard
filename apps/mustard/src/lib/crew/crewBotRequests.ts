@@ -20,7 +20,7 @@ export type Request = {
 };
 type Store = { items: Request[] };
 
-export const TEXT_MAX = 4000, KEEP = 100, BOT_PER_HOUR = 6, TERM_PER_HOUR = 20;
+export const TEXT_MAX = 4000, KEEP = 100, BOT_PER_HOUR = 6, TERM_PER_HOUR = 20, ALL_PER_HOUR = 60; // ALL = 받는 봇 한 시간 전체(파일이 한 시간 안 것으로 넘치지 않게)
 const RESULT_MAX = 8000, HOUR = 3600_000;
 
 const file = (bot: string) => join(botHome(bot), "requests.json");
@@ -59,6 +59,7 @@ export function sendRequest(o: { to: unknown; from: { bot?: string; term?: strin
   if (o.kind !== "status" && s.items.some((r) => r.status === "running" && fromKey(r.from) === key)) throw new Error(`your earlier request to ${target.name} is still running — wait for it (bot_requests)`);
   const recent = s.items.filter((r) => r.at > now - HOUR && fromKey(r.from) === key).length; // 보낸이마다(한 봇이 시끄러워도 다른 봇은 막지 않게, 리뷰)
   if ("bot" in from && recent >= BOT_PER_HOUR) throw new Error(`paused: ${target.name} got ${BOT_PER_HOUR} requests from you this hour — tell your owner instead of handing off again`);
+  if (s.items.filter((r) => r.at > now - HOUR).length >= ALL_PER_HOUR) throw new Error(`paused: ${target.name} got ${ALL_PER_HOUR} requests this hour — try again later`);
   if ("term" in from && recent >= TERM_PER_HOUR) throw new Error(`paused: ${target.name} got ${TERM_PER_HOUR} requests from this terminal this hour`);
   const r: Request = { id: randomUUID().slice(0, 8), from, kind: o.kind as Kind, text, at: now, status: o.kind === "status" ? "done" : "running", ...(o.kind === "status" ? { endedAt: now } : {}) };
   s.items = trim([...s.items, r], now);
@@ -68,12 +69,12 @@ export function sendRequest(o: { to: unknown; from: { bot?: string; term?: strin
 
 // 최근 KEEP개 — 진행 중·아직 안 전한 답은 남김(밀려나면 끝나도 노트·답이 사라짐, 리뷰). 그래도 3배를 넘으면 오래된 끝난 것부터.
 const delivered = (r: Request) => r.status !== "running" && !!r.carriedTo && (!("bot" in r.from) || r.kind === "status" || !!r.carriedFrom);
-// 지난 한 시간 것도 남김 — 지우면 시간당 상한을 다시 셈(리뷰). 한계: 3배 상한에선 한 시간 안 것도 밀림(그만큼 몰리면 상한이 느슨해짐).
+// 지난 한 시간 것은 늘 남김 — 지우면 시간당 상한을 다시 셈(리뷰). 한 시간 안 것은 전체 60개 상한이라 파일이 그걸로 넘치지 않음.
 function trim(items: Request[], now: number): Request[] {
   let over = items.length - KEEP;
   if (over > 0) items = items.filter((r) => !(over > 0 && delivered(r) && r.at <= now - HOUR && over-- > 0));
   over = items.length - KEEP * 3;
-  if (over > 0) items = items.filter((r) => !(over > 0 && r.status !== "running" && over-- > 0));
+  if (over > 0) items = items.filter((r) => !(over > 0 && r.status !== "running" && r.at <= now - HOUR && over-- > 0));
   return items;
 }
 

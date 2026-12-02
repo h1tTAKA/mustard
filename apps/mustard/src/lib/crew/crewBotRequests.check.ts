@@ -57,12 +57,13 @@ assert.ok(sendRequest({ to: b, from: { bot: c }, kind: "status", text: "from c" 
 
 // 오래된 것 밀어내기 — 진행 중·안 전한 답은 남김
 const run = sendRequest({ to: c, from: { term: "/t" }, kind: "question", text: "keep me" }, now);
-for (let i = 0; i < 150; i++) sendRequest({ to: c, from: { term: `/t${i}` }, kind: "status", text: `n${i}` }, now + i);
+for (let i = 0; i < 150; i++) sendRequest({ to: c, from: { term: `/t${i}` }, kind: "status", text: `n${i}` }, now - 10 * 3600_000 + i * 120_000); // 10~5시간 전, 2분 간격(한 시간 전체 상한 안)
+assert.throws(() => { for (let i = 0; i < 61; i++) sendRequest({ to: a, from: { term: `/flood${i}` }, kind: "status", text: "f" }, now + i); }, /60 requests this hour/, "받는 봇 한 시간 전체 상한");
 let ids = listRequests(c).map((r) => r.id);
 assert.ok(ids.includes(run.id) && ids.length === 151, "전 안 된 알림·진행 중은 안 밀림");
 takeRequestHeader(botHome(c), now + 200)!.mark();
 sendRequest({ to: c, from: { term: "/u" }, kind: "status", text: "new" }, now + 201);
-assert.strictEqual(listRequests(c).length, 152, "한 시간 안 것은 안 밀림(상한 다시 세지 않게)");
+assert.strictEqual(listRequests(c).length, 100, "한 시간 지난 전한 것부터 밀어 100개(진행 중 남음)");
 sendRequest({ to: c, from: { term: "/v" }, kind: "status", text: "later" }, now + 3600_000 + 300);
 ids = listRequests(c).map((r) => r.id);
 assert.ok(ids.includes(run.id) && ids.length === 100, "한 시간 지난 전한 것부터 밀어 100개");
