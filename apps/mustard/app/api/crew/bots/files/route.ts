@@ -41,6 +41,7 @@ export async function GET(request: Request): Promise<Response> {
   let real: string;
   try { real = realpathSync(join(root, path)); } catch { return err("no such file", 404); }
   if (!real.startsWith(root + sep)) return err("outside the bot folder", 403);
+  if (relative(root, real).split(sep).some(hidden)) return err("bad path"); // 링크가 숨김 파일(.env 등)을 가리켜도 안 됨(리뷰)
   const st = lstatSync(real);
   if (!st.isFile()) return err("not a file");
   if (st.size > MAX_BYTES) return Response.json({ ok: true, path, size: st.size, tooBig: true });
