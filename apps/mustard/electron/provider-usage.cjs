@@ -48,13 +48,22 @@ function mapWindow(raw, windowMinutes) {
   return { usedPercent: Math.min(100, Math.max(0, pct)), windowMinutes, resetsAt, resetLabel: resetLabel(resetsAt) };
 }
 
+// Retry-After — 초 또는 HTTP 날짜. 못 읽거나 음수면 null(#1444 리뷰)
+function retryAfterSec(v) {
+  if (!v) return null;
+  const n = Number(v);
+  if (Number.isFinite(n)) return n > 0 ? n : null;
+  const at = Date.parse(v);
+  return Number.isFinite(at) && at > Date.now() ? Math.ceil((at - Date.now()) / 1000) : null;
+}
+
 // Electron net.fetch — main에서 OS 프록시/인증서 스택 사용(Node 전역 fetch보다 견고). app ready 후 호출됨.
 async function fetchJson(url, headers) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
   try {
     const res = await net.fetch(url, { headers, signal: ctrl.signal });
-    if (!res.ok) return { error: `http-${res.status}`, retryAfter: Number(res.headers?.get?.("retry-after")) || null };
+    if (!res.ok) return { error: `http-${res.status}`, retryAfter: retryAfterSec(res.headers?.get?.("retry-after")) };
     return { data: await res.json() };
   } catch {
     return { error: "network" };
@@ -90,13 +99,14 @@ async function readClaudeTokenFromKeychain() {
 }
 
 // 토큰 후보 — 파일 토큰이 만료됐으면(Claude Code가 새 토큰을 키체인에만 둔 경우) 키체인 먼저(#1444). 401이면 다음 후보로.
+// 후보는 "부르면 토큰을 주는 함수" — 키체인은 파일 토큰이 없거나 만료됐을 때, 또는 401일 때만 읽음(매번 security를 띄우지 않게, 리뷰)
 async function claudeTokenCandidates() {
   let file = null;
   try { file = extractClaudeCred(await readFile(join(homedir(), ".claude", ".credentials.json"), "utf8")); } catch { /* 파일 없음 */ }
-  const kc = await readClaudeTokenFromKeychain();
+  const kc = () => readClaudeTokenFromKeychain();
+  const fromFile = async () => file?.token ?? null;
   const expired = file?.expiresAt != null && file.expiresAt < Date.now();
-  const list = expired ? [kc, file?.token] : [file?.token, kc];
-  return [...new Set(list.filter(Boolean))];
+  return !file || expired ? [kc, fromFile] : [fromFile, kc];
 }
 
 // 401/403 = 인증 만료·무효 → "로그인 필요"(unavailable), 그 외 = error.
@@ -114,33 +124,43 @@ function windowsFromLimits(data) {
     if (!l || typeof l.percent !== "number") continue;
     const kind = String(l.kind ?? "").toLowerCase();
     const model = String(l.scope?.model?.display_name ?? "").trim().toLowerCase();
-    if (model) { if (model === "fable" && !out.fableWeekly) out.fableWeekly = mapWindow({ used_percentage: l.percent, resets_at: l.resets_at }, 10080); continue; }
-    if (/five_hour|5h|session/.test(kind) && !out.session) out.session = mapWindow({ used_percentage: l.percent, resets_at: l.resets_at }, 300);
-    else if (/seven_day|7d|week/.test(kind) && !out.weekly) out.weekly = mapWindow({ used_percentage: l.percent, resets_at: l.resets_at }, 10080);
+    const weeklyKind = /^(seven_day|weekly|weekly_scoped|week)$/.test(kind);
+    if (model) { if (model === "fable" && weeklyKind && !out.fableWeekly) out.fableWeekly = mapWindow({ used_percentage: l.percent, resets_at: l.resets_at }, 10080); continue; } // 모델 범위는 주간만(리뷰)
+    if (/^(five_hour|session)$/.test(kind) && !out.session) out.session = mapWindow({ used_percentage: l.percent, resets_at: l.resets_at }, 300);
+    else if (/^(seven_day|weekly)$/.test(kind) && !out.weekly) out.weekly = mapWindow({ used_percentage: l.percent, resets_at: l.resets_at }, 10080); // 이름이 정확히 맞을 때만(weekly_opus 등 오인 안 함, 리뷰)
   }
   return out;
 }
 
 // 마지막 성공 값·쉬는 시각 — 429·5xx·네트워크면 마지막 값을 "잠시 전 값"(stale)으로, Retry-After까지 다시 안 물음(#1444)
-const claudeMemo = { last: null, until: 0 };
+const claudeMemo = { last: null, until: 0, inflight: null }; // inflight = 묻는 중이면 같은 결과를 나눠 씀(겹친 호출이 같이 429를 맞지 않게, 리뷰)
 let deps = { fetchJson: (...a) => fetchJson(...a), tokens: () => claudeTokenCandidates(), now: () => Date.now() };
-const COOL_MS = 5 * 60_000;
+const COOL_MS = 5 * 60_000; // 429인데 Retry-After가 없을 때
 
-async function fetchClaudeUsage() {
+function fetchClaudeUsage() {
+  claudeMemo.inflight ??= fetchClaudeOnce().finally(() => { claudeMemo.inflight = null; });
+  return claudeMemo.inflight;
+}
+async function fetchClaudeOnce() {
   const now = deps.now();
   const keep = (code) => (claudeMemo.last ? { ...claudeMemo.last, stale: true, code } : { provider: "claude", status: "error", code });
   if (now < claudeMemo.until) return keep("cooling");
-  const tokens = await deps.tokens();
-  if (!tokens.length) return { provider: "claude", status: "unavailable" };
-  let res = null;
-  for (const token of tokens) { // 401·403이면 다음 토큰(파일이 낡았을 수 있음)
+  const forget = () => { claudeMemo.last = null; claudeMemo.until = 0; }; // 로그아웃·401이면 옛 계정 값을 남기지 않음(리뷰)
+  let res = null, tried = new Set();
+  for (const get of await deps.tokens()) { // 401·403이면 다음 토큰(파일이 낡았을 수 있음)
+    const token = await get();
+    if (!token || tried.has(token)) continue;
+    tried.add(token);
     res = await deps.fetchJson(CLAUDE_OAUTH_USAGE_URL, { Authorization: `Bearer ${token}`, "anthropic-beta": "oauth-2025-04-20", "User-Agent": "claude-code/2.1.0" });
     if (!(res.error === "http-401" || res.error === "http-403")) break;
   }
+  if (!res) { forget(); return { provider: "claude", status: "unavailable" }; }
   const { data, error, retryAfter } = res;
   if (error) {
-    if (statusForError(error) === "unavailable") return { provider: "claude", status: "unavailable", code: error };
-    if (error === "http-429" || /^http-5/.test(error) || error === "network") claudeMemo.until = now + (retryAfter ? Math.min(3600, retryAfter) * 1000 : COOL_MS);
+    if (statusForError(error) === "unavailable") { forget(); return { provider: "claude", status: "unavailable", code: error }; }
+    // 쉬기는 429(서버가 정한 시간, 없으면 5분)·5xx(1분)만 — 네트워크 끊김은 바로 다시 물어도 됨(리뷰)
+    if (error === "http-429") claudeMemo.until = now + (retryAfter ? Math.min(3600, retryAfter) * 1000 : COOL_MS);
+    else if (/^http-5/.test(error)) claudeMemo.until = now + 60_000;
     return keep(error);
   }
   if (!data || typeof data !== "object") return keep("shape");
@@ -283,4 +303,4 @@ async function getProviderUsage() {
   return { claude, codex, grok };
 }
 
-module.exports = { getProviderUsage, _claude: { fetchClaudeUsage, windowsFromLimits, setDeps: (d) => { deps = { ...deps, ...d }; claudeMemo.last = null; claudeMemo.until = 0; } } };
+module.exports = { getProviderUsage, _claude: { fetchClaudeUsage, windowsFromLimits, setDeps: (d) => { deps = { ...deps, ...d }; claudeMemo.last = null; claudeMemo.until = 0; claudeMemo.inflight = null; } } };

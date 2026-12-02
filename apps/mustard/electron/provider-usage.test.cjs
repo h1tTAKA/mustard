@@ -4,7 +4,7 @@ const { _claude } = require("./provider-usage.cjs");
 
 (async () => {
   let t = 1_000_000, calls = [], replies = [];
-  const set = (tokens) => _claude.setDeps({ now: () => t, tokens: async () => tokens, fetchJson: async (_u, h) => { calls.push(h.Authorization); return replies.shift(); } });
+  const set = (tokens) => _claude.setDeps({ now: () => t, tokens: async () => tokens.map((x) => async () => x), fetchJson: async (_u, h) => { calls.push(h.Authorization); return replies.shift(); } });
 
   // 맨 위 칸(옛 모양)
   set(["A"]); replies = [{ data: { five_hour: { utilization: 12, resets_at: 2e9 }, seven_day: { utilization: 3 } } }];
@@ -39,6 +39,26 @@ const { _claude } = require("./provider-usage.cjs");
   t += 61_000; replies = [{ data: { five_hour: { utilization: 22 } } }];
   r = await _claude.fetchClaudeUsage();
   assert.ok(r.status === "ok" && !r.stale && r.session.usedPercent === 22, "다시 물음");
+
+  // 로그아웃·401이면 옛 값 지움 — 그 뒤 429여도 옛 계정 값 안 보임
+  set(["A"]); replies = [{ data: { five_hour: { utilization: 30 } } }, { error: "http-401" }, { error: "http-429" }];
+  await _claude.fetchClaudeUsage(); await _claude.fetchClaudeUsage();
+  r = await _claude.fetchClaudeUsage();
+  assert.ok(r.status === "error" && !r.stale && r.code === "http-429", "401 뒤엔 옛 값 없음");
+
+  // 네트워크 끊김은 쉬지 않음
+  set(["A"]); replies = [{ data: { five_hour: { utilization: 1 } } }, { error: "network" }, { data: { five_hour: { utilization: 2 } } }];
+  await _claude.fetchClaudeUsage(); await _claude.fetchClaudeUsage();
+  assert.strictEqual((await _claude.fetchClaudeUsage()).session.usedPercent, 2, "바로 다시 물음");
+
+  // 이름 정확히 — weekly_opus는 주간 아님, Fable 5시간 칸은 Fable 주간 아님
+  const w = _claude.windowsFromLimits({ limits: [{ kind: "weekly_opus", percent: 90 }, { kind: "five_hour", percent: 7, scope: { model: { display_name: "Fable" } } }, { kind: "weekly", percent: 4 }] });
+  assert.ok(w.weekly.usedPercent === 4 && !w.fableWeekly);
+
+  // 겹친 호출은 한 번만 물음
+  set(["A"]); calls = []; replies = [{ data: { five_hour: { utilization: 9 } } }];
+  const [x, y] = await Promise.all([_claude.fetchClaudeUsage(), _claude.fetchClaudeUsage()]);
+  assert.ok(x === y && calls.length === 1);
 
   // 처음부터 실패면 error + code
   set(["A"]); replies = [{ error: "network" }];
