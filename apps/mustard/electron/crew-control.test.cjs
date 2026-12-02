@@ -160,5 +160,32 @@ const { createCrewControl, repoOf, botOf } = require("./crew-control.cjs");
   for (const [t, d] of [["bot_automation_list", repo], ["bot_automation_add", join(relbot, "memory")], ["bot_automation_delete", relbot]]) assert.ok((await ac.call(t, { id: "a_1" }, d)).isError, t);
   assert.strictEqual(acalls.length, 0);
 
+  // 봇끼리·터미널에서(#1424) — 보낸이는 cwd로(인자로 못 바꿈), 크루 작업 폴더는 거절
+  const pcalls = [];
+  const pc = createCrewControl({ appBase: () => base, uiToken: "SECRET", fetch: async (url, init) => {
+    pcalls.push({ url: url.replace(base, ""), method: init.method, body: init.body && JSON.parse(init.body) });
+    const u = url.replace(base, "");
+    const j = u === "/api/crew/bots" ? { ok: true, bots: [{ id: "rel", name: "Release", mission: "ship" }, { id: "rev", name: "Review" }] }
+      : init.method === "POST" ? { ok: true, request: { id: "r1", kind: JSON.parse(init.body).kind, status: "running", to: "rev", toName: "Review" } }
+      : { ok: true, requests: [{ id: "r1", toName: "Review", kind: "question", status: "done", at: 1, text: "q", result: "a".repeat(500) }] };
+    return { ok: true, status: 200, json: async () => j };
+  } });
+  r = JSON.parse((await pc.call("bot_list", {}, relbot)).content[0].text);
+  assert.deepStrictEqual(r, [{ id: "rel", name: "Release", mission: "ship", you: true }, { id: "rev", name: "Review" }]);
+  r = JSON.parse((await pc.call("bot_ask", { bot: "rev", kind: "question", text: "q", from: { bot: "rev" }, to: "x" }, relbot)).content[0].text);
+  assert.ok(r.id === "r1" && /owner's next message/.test(r.note));
+  r = JSON.parse((await pc.call("bot_ask", { bot: "rev", kind: "handoff", text: "h" }, repo)).content[0].text);
+  assert.match(r.note, /bot_requests/, "터미널은 나중에 읽음");
+  assert.deepStrictEqual(pcalls.filter((c) => c.method === "POST").map((c) => c.body), [
+    { kind: "question", text: "q", to: "rev", from: { bot: "rel" } },
+    { kind: "handoff", text: "h", to: "rev", from: { term: realpathSync(repo) } },
+  ]);
+  r = JSON.parse((await pc.call("bot_requests", {}, relbot)).content[0].text);
+  assert.ok(r[0].answer.length === 300 && pcalls.at(-1).url === "/api/crew/bots/requests?from=bot%3Arel");
+  assert.strictEqual(JSON.parse((await pc.call("bot_requests", { id: "r1" }, relbot)).content[0].text).answer.length, 500);
+  pcalls.length = 0;
+  assert.ok((await pc.call("bot_ask", { bot: "rev", kind: "status", text: "x" }, join(wt, "x"))).isError, "크루 작업 폴더 거절");
+  assert.strictEqual(pcalls.length, 0);
+
   console.log("crew-control ok");
 })().catch((e) => { console.error(e); process.exit(1); });
