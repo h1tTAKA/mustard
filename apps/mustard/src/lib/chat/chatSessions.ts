@@ -165,13 +165,21 @@ export function createChat(root: string, provider: ChatProvider, opts: { model?:
   persist(c, true);
   return metaOf(c);
 }
+// 레포 대화 폴더로 안 되는 곳 — /, 홈과 그 위, 시스템 폴더, 홈 바로 아래 숨김 폴더(.ssh 등)와 그 안
+const SYSTEM = ["/bin", "/sbin", "/usr", "/etc", "/var", "/tmp", "/private", "/opt", "/System", "/Library", "/Applications", "/Volumes", "/cores", "/dev"];
+function tooBroad(r: string): boolean {
+  const home = realpathSync(homedir());
+  if (r === "/" || r === home || home.startsWith(`${r}/`)) return true;
+  if (SYSTEM.some((d) => r === d || r.startsWith(`${d}/`))) return true;
+  return r.startsWith(`${home}/`) && r.slice(home.length + 1).split("/")[0].startsWith(".");
+}
 // 한계: 앱이 연 레포 목록과 대조하지 않음(목록은 화면 쪽에 있음) — 같은 앱 화면(crossSite 확인)이 보낸 절대 경로의 있는 폴더면 받음
 function repoDir(root: string, cwd: string): string {
   if (!isBotHome(root) || !isAbsolute(cwd)) throw new Error("repo chats need a bot home and an absolute folder");
   let r: string;
   try { r = realpathSync(cwd); } catch { throw new Error("repo folder not found"); }
   if (!statSync(r).isDirectory()) throw new Error("repo folder not found");
-  if (r === "/" || r === realpathSync(homedir())) throw new Error("pick a project folder, not / or your home folder"); // 너무 넓은 곳에서 전부 허용으로 돌지 않게(리뷰)
+  if (tooBroad(r)) throw new Error("pick a project folder (not /, your home folder, a folder above it, a system folder or a hidden folder in home)"); // 너무 넓은·민감한 곳에서 전부 허용으로 돌지 않게(리뷰)
   return r;
 }
 // #1420 이 봇·이 레포의 열린 레포 대화를 다시 쓰고, 없으면 새로(서버에서 한 번에 — 두 번 눌러도 하나, 실경로로 비교)
