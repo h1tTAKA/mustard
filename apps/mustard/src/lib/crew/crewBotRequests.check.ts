@@ -26,7 +26,7 @@ const t = sendRequest({ to: b, from: { term: "/work/app" }, kind: "handoff", tex
 assert.ok(t.from.name === "terminal (app)" && listRequests(b).length === 3);
 
 // 머리말 — 받은 쪽: 알림(답한 건 아직 실행 중이라 없음)
-let h = takeRequestHeader(botHome(b), now + 4)!;
+const h = takeRequestHeader(botHome(b), now + 4)!;
 assert.ok(h.text.includes("PR 12 merged") && !h.text.includes("when is the release"), h.text);
 assert.strictEqual(takeRequestHeader(botHome(b), now + 4), null, "보내는 중엔 다시 안 실림");
 h.mark();
