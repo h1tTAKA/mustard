@@ -5,7 +5,7 @@
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { IconSearch } from "@tabler/icons-react";
 import { useT } from "@mustard/core";
-export type Command = { id: string; label: string; section?: string; icon?: ReactNode; shortcut?: string; run: () => void }; // shortcut: 표시용(⌘,) — #1029
+export type Command = { id: string; label: string; section?: string; icon?: ReactNode; shortcut?: string; mention?: string; run: () => void }; // shortcut: 표시용(⌘,) — #1029, mention: "@…"로 부르는 이름(#1436 봇)
 
 export default function CommandPalette({ open, commands, onClose }: { open: boolean; commands: Command[]; onClose: () => void }) {
   const t = useT();
@@ -22,9 +22,10 @@ export default function CommandPalette({ open, commands, onClose }: { open: bool
     return () => clearTimeout(id);
   }, [open]);
 
-  // 부분일치(소문자) 필터. 검색어 없으면 전체.
+  // 부분일치(소문자) 필터. 검색어 없으면 전체. "@"로 시작하면 mention 있는 명령(봇)만, 그 이름으로(#1436).
   const filtered = useMemo(() => {
     const s = q.trim().toLowerCase();
+    if (s.startsWith("@")) { const m = s.slice(1).trim(); return commands.filter((c) => c.mention && c.mention.toLowerCase().includes(m)); }
     return s ? commands.filter((c) => c.label.toLowerCase().includes(s)) : commands;
   }, [q, commands]);
 

@@ -1,9 +1,9 @@
-// 채팅 탭·기록(#1341) — GET ?root= 열린 탭 / ?root=&history=1 기록(최근 순) / ?root=&cli=1 터미널에서 했던 Claude 대화
+// 채팅 탭·기록(#1341) — GET ?root= 열린 탭 / ?root=&history=1 기록(최근 순) / ?root=&cli=1 터미널에서 했던 Claude 대화 / ?root=&q= 본문 검색(#1436)
 // POST {root, op, ...}: create{provider,model?,effort?,mode?} · options{id,provider?,model?,effort?,mode?} · close{id}(보관) · reopen{id} · delete{id}
 //   · import{cc}(CLI 대화 가져오기) · handoff{id}(터미널로 넘기기 — 채팅 에이전트를 끄고 CLI 대화 id를 돌려줌)
 import { isAbsolute } from "node:path";
 import { crossSite } from "@/lib/crew/crewPolicy";
-import { asProvider, openRepoChat, resumeHere, closeChat, createChat, deleteChat, handoffChat, historyChats, importCliSession, listChats, listCliSessions, reopenChat, setOptions } from "@/lib/chat/chatSessions";
+import { asProvider, openRepoChat, resumeHere, searchChats, closeChat, createChat, deleteChat, handoffChat, historyChats, importCliSession, listChats, listCliSessions, reopenChat, setOptions } from "@/lib/chat/chatSessions";
 
 export const runtime = "nodejs";
 
@@ -12,6 +12,10 @@ export async function GET(request: Request): Promise<Response> {
   const root = sp.get("root") ?? "";
   if (!isAbsolute(root)) return Response.json({ ok: false, error: "absolute root required" }, { status: 400 });
   if (sp.get("cli")) return Response.json({ ok: true, sessions: listCliSessions(root) });
+  if (sp.get("q") !== null) { // #1436 본문 검색 — 글 내용을 돌려주므로 앱 창에서만(리뷰)
+    if (crossSite(request)) return Response.json({ ok: false, error: "cross-site" }, { status: 403 });
+    return Response.json({ ok: true, ...searchChats(root, sp.get("q") ?? "") });
+  }
   return Response.json({ ok: true, chats: sp.get("history") ? historyChats(root) : listChats(root) });
 }
 
