@@ -1,7 +1,7 @@
 "use client";
 // 봇 홈 오른쪽 칸(#1397) — 고른 봇의 이름·설명·실행 AI·권한·봇 폴더·만든 때, 목록에서 빼기.
 // [설정] = 봇 설정 창(#1399). 삭제 = 직접 만든 봇은 역할까지, 기본 역할 봇은 목록에서만 — 봇 폴더는 휴지통으로(#1399).
-import { IconFolderOpen, IconSettings, IconTrash } from "@tabler/icons-react";
+import { IconFileExport, IconFolderOpen, IconSettings, IconTrash } from "@tabler/icons-react";
 import { useConfirm, useT, useToast } from "@mustard/core";
 import { PROVIDER_LABEL } from "@/components/workspace/crew/crewUi";
 import { fmtDateTime } from "@/lib/relTime";
@@ -10,7 +10,7 @@ import BotTidy from "./BotTidy";
 import BotLook from "./BotLook";
 import { botDesc, botName, type Bot } from "./useBots";
 
-export default function BotInfo({ bot, onDelete, onEdit }: { bot: Bot | null; onDelete: (id: string) => Promise<"ok" | "rejected" | "unknown">; onEdit: () => void }) {
+export default function BotInfo({ bot, onDelete, onEdit, onExport }: { bot: Bot | null; onDelete: (id: string) => Promise<"ok" | "rejected" | "unknown">; onEdit: () => void; onExport?: () => void }) {
   const t = useT();
   const confirm = useConfirm();
   const toast = useToast();
@@ -61,6 +61,12 @@ export default function BotInfo({ bot, onDelete, onEdit }: { bot: Bot | null; on
         {row(t("bots.look.title"), <BotLook key={bot.id} botId={bot.id} />)}
       </dl>
       <div className="flex-1" />
+      {onExport && ( /* #1422 봇 파일로 내보내기 */
+        <button type="button" onClick={onExport}
+          className="inline-flex items-center justify-center gap-1.5 self-start rounded-lg px-2.5 py-1.5 text-[12px] font-medium text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-800 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-200">
+          <IconFileExport size={14} stroke={2} aria-hidden /> {t("bots.pack.export")}
+        </button>
+      )}
       <button type="button" onClick={remove}
         className="inline-flex items-center justify-center gap-1.5 self-start rounded-lg px-2.5 py-1.5 text-[12px] font-medium text-zinc-500 transition hover:bg-rose-500/10 hover:text-rose-600 dark:text-zinc-400 dark:hover:text-rose-400">
         <IconTrash size={14} stroke={2} aria-hidden /> {t("bots.delete")}

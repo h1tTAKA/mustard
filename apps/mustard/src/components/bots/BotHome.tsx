@@ -10,6 +10,7 @@ import BotSidebar, { type BotProject } from "./BotSidebar";
 import BotInfo from "./BotInfo";
 import BotItems from "./BotItems";
 import BotSuggestions from "./BotSuggestions";
+import { BotExportDialog, BotImportDialog } from "./BotPackDialog";
 import BotAutomations from "./BotAutomations";
 import BotChat from "./BotChat";
 import BotDialog, { type BotFields, type CreateResult } from "./BotDialog";
@@ -40,6 +41,7 @@ export default function BotHome({ modeSwitch, active, projects, onOpenProject }:
   const [picked, setPicked] = useState<string | null>(() => { try { return localStorage.getItem(SEL_KEY); } catch { return null; } });
   const [creating, setCreating] = useState(false); // 새 봇 창 열림
   const [editing, setEditing] = useState<string | null>(null); // 설정 창을 연 봇 id
+  const [pack, setPack] = useState<"export" | "import" | null>(null); // #1422 봇 파일 창
   const [tab, setTabState] = useState<Tab>(() => { try { const v = localStorage.getItem(TAB_KEY) as Tab; return TABS.includes(v) ? v : "items"; } catch { return "items"; } });
   // 가운데에 연 자동화 실행 대화(#1406) — 봇이 바뀌면 안 보임(botId로 짝지음)
   const [view, setView] = useState<{ botId: string; chatId: string } | null>(null);
@@ -69,7 +71,7 @@ export default function BotHome({ modeSwitch, active, projects, onOpenProject }:
     return "ok";
   };
   const openNew = () => setCreating(true);
-  const left = <BotSidebar bots={bots} error={error} selected={bot?.id ?? null} onSelect={pick} onNew={openNew} onRetry={reload} projects={projects} onOpenProject={onOpenProject} />;
+  const left = <BotSidebar bots={bots} error={error} selected={bot?.id ?? null} onSelect={pick} onNew={openNew} onImport={() => setPack("import")} onRetry={reload} projects={projects} onOpenProject={onOpenProject} />;
   const center = bot ? (
     <BotChat key={bot.id} bot={bot} view={view?.botId === bot.id ? view.chatId : null} onCloseView={() => setView(null)} prefill={prefill?.botId === bot.id ? prefill : undefined} onPrefillTaken={() => setPrefill(null)} /> // #1401 Home Chat
 ) : bots && bots.length === 0 ? (
@@ -99,7 +101,7 @@ export default function BotHome({ modeSwitch, active, projects, onOpenProject }:
           </div>
         )
         : tab === "auto" ? <BotAutomations key={bot.id} botId={bot.id} active={active} onOpenChat={(chatId) => setView({ botId: bot.id, chatId })} />
-        : <BotInfo bot={bot} onDelete={remove} onEdit={() => setEditing(bot.id)} />}
+        : <BotInfo bot={bot} onDelete={remove} onEdit={() => setEditing(bot.id)} onExport={() => setPack("export")} />}
     </>
   ) : error ? <BotInfo bot={null} onDelete={remove} onEdit={() => {}} /> : null; // 읽는 중·봇 없음엔 비움
   const fullscreen = useFullscreen(); // 신호등 자리 좌측 패딩(레포 헤더와 같은 규칙)
@@ -160,6 +162,8 @@ export default function BotHome({ modeSwitch, active, projects, onOpenProject }:
         )}
       </div>
       {creating && <BotDialog onClose={() => setCreating(false)} submit={create} />}
+      {pack === "export" && bot && <BotExportDialog bot={bot} name={botName(t, bot)} onClose={() => setPack(null)} />}
+      {pack === "import" && <BotImportDialog onClose={() => setPack(null)} onCreated={(id) => { setPack(null); reload(); pick(id); }} />}
       {(() => { const eb = editing ? bots?.find((b) => b.id === editing) : undefined; // 설정 중 봇이 사라지면(다른 창 삭제) 창도 닫힘
         return eb && <BotDialog key={eb.id} bot={eb} nameHint={botName(t, eb)} onClose={() => setEditing(null)} submit={(f) => save(eb.id, f)} />; })()}
     </div>
