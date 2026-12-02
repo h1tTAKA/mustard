@@ -176,7 +176,7 @@ export function createChat(root: string, provider: ChatProvider, opts: { model?:
 }
 // 레포 대화 폴더로 안 되는 곳 — /, 홈과 그 위, 시스템 폴더, 홈 바로 아래 숨김 폴더(.ssh 등)와 그 안
 const SYSTEM = ["/bin", "/sbin", "/usr", "/etc", "/var", "/tmp", "/private", "/opt", "/System", "/Library", "/Applications", "/cores", "/dev"];
-function tooBroad(r: string): boolean {
+export function tooBroad(r: string): boolean { // #1442 넘기기 라우트도 씀
   const home = realpathSync.native(homedir());
   if (r === "/" || r === home || home.startsWith(`${r}/`)) return true;
   if (SYSTEM.some((d) => r === d || r.startsWith(`${d}/`))) return true;

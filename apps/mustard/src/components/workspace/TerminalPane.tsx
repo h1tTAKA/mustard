@@ -3,12 +3,13 @@
 // 활성 탭만 렌더(전환 시 remount → scrollback 재생). 탭 목록은 레포별 localStorage 영속.
 import { launchOpts, liftStoredArgs } from "@/lib/agentLaunch";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { IconPlus, IconX, IconTerminal2, IconMessageCircle } from "@tabler/icons-react";
+import { IconPlus, IconX, IconTerminal2, IconMessageCircle, IconRobot } from "@tabler/icons-react";
 import { useShortcut, useT, isCurrentTerminalDark, getSetting, CKEYS, CHATKEYS, CHAT_DEFAULTS, useConfirm, pickDefaultAgent, agentEnabled, sortAgents, markAgentUsed } from "@mustard/core";
 import Terminal from "@/components/workspace/Terminal";
 import ChatPane, { CHAT_HANDOFF_EVENT } from "@/components/workspace/ChatPane";
 import { CHAT_FOCUS_EVENT } from "@/lib/browser/sendTarget";
 import PaneStart from "@/components/workspace/PaneStart";
+import HandToBot from "@/components/workspace/HandToBot";
 import type { Provider } from "@/components/workspace/ChatComposer";
 import { AgentLogo, AGENT_META, type AgentId } from "@/components/workspace/AgentLogo";
 import { AgentStateIcon } from "@/components/workspace/AgentStateIcon";
@@ -193,6 +194,9 @@ export default function TerminalPane({ cwd, active: paneActive = true }: { cwd: 
   // ＋ 메뉴(#864) — 새 터미널 또는 에이전트 선택. 에이전트는 새 탭 생성 후 그 탭에 직접 실행(신원 확정).
   // ＋는 탭 옆(스크롤 안)에 두되, 드롭다운은 position:fixed로 띄워 overflow-x-auto 클리핑을 피한다(버튼 rect 기준 좌표).
   const [menuOpen, setMenuOpen] = useState(false);
+  type TabMenu = { id: string; label: string; agent: string | null; x: number; y: number };
+  const [tabMenu, setTabMenu] = useState<TabMenu | null>(null); // #1442 탭 오른쪽 클릭 메뉴
+  const [handTo, setHandTo] = useState<TabMenu | null>(null); // 봇에게 넘기기 창
   const [menuPos, setMenuPos] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const plusRef = useRef<HTMLButtonElement>(null);
   const MENU_W = 190, MENU_H = 340; // 드롭다운 대략 크기(양축 화면밖 방지용 추정)
@@ -317,7 +321,8 @@ export default function TerminalPane({ cwd, active: paneActive = true }: { cwd: 
               onDrop={(e) => { e.preventDefault(); if (dragId) reorderTabs(dragId, tab.id); setDragId(null); setOverId(null); }}
               onDragEnd={() => { setDragId(null); setOverId(null); }}
               className={`group relative flex shrink-0 cursor-pointer items-center gap-1.5 border-r border-zinc-200 px-3 py-1.5 text-[12px] transition dark:border-zinc-800 ${on ? "bg-white text-zinc-800 dark:bg-[var(--s-pane)] dark:text-zinc-100" : "text-zinc-500 hover:bg-white/50 dark:text-zinc-400 dark:hover:bg-zinc-800/50"} ${dragId === tab.id ? "opacity-40" : ""}`}
-              onClick={() => setActiveId(tab.id)}>
+              onClick={() => setActiveId(tab.id)}
+              onContextMenu={(e) => { e.preventDefault(); setTabMenu({ id: tab.id, label, agent: agent ? AGENT_META[agent].label : null, x: Math.max(8, Math.min(e.clientX, window.innerWidth - 196)), y: Math.max(8, Math.min(e.clientY, window.innerHeight - 48)) }); }}>
               {on && <span className="absolute inset-x-0 top-0 h-0.5 bg-mustard-500" aria-hidden />}
               {overId === tab.id && <span className="absolute inset-y-0 left-0 w-0.5 bg-mustard-500" aria-hidden />}
               {agent && <AgentStateIcon state={sessionState(tab.id)} />}{/* #1036 에이전트 아이콘 왼쪽에 상태 */}
@@ -380,6 +385,20 @@ export default function TerminalPane({ cwd, active: paneActive = true }: { cwd: 
           </div>
         </>
       )}
+      {/* #1442 탭 오른쪽 클릭 — 봇에게 넘기기 */}
+      {tabMenu && !handTo && (
+        <>
+          <div className="fixed inset-0 z-40" onClick={() => setTabMenu(null)} onContextMenu={(e) => { e.preventDefault(); setTabMenu(null); }} aria-hidden />
+          <div style={{ position: "fixed", left: tabMenu.x, top: tabMenu.y }} role="menu"
+            className="z-50 min-w-[180px] rounded-md border border-zinc-200 bg-white py-1 shadow-lg dark:border-zinc-700 dark:bg-[var(--s-pane)]">
+            <button type="button" role="menuitem" onClick={() => setHandTo(tabMenu)}
+              className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-[12px] text-zinc-700 transition hover:bg-zinc-100 dark:text-zinc-200 dark:hover:bg-zinc-800">
+              <IconRobot size={14} stroke={2} aria-hidden /><span className="whitespace-nowrap">{t("handToBot.menu")}</span>
+            </button>
+          </div>
+        </>
+      )}
+      {handTo && <HandToBot root={cwd} tab={handTo.label} agent={handTo.agent} pos={{ x: handTo.x, y: handTo.y }} onClose={() => { setHandTo(null); setTabMenu(null); }} />}
       {/* 활성 터미널(id로 remount → 그 pty 재생) */}
       <div className="min-h-0 flex-1">
         {active && <Terminal key={active.id} id={active.id} cwd={cwd} />}
