@@ -171,6 +171,7 @@ function repoDir(root: string, cwd: string): string {
   let r: string;
   try { r = realpathSync(cwd); } catch { throw new Error("repo folder not found"); }
   if (!statSync(r).isDirectory()) throw new Error("repo folder not found");
+  if (r === "/" || r === realpathSync(homedir())) throw new Error("pick a project folder, not / or your home folder"); // 너무 넓은 곳에서 전부 허용으로 돌지 않게(리뷰)
   return r;
 }
 // #1420 이 봇·이 레포의 열린 레포 대화를 다시 쓰고, 없으면 새로(서버에서 한 번에 — 두 번 눌러도 하나, 실경로로 비교)
