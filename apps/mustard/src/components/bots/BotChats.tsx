@@ -1,5 +1,5 @@
 "use client";
-// 봇 홈 오른쪽 칸 [대화](#1418 H7) — 봇 폴더의 대화 전부: 지금 Home Chat · 지난 대화 · 자동화 실행(⏱) · 둘러보기(🔭).
+// 봇 홈 오른쪽 칸 [대화](#1418 H7) — 봇 폴더의 대화 전부: 지금 Home Chat · 지난 대화 · 레포 대화(#1420) · 자동화 실행(⏱) · 둘러보기(🔭).
 // 누르면 가운데에서 엶(지금 Home Chat이면 Home Chat으로, 나머지는 자동화 탭의 [대화]와 같은 보기). 새 대화는 채팅에서 /new.
 // 보이는 동안 몇 초마다 다시 읽음(답하는 중 표시가 바뀜). 좁은 폭(w-72) 기준.
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -7,18 +7,18 @@ import { IconSearch } from "@tabler/icons-react";
 import { useT } from "@mustard/core";
 import { fmtDateTime } from "@/lib/relTime";
 
-type Chat = { id: string; title: string; updatedAt: number; busy: boolean; archived: boolean; count: number; origin?: "automation" | "look" };
+type Chat = { id: string; title: string; updatedAt: number; busy: boolean; archived: boolean; count: number; origin?: "automation" | "look" | "repo"; cwd?: string };
 const POLL_MS = 5_000, SHOW = 30;
-type Group = "now" | "past" | "automation" | "look";
-const GROUPS: Group[] = ["now", "past", "automation", "look"];
-const groupOf = (c: Chat): Group => (c.origin ?? (c.archived ? "past" : "now"));
+type Group = "now" | "past" | "repo" | "automation" | "look";
+const GROUPS: Group[] = ["now", "past", "repo", "automation", "look"];
+const groupOf = (c: Chat): Group => (c.origin === "repo" ? (c.archived ? "past" : "repo") : c.origin ?? (c.archived ? "past" : "now")); // 닫힌 레포 대화는 지난 대화로(리뷰)
 
 export default function BotChats({ home, active, current, onOpen }: { home: string; active: boolean; current: string | null; onOpen: (id: string, isHome: boolean) => void }) {
   const t = useT();
   const [chats, setChats] = useState<Chat[] | null>(null);
   const [error, setError] = useState(false);
   const [q, setQ] = useState("");
-  const [more, setMore] = useState<Record<Group, boolean>>({ now: false, past: false, automation: false, look: false });
+  const [more, setMore] = useState<Record<Group, boolean>>({ now: false, past: false, repo: false, automation: false, look: false });
   const seq = useRef(0);
   const load = useCallback(() => {
     const n = ++seq.current;
@@ -63,6 +63,7 @@ export default function BotChats({ home, active, current, onOpen }: { home: stri
                   <span className="flex min-w-0 items-center gap-1.5">
                     {c.busy && <span className="size-1.5 shrink-0 animate-pulse rounded-full bg-mustard-500" aria-hidden />}
                     <span className="min-w-0 truncate text-[12.5px] text-zinc-800 dark:text-zinc-100">{isHome ? t("bots.chats.home") : c.title || t("bots.chats.untitled")}</span>
+                    {c.origin === "repo" && c.cwd && <span className="shrink-0 truncate text-[11px] text-zinc-400 dark:text-zinc-500">· {c.cwd.split("/").pop()}</span>}
                   </span>
                   <span className="truncate text-[11px] tabular-nums text-zinc-400 dark:text-zinc-500">
                     {c.busy ? t("bots.chats.replying") : fmtDateTime(new Date(c.updatedAt).toISOString())}{c.count ? ` · ${t("bots.chats.messages", { n: c.count })}` : ""}
