@@ -10,7 +10,7 @@ import { botHome, listBots } from "./crewBots.ts";
 
 export const KINDS = ["question", "handoff", "status"] as const;
 export type Kind = (typeof KINDS)[number];
-export type From = { bot: string; name: string } | { term: string; name: string }; // term = 터미널 에이전트의 레포(없으면 작업 폴더) 경로
+export type From = { bot: string; name: string } | { term: string; name: string } | { group: string; name: string }; // term = 터미널 에이전트의 레포(없으면 작업 폴더) 경로, group = 봇 홈 그룹 방(#1432, 주인 글)
 export type ReqStatus = "running" | "done" | "quiet" | "failed";
 export type Request = {
   id: string; from: From; kind: Kind; text: string; at: number; status: ReqStatus;
@@ -33,12 +33,12 @@ function read(bot: string): Store {
   } catch { throw new Error("requests.json unreadable"); } // 깨진 파일 위에 빈 목록을 덮어쓰지 않음
 }
 function write(bot: string, s: Store) { const f = file(bot); writeFileSync(`${f}.tmp`, JSON.stringify(s, null, 1)); renameSync(`${f}.tmp`, f); }
-const fromKey = (f: From) => ("bot" in f ? `bot:${f.bot}` : `term:${f.term}`);
+const fromKey = (f: From) => ("bot" in f ? `bot:${f.bot}` : "group" in f ? `group:${f.group}` : `term:${f.term}`);
 
 export function listRequests(bot: string): Request[] { if (!botRow(bot)) throw new Error("not a bot"); return read(bot).items; }
 
 // 보내기 — 검사·상한 뒤 기록. 실행(요청 대화)은 부르는 쪽이(스케줄러) — 여기는 파일만.
-export function sendRequest(o: { to: unknown; from: { bot?: string; term?: string }; kind: unknown; text: unknown }, now = Date.now()): Request & { to: string } {
+export function sendRequest(o: { to: unknown; from: { bot?: string; term?: string; group?: string; groupName?: string }; kind: unknown; text: unknown }, now = Date.now()): Request & { to: string } {
   const to = typeof o.to === "string" ? o.to.trim() : "";
   const target = botRow(to) ?? listBots().find((b) => b.name.toLowerCase() === to.toLowerCase()); // 이름으로 불러도 됨(같은 이름이면 앞의 것)
   if (!target) throw new Error(`no bot ${JSON.stringify(to)} — call bot_list for ids`);
@@ -52,7 +52,8 @@ export function sendRequest(o: { to: unknown; from: { bot?: string; term?: strin
     if (!me) throw new Error("not a bot");
     if (me.id === target.id) throw new Error("that is you");
     from = { bot: me.id, name: me.name };
-  } else if (o.from.term) from = { term: o.from.term, name: `terminal (${basename(o.from.term) || o.from.term})` };
+  } else if (o.from.group) from = { group: o.from.group, name: o.from.groupName || o.from.group };
+  else if (o.from.term) from = { term: o.from.term, name: `terminal (${basename(o.from.term) || o.from.term})` };
   else throw new Error("unknown sender");
   const s = read(target.id);
   const key = fromKey(from);
@@ -60,7 +61,7 @@ export function sendRequest(o: { to: unknown; from: { bot?: string; term?: strin
   const recent = s.items.filter((r) => r.at > now - HOUR && fromKey(r.from) === key).length; // 보낸이마다(한 봇이 시끄러워도 다른 봇은 막지 않게, 리뷰)
   if ("bot" in from && recent >= BOT_PER_HOUR) throw new Error(`paused: ${target.name} got ${BOT_PER_HOUR} requests from you this hour — tell your owner instead of handing off again`);
   if (s.items.filter((r) => r.at > now - HOUR).length >= ALL_PER_HOUR) throw new Error(`paused: ${target.name} got ${ALL_PER_HOUR} requests this hour — try again later`);
-  if ("term" in from && recent >= TERM_PER_HOUR) throw new Error(`paused: ${target.name} got ${TERM_PER_HOUR} requests from this terminal this hour`);
+  if (!("bot" in from) && recent >= TERM_PER_HOUR) throw new Error(`paused: ${target.name} got ${TERM_PER_HOUR} requests from here this hour`);
   const r: Request = { id: randomUUID().slice(0, 8), from, kind: o.kind as Kind, text, at: now, status: o.kind === "status" ? "done" : "running", ...(o.kind === "status" ? { endedAt: now } : {}) };
   s.items = trim([...s.items, r], now);
   write(target.id, s);
