@@ -81,6 +81,16 @@ const { createSlack } = require("./slack.cjs");
   await s2._flush();
   assert.deepStrictEqual(calls.find((c) => c.body?.op === "sent")?.body.ids, ["o3"], "다음에 보냄 알림만 다시");
 
+  // 앱 서버가 뜨기 전에 받은 글은 쌓아 두었다가 뜨면 넘김
+  let base = null;
+  const s3 = createSlack({ tokens: () => tokens, appBase: () => base, uiToken: "SECRET", fetch, WS: FakeWS, setTimer: () => 0, clearTimer: () => {}, setEvery: () => 1, clearEvery: () => {} });
+  nextReply = { ok: true }; calls.length = 0;
+  await s3._handle({ type: "app_mention", channel: "C1", user: "U1", ts: "5.0", text: "<@UBOT> early" });
+  assert.strictEqual(calls.filter((c) => c.body?.op === "in").length, 0, "앱 전엔 안 보냄");
+  base = "http://app"; outbox = [];
+  await s3._flush();
+  assert.deepStrictEqual(calls.filter((c) => c.body?.op === "in").map((c) => c.body.text), ["early"], "뜨면 넘김");
+
   // 끊기면 다시(1초부터), 멈추면 안 붙음
   ws.onclose();
   assert.strictEqual(timers.at(-1).ms, 1000);

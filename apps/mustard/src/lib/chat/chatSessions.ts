@@ -21,7 +21,7 @@ import { observeChat } from "./chatNarrate";
 import { botSystemPrompt, isBotHome } from "@/lib/crew/crewBotPrompt";
 import { takeResultHeader } from "@/lib/crew/crewBotAutomations";
 import { takeRequestHeader } from "@/lib/crew/crewBotRequests";
-import { readOnlyAllowed } from "@/lib/crew/crewBotLook";
+import { readOnlyAllowed, slackAllowed } from "@/lib/crew/crewBotLook";
 import { chatHookSrc } from "./chatHook";
 
 export type ChatProvider = "claude-code" | "codex" | "opencode" | "grok" | "cursor";
@@ -437,7 +437,8 @@ function ask(c: Chat, tool: string, input: Record<string, unknown>): Promise<boo
   // #1406 자동화 실행 대화(지켜보는 사람 없음, 외부 글을 읽음)는 자동화를 만들·바꾸·돌리지 못함 — 지시문 문구만으론 못 믿음(리뷰)
   // 한계: Claude 훅·권한 요청을 거치는 도구만. 권한을 안 묻고 MCP를 부르는 AI는 지시문만 지킴.
   if ((c.origin === "automation" || c.origin === "request") && /(bot_automation_(add|set|remove|run)|bot_offer)$/.test(tool)) return Promise.resolve(false); // #1426 새 봇 제안도(주인이 안 보는 대화) // #1424 요청 대화도(남이 쓴 글로 움직임)
-  if (c.origin === "look" || c.origin === "slack") return Promise.resolve(readOnlyAllowed(tool, input)); // #1434 Slack 요청도 읽기만(워크스페이스 누구나 보낼 수 있음, 리뷰) // #1414 둘러보기 = 읽기만(묻지도 않음 — 지켜보는 사람 없음)
+  if (c.origin === "look") return Promise.resolve(readOnlyAllowed(tool, input)); // #1414 둘러보기 = 읽기만(묻지도 않음 — 지켜보는 사람 없음)
+  if (c.origin === "slack") return Promise.resolve(slackAllowed(tool, input, c.root)); // #1434 Slack 요청 = 봇 폴더 읽기·할 일 목록만(답이 Slack에 올라감, 리뷰) // #1414 둘러보기 = 읽기만(묻지도 않음 — 지켜보는 사람 없음)
   if (c.mode === "full") return Promise.resolve(true); // 전부 허용 모드
   if (decide(tool, input, c.cwd, readPerms()) === "allow") return Promise.resolve(true);
   const permId = randomUUID();

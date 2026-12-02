@@ -3,8 +3,8 @@
 // Claude 대화는 모든 도구가 PreToolUse 훅 → ask를 거치므로 Claude 봇만 둘러보기 가능(다른 AI는 화면에 안내).
 
 import { randomUUID } from "node:crypto";
-import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
+import { isAbsolute, join, relative, sep } from "node:path";
 import { nextAfter } from "./crewBotAutomations.ts";
 import { botHome, listBots } from "./crewBots.ts";
 // ── 읽기 전용 판정(순수) ──
@@ -35,6 +35,20 @@ export function readOnlyCommand(cmd: string): boolean {
   }
   if (head === "gh") { const [area, verb] = rest; return GH_AREAS.has(area) && GH_READ.has(verb) && !rest.some((a) => /^--web$|^-w$/.test(a)); } // gh api는 안 됨(쓰기 요청을 막기 어려움)
   return false;
+}
+
+// Slack 요청(#1434) — 워크스페이스 누구나 보낼 수 있고 답은 Slack에 올라감 → 둘러보기보다 좁게:
+// 명령(Bash)·웹 없음, 파일 읽기는 봇 폴더 안(실경로, 숨김 제외)만, 도구는 할 일·봇 목록 읽기만(리뷰).
+const SLACK_MCP = new Set(["mcp__mustard__bot_item_list", "mcp__mustard__bot_list"]);
+export function slackAllowed(tool: string, input: Record<string, unknown>, home: string): boolean {
+  if (SLACK_MCP.has(tool)) return true;
+  if (tool !== "Read" && tool !== "Grep" && tool !== "Glob") return false;
+  const raw = String(input?.file_path ?? input?.path ?? "");
+  if (!raw) return false; // 경로 없는 Grep·Glob은 작업 폴더 = 봇 폴더지만, 명시만 받음
+  let base: string, target: string;
+  try { base = realpathSync(home); target = realpathSync(isAbsolute(raw) ? raw : join(home, raw)); } catch { return false; } // 없는 경로·링크 끊김
+  const rel = relative(base, target);
+  return (rel === "" || (!rel.startsWith("..") && !isAbsolute(rel))) && !rel.split(sep).some((seg) => seg.startsWith("."));
 }
 
 export function readOnlyAllowed(tool: string, input: Record<string, unknown>): boolean {

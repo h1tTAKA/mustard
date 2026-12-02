@@ -8,6 +8,7 @@ function createSlack({ tokens, appBase, uiToken, fetch = globalThis.fetch, WS = 
   const st = { status: "off", team: null, error: null };
   let ws = null, retry = 0, timer = null, outbox = null, botUser = null, stopped = true, gen = 0, flushing = false;
   const posted = new Set(); // 보냈지만 Next에 "보냄"을 아직 못 알린 것 — 다시 올리지 않게(리뷰)
+  const waiting = []; // 앱 서버가 뜨기 전에 받은 이벤트(최대 50)
   const seen = [];
 
   const slack = async (method, token, body) => {
@@ -40,8 +41,8 @@ function createSlack({ tokens, appBase, uiToken, fetch = globalThis.fetch, WS = 
     const text = String(ev.text || "").replace(/<@[A-Z0-9]+>/g, "").trim();
     if (!text) return;
     const thread = ev.thread_ts || ev.ts;
-    // 앱 서버가 아직 안 떴으면(부팅 직후) 2초 간격으로 다섯 번까지 — ack는 이미 해서 Slack이 다시 안 보냄(리뷰)
-    for (let i = 0; i < 5 && !appBase(); i++) await new Promise((r) => setTimer(r, 2000));
+    // 앱 서버가 아직 안 떴으면(부팅 직후) 쌓아 두고 뜨면 보냄 — ack는 이미 해서 Slack이 다시 안 보냄(리뷰)
+    if (!appBase()) { if (waiting.length < 50) waiting.push(ev); return; }
     try { await next("POST", "/api/crew/bots/slack", { op: "in", channel: ev.channel, thread, user: ev.user, text }); }
     catch (e) { // 봇 없음·상한 등 — 그 스레드에 한 줄로(앱이 안 떠 있으면 조용히)
       const why = String(e?.message || e);
@@ -94,6 +95,7 @@ function createSlack({ tokens, appBase, uiToken, fetch = globalThis.fetch, WS = 
     if (flushing || !t.bot || !appBase()) return;
     flushing = true;
     try {
+      for (const ev of waiting.splice(0)) await handle(ev).catch((e) => log("slack handle", e)); // 기다리던 것 먼저
       let items;
       try { ({ items } = await next("GET", "/api/crew/bots/slack?out=1")); } catch { return; }
       const failed = [];

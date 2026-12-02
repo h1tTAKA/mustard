@@ -28,6 +28,9 @@ export async function POST(request: Request): Promise<Response> {
       if (!ID.test(channel) || !ID.test(user) || !TS.test(thread) || !text.trim()) throw new Error("bad slack message");
       const pick = pickBot(text, listBots().map((x) => ({ id: x.id, name: x.name || x.id })), slackConfig().defaultBot);
       if (!pick) throw new Error("no bot named at the start and no default bot — start with a bot name, or pick a default bot in Mustard");
+      // 읽기 제한은 Claude 권한 훅(ask)으로만 걸림 — 다른 AI는 도구를 안 묻고 쓸 수 있어 Slack에선 Claude Code 봇만(리뷰)
+      const target = listBots().find((x) => x.id === pick.bot);
+      if (target && target.provider !== "claude-code") throw new Error("Slack works only with bots that run on Claude Code (so Mustard can keep them read-only)");
       startBotScheduler(); // 끝 판정은 스케줄러 tick
       const { request: r, to } = await sendAndStart({ to: pick.bot, from: { slack: { key: `${channel}/${user}`, name: `Slack ${user}`, channel, thread } }, kind: "question", text: pick.text });
       return Response.json({ ok: true, id: r.id, to: to.name });
