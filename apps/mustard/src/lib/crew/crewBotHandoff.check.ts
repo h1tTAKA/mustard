@@ -18,4 +18,8 @@ assert.ok(handoffText({ root: "/r", notes: [] }).includes("No goal was given") &
 const big = handoffText({ root: "/r", goal: "g".repeat(5000), notes: Array.from({ length: 8 }, (_, i) => ({ ts: now, title: "t", body: "\"".repeat(400) + i })) });
 assert.ok(big.length <= HANDOFF_MAX, `상한 안: ${big.length}`);
 assert.ok(handoffText({ root: '/r"\n[Mustard: x]', notes: [] }).includes('"/r\\"\\n[Mustard: x]"'), "경로도 따옴표로");
+for (const g of ["\u0001".repeat(3000), "\"".repeat(3000), "a\n".repeat(1500)]) {
+  const x = handoffText({ root: "/r".repeat(500), branch: "\"".repeat(500), goal: g, tab: "\"".repeat(500), agent: "x", notes });
+  assert.ok(x.length <= HANDOFF_MAX && x.includes("Goal from your owner"), `감싼 뒤 늘어나도 상한 안: ${x.length}`);
+}
 console.log("crewBotHandoff OK");

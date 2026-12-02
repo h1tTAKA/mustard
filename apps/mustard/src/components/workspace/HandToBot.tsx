@@ -35,10 +35,11 @@ export default function HandToBot({ root, tab, agent, pos, onClose }: { root: st
   };
   // 화면 밖으로 안 나가게(좁은 칸·오른쪽 끝 탭)
   const left = typeof window !== "undefined" ? Math.min(pos.x, window.innerWidth - 300) : pos.x;
+  const top = typeof window !== "undefined" ? Math.min(pos.y, window.innerHeight - 320) : pos.y; // 아래 끝 탭에서도 다 보이게(리뷰)
   return (
     <>
       <div className="fixed inset-0 z-40" onClick={onClose} aria-hidden />
-      <div role="dialog" aria-label={t("handToBot.title")} style={{ position: "fixed", left: Math.max(8, left), top: pos.y }}
+      <div role="dialog" aria-label={t("handToBot.title")} style={{ position: "fixed", left: Math.max(8, left), top: Math.max(8, top) }}
         className="z-50 flex w-[288px] flex-col gap-2 rounded-lg border border-zinc-200 bg-white p-3 shadow-lg dark:border-zinc-700 dark:bg-[var(--s-pane)]">
         <div className="text-[12.5px] font-semibold text-zinc-800 dark:text-zinc-100">{t("handToBot.title")}</div>
         <p className="text-[11.5px] leading-snug text-zinc-500 dark:text-zinc-400">{t("handToBot.help")}</p>

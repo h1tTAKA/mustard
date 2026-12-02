@@ -322,7 +322,7 @@ export default function TerminalPane({ cwd, active: paneActive = true }: { cwd: 
               onDragEnd={() => { setDragId(null); setOverId(null); }}
               className={`group relative flex shrink-0 cursor-pointer items-center gap-1.5 border-r border-zinc-200 px-3 py-1.5 text-[12px] transition dark:border-zinc-800 ${on ? "bg-white text-zinc-800 dark:bg-[var(--s-pane)] dark:text-zinc-100" : "text-zinc-500 hover:bg-white/50 dark:text-zinc-400 dark:hover:bg-zinc-800/50"} ${dragId === tab.id ? "opacity-40" : ""}`}
               onClick={() => setActiveId(tab.id)}
-              onContextMenu={(e) => { e.preventDefault(); setTabMenu({ id: tab.id, label, agent: agent ? AGENT_META[agent].label : null, x: e.clientX, y: e.clientY }); }}>
+              onContextMenu={(e) => { e.preventDefault(); setTabMenu({ id: tab.id, label, agent: agent ? AGENT_META[agent].label : null, x: Math.max(8, Math.min(e.clientX, window.innerWidth - 196)), y: Math.max(8, Math.min(e.clientY, window.innerHeight - 48)) }); }}>
               {on && <span className="absolute inset-x-0 top-0 h-0.5 bg-mustard-500" aria-hidden />}
               {overId === tab.id && <span className="absolute inset-y-0 left-0 w-0.5 bg-mustard-500" aria-hidden />}
               {agent && <AgentStateIcon state={sessionState(tab.id)} />}{/* #1036 에이전트 아이콘 왼쪽에 상태 */}
