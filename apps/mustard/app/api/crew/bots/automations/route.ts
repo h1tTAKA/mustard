@@ -1,6 +1,6 @@
 // 봇 자동화(#1406) — GET ?bot=<id> 목록(+다음 시각) / POST {bot, op: "add"|"set"|"remove"|"run", ...} 후 바뀐 자동화.
 // run = 지금 실행(슬롯·한 번 소모 안 함). 실행 중이면 거절(겹침 방지).
-import { applyAutomationOp, listAutomations, nextRun, type AutomationOp } from "@/lib/crew/crewBotAutomations";
+import { applyAutomationOp, hideKey, listAutomations, nextRun, type AutomationOp } from "@/lib/crew/crewBotAutomations";
 import { listBots } from "@/lib/crew/crewBots";
 import { crossSite } from "@/lib/crew/crewPolicy";
 import { launch, startBotScheduler } from "@/lib/crew/crewBotScheduler";
@@ -13,7 +13,8 @@ export async function GET(request: Request): Promise<Response> {
   const bot = new URL(request.url).searchParams.get("bot") ?? "";
   try {
     const now = Date.now();
-    return Response.json({ ok: true, now, automations: listAutomations(bot).map((a) => ({ ...a, nextAt: nextRun(a, now) })) });
+    const mine = !crossSite(request); // 앱 창(쿠키)이면 웹훅 key까지, 아니면(봇 MCP·curl) 뺌(#1438 리뷰)
+    return Response.json({ ok: true, now, automations: listAutomations(bot).map((a) => ({ ...(mine ? a : hideKey(a)), nextAt: nextRun(a, now) })) });
   } catch (e) { return err(e); }
 }
 
@@ -30,8 +31,10 @@ export async function POST(request: Request): Promise<Response> {
       if (a.runs.some((r) => r.status === "running")) throw new Error("already running");
       const r = await launch(botRow, a, null);
       if (!r.ok) throw new Error(r.error || "could not start");
-      return Response.json({ ok: true, automation: listAutomations(bot).find((x) => x.id === a.id) });
+      const now2 = listAutomations(bot).find((x) => x.id === a.id);
+      return Response.json({ ok: true, automation: now2 && hideKey(now2) });
     }
-    return Response.json({ ok: true, automation: applyAutomationOp(bot, b as unknown as AutomationOp) });
+    const out = applyAutomationOp(bot, b as unknown as AutomationOp);
+    return Response.json({ ok: true, automation: out && hideKey(out) }); // 만들기 응답은 봇 MCP로 감 — key는 화면에서만
   } catch (e) { return err(e); }
 }

@@ -221,6 +221,12 @@ export function takeInbox(bot: string, id: string): { at: number; text: string }
   return mutate(bot, id, (a) => { const box = a.inbox ?? []; delete a.inbox; return box; }) ?? [];
 }
 
+export function requeueInbox(bot: string, id: string, box: { at: number; text: string }[]) {
+  mutate(bot, id, (a) => { if (a.when.kind === "hook" && a.enabled) a.inbox = [...box, ...(a.inbox ?? [])].slice(0, HOOK_INBOX); });
+}
+// 화면 밖(봇 Bash의 curl 등)에 key를 안 보임(리뷰) — 앱 창 요청일 때만 그대로
+export const hideKey = (a: Automation): Automation => (a.when.kind === "hook" ? { ...a, when: { kind: "hook", key: "" } } : a);
+
 // ── 실행 기록(스케줄러 전용) ──
 function mutate<T>(bot: string, id: string, f: (a: Automation) => T): T | null {
   const s = read(bot);

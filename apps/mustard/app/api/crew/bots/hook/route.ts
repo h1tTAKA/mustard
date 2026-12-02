@@ -2,7 +2,7 @@
 // 같은 컴퓨터 스크립트용: 앱 서버는 127.0.0.1에만 붙고, 다른 출처 브라우저 요청은 앱 전체 가드(proxy guardApi)가 막음. 앱 창 쿠키 검사(crossSite)는 안 씀(스크립트엔 쿠키가 없음).
 // 실행 중이 아니면 바로 시작, 실행 중이면 대기함(끝나면 스케줄러가 묶어서). 응답: {ok, state: "started"|"queued"}
 import { hookIn, HOOK_TEXT, listAutomations } from "@/lib/crew/crewBotAutomations";
-import { hookEvents, launch, startBotScheduler } from "@/lib/crew/crewBotScheduler";
+import { hookEvents, launchWait, startBotScheduler } from "@/lib/crew/crewBotScheduler";
 import { listBots } from "@/lib/crew/crewBots";
 
 export const runtime = "nodejs";
@@ -13,6 +13,7 @@ export async function POST(request: Request): Promise<Response> {
   const bot = q.get("bot") ?? "", id = q.get("id") ?? "";
   const key = (request.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
   if (!key) return no(401, "missing key");
+  if (Number(request.headers.get("content-length") ?? 0) > HOOK_TEXT * 16) return no(413, "body too large"); // 읽기 전에(리뷰)
   const raw = await request.text().catch(() => "");
   if (raw.length > HOOK_TEXT * 4) return no(413, "body too large");
   let text = raw.trim();
@@ -29,6 +30,7 @@ export async function POST(request: Request): Promise<Response> {
   const b = listBots().find((x) => x.id === bot), a = b && listAutomations(bot).find((x) => x.id === id);
   if (!b || !a) return no(404, "not found");
   const now = Date.now();
-  const r = await launch(b, a, now, now, hookEvents([{ at: now, text }]));
+  const r = await launchWait(b, a, now, now, hookEvents([{ at: now, text }])); // 60초까지만 기다림(AI 시작이 멈춰도 응답은 돌려줌, 리뷰)
+  if (!r) return Response.json({ ok: true, state: "starting" });
   return r.ok ? Response.json({ ok: true, state: "started" }) : no(500, r.error || "could not start");
 }

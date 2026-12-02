@@ -2,7 +2,7 @@
 import assert from "node:assert";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { applyAutomationOp, takeResultHeader, beginRun, hookIn, takeInbox, HOOK_INBOX, cleanWhen, dueSlot, endRun, listAutomations, nextAfter, nextRun, attachChat, noteEvents, FAIL_STOP } from "./crewBotAutomations.ts";
+import { applyAutomationOp, takeResultHeader, beginRun, hookIn, takeInbox, requeueInbox, hideKey, HOOK_INBOX, cleanWhen, dueSlot, endRun, listAutomations, nextAfter, nextRun, attachChat, noteEvents, FAIL_STOP } from "./crewBotAutomations.ts";
 import { applyBotOp, botHome } from "./crewBots.ts";
 
 assert.ok(process.env.MUSTARD_CREW_DIR && process.env.MUSTARD_BOTS_DIR, "임시 디렉터리 둘 다 필수(실 데이터 보호)");
@@ -159,6 +159,9 @@ for (let i = 0; i < HOOK_INBOX; i++) assert.strictEqual(hookIn(hb, h.id, key, `q
 assert.throws(() => hookIn(hb, h.id, key, "more", 2100), /busy/);
 assert.deepStrictEqual(takeInbox(hb, h.id).map((x) => x.text), ["q0", "q1", "q2", "q3", "q4"]);
 assert.deepStrictEqual(takeInbox(hb, h.id), [], "꺼내면 비움");
+requeueInbox(hb, h.id, [{ at: 1, text: "back" }]);
+assert.deepStrictEqual(takeInbox(hb, h.id).map((x) => x.text), ["back"], "시작 실패면 다시 대기함에");
+assert.strictEqual((hideKey(listAutomations(hb)[0]).when as { key: string }).key, "", "화면 밖엔 key 없음");
 applyAutomationOp(hb, { op: "set", id: h.id, enabled: false }, 2200);
 assert.throws(() => hookIn(hb, h.id, key, "t", 2300), /paused/);
 
