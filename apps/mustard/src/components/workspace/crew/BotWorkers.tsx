@@ -27,7 +27,7 @@ export default function BotWorkers({ repo, botId }: { repo: string; botId: strin
   if (!data || data.repo !== repo) return null;
   const mine = data.tasks.filter((x) => x.role === botId || x.pipeline?.includes(botId)).sort((a, b) => b.updatedAt - a.updatedAt);
   if (!mine.length) return null; // 워커가 없으면 줄도 없음(좁은 칸)
-  return <WorkerList key={repo} repo={repo} mine={mine} pull={pull} setTasks={(tasks) => setData({ repo, tasks })} />;
+  return <WorkerList key={repo} repo={repo} mine={mine} pull={pull} setTasks={(tasks) => setData((d) => (d?.repo === repo ? { repo, tasks } : d))} />;
 }
 
 function WorkerList({ repo, mine, pull, setTasks }: { repo: string; mine: CrewTask[]; pull: () => void; setTasks: (t: CrewTask[]) => void }) {
