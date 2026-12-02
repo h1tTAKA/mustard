@@ -8,6 +8,7 @@ import { fmtDateTime } from "@/lib/relTime";
 import BotAvatar from "./BotAvatar";
 import BotTidy from "./BotTidy";
 import BotLook from "./BotLook";
+import BotConnections from "./BotConnections";
 import { botDesc, botName, type Bot } from "./useBots";
 
 export default function BotInfo({ bot, onDelete, onEdit }: { bot: Bot | null; onDelete: (id: string) => Promise<"ok" | "rejected" | "unknown">; onEdit: () => void }) {
@@ -59,6 +60,7 @@ export default function BotInfo({ bot, onDelete, onEdit }: { bot: Bot | null; on
         ))}
         {row(t("bots.tidy.title"), <BotTidy key={bot.id} botId={bot.id} />)}
         {row(t("bots.look.title"), <BotLook key={bot.id} botId={bot.id} />)}
+        {row(t("bots.conn.title"), <BotConnections provider={PROVIDER_LABEL[bot.provider] ?? bot.provider} />)}
       </dl>
       <div className="flex-1" />
       <button type="button" onClick={remove}
