@@ -49,7 +49,9 @@ export default function BotChats({ home, active, current, onOpen }: { home: stri
   if (!chats) return error ? <p className="px-4 py-5 text-[12.5px] text-zinc-400 dark:text-zinc-500">{t("bots.chats.loadFailed")}</p> : null;
   const needle = q.trim().toLowerCase();
   const deep = needle.length >= 2 && found?.q.toLowerCase() === needle ? found : null; // 2글자 이상이면 서버 본문 검색 결과
-  const list = deep ? deep.chats : chats.filter((c) => !needle || c.title.toLowerCase().includes(needle));
+  // 본문 검색 결과도 몇 초마다 다시 읽는 목록에서 골라 씀(답하는 중·시각·닫힘이 낡지 않게, 리뷰). 목록에 없는 것(빈 대화)만 검색 결과 그대로.
+  const live = new Map(chats.map((c) => [c.id, c]));
+  const list = deep ? deep.chats.flatMap((c) => { const l = live.get(c.id); return l ? [l] : c.count === 0 ? [c] : []; }) : chats.filter((c) => !needle || c.title.toLowerCase().includes(needle));
   // 지금 Home Chat = 열린 사람 대화 중 최근 것(BotChat과 같은 규칙)
   const homeId = chats.filter((c) => !c.origin && !c.archived).sort((a, b) => b.updatedAt - a.updatedAt)[0]?.id ?? null;
   return (

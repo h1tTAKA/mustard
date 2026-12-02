@@ -7,15 +7,18 @@ const SIDE = 40, LIMIT = 30;
 export function searchIn<T extends Searchable>(chats: T[], q: string): { chat: T; snippet: string }[] {
   const needle = q.trim().toLowerCase();
   if (needle.length < 2) return [];
+  const re = new RegExp(q.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+"), "iu"); // 원문에서 위치 찾기(소문자로 바꾸면 길이가 달라지는 글자 때문, 리뷰)
   const out: { chat: T; snippet: string; at: number }[] = [];
   for (const c of chats) {
     if (c.title.toLowerCase().includes(needle)) { out.push({ chat: c, snippet: "", at: c.updatedAt }); continue; } // 제목에 있으면 조각 없이
     for (const it of c.items) {
       if (it.k !== "user" && it.k !== "text") continue;
+      const m = re.exec(it.text); // 없으면 다듬지 않고 넘어감(리뷰)
+      if (!m) continue;
       const flat = it.text.replace(/\s+/g, " ");
-      const i = flat.toLowerCase().indexOf(needle);
-      if (i < 0) continue;
-      const a = Math.max(0, i - SIDE), b = Math.min(flat.length, i + needle.length + SIDE);
+      const hit = re.exec(flat);
+      if (!hit) continue;
+      const i = hit.index, a = Math.max(0, i - SIDE), b = Math.min(flat.length, i + hit[0].length + SIDE);
       out.push({ chat: c, snippet: `${a ? "…" : ""}${flat.slice(a, b)}${b < flat.length ? "…" : ""}`, at: c.updatedAt });
       break; // 대화당 첫 곳만
     }

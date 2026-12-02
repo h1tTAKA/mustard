@@ -157,10 +157,10 @@ export function historyChats(root: string): ChatMeta[] {
   load(root);
   return [...g.chats.values()].filter((c) => c.root === root && c.tl.items.length).sort((a, b) => b.updatedAt - a.updatedAt).map(metaOf);
 }
-// #1436 본문 검색 — 이 root의 모든 대화(닫힌 것 포함, 빈 대화 제외). 결과 = 메타 + 찾은 곳 조각
+// #1436 본문 검색 — 이 root의 모든 대화(닫힌 것 포함, 글도 제목도 없는 대화 제외). 결과 = 메타 + 찾은 곳 조각
 export function searchChats(root: string, q: string): { chats: ChatMeta[]; snippets: Record<string, string> } {
   load(root);
-  const hits = searchIn([...g.chats.values()].filter((c) => c.root === root && c.tl.items.length).map((c) => ({ id: c.id, title: c.title, updatedAt: c.updatedAt, items: c.tl.items, c })), q);
+  const hits = searchIn([...g.chats.values()].filter((c) => c.root === root && (c.tl.items.length || c.title)).map((c) => ({ id: c.id, title: c.title, updatedAt: c.updatedAt, items: c.tl.items, c })), q);
   return { chats: hits.map((h) => metaOf(h.chat.c)), snippets: Object.fromEntries(hits.filter((h) => h.snippet).map((h) => [h.chat.id, h.snippet])) };
 }
 export function createChat(root: string, provider: ChatProvider, opts: { model?: string; effort?: number; mode?: ChatMode; title?: string; origin?: ChatOrigin; cwd?: string } = {}): ChatMeta {

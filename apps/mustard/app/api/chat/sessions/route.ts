@@ -12,7 +12,10 @@ export async function GET(request: Request): Promise<Response> {
   const root = sp.get("root") ?? "";
   if (!isAbsolute(root)) return Response.json({ ok: false, error: "absolute root required" }, { status: 400 });
   if (sp.get("cli")) return Response.json({ ok: true, sessions: listCliSessions(root) });
-  if (sp.get("q") !== null) return Response.json({ ok: true, ...searchChats(root, sp.get("q") ?? "") }); // #1436 본문 검색
+  if (sp.get("q") !== null) { // #1436 본문 검색 — 글 내용을 돌려주므로 앱 창에서만(리뷰)
+    if (crossSite(request)) return Response.json({ ok: false, error: "cross-site" }, { status: 403 });
+    return Response.json({ ok: true, ...searchChats(root, sp.get("q") ?? "") });
+  }
   return Response.json({ ok: true, chats: sp.get("history") ? historyChats(root) : listChats(root) });
 }
 
