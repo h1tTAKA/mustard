@@ -2,7 +2,7 @@
 import assert from "node:assert";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { applyItemOp, listItems } from "./crewBotItems.ts";
+import { applyItemOp, listItems, waitingDue, waitingSince, WAITING_LONG_MS } from "./crewBotItems.ts";
 import { applyBotOp, botHome } from "./crewBots.ts";
 
 assert.ok(process.env.MUSTARD_CREW_DIR && process.env.MUSTARD_BOTS_DIR, "임시 디렉터리 둘 다 필수(실 데이터 보호)");
@@ -46,6 +46,21 @@ writeFileSync(join(botHome(bot), "items.json"), JSON.stringify({ next: 5, items:
 const hand = listItems(bot)[0];
 assert.ok(hand.status === "open" && Array.isArray(hand.activity) && hand.updatedAt === 0, "빠진 칸 채움");
 assert.strictEqual(applyItemOp(bot, { op: "comment", n: 4, text: "ok" }, "owner", 500).activity.length, 1);
+// #1477 오래 기다림 — 3일 지나야, 같은 기다림엔 한 번, 다시 기다리면 새로
+{
+  const w = applyItemOp(bot, { op: "add", title: "wait" }, "bot", 1000);
+  applyItemOp(bot, { op: "set", n: w.n, status: "waiting" }, "bot", 2000);
+  assert.strictEqual(waitingSince(listItems(bot).find((x) => x.n === w.n)!), 2000);
+  assert.strictEqual(waitingDue(listItems(bot), {}, 2000 + WAITING_LONG_MS - 1).length, 0, "3일 전엔 안 알림");
+  assert.deepStrictEqual(waitingDue(listItems(bot), {}, 2000 + WAITING_LONG_MS).map((x) => x.n), [w.n]);
+  assert.strictEqual(waitingDue(listItems(bot), { [w.n]: 2000 }, 9e12).length, 0, "같은 기다림엔 한 번");
+  applyItemOp(bot, { op: "set", n: w.n, status: "open" }, "bot", 3000);
+  assert.strictEqual(waitingDue(listItems(bot), {}, 9e12).length, 0, "기다림 아니면 안 알림");
+  applyItemOp(bot, { op: "set", n: w.n, status: "waiting" }, "owner", 4000);
+  assert.strictEqual(waitingDue(listItems(bot), { [w.n]: 2000 }, 4000 + WAITING_LONG_MS).length, 1, "다시 기다리면 새로");
+  for (let i = 0; i < 600; i++) applyItemOp(bot, { op: "comment", n: w.n, text: `c${i}` }, "bot", 5000 + i);
+  assert.strictEqual(waitingSince(listItems(bot).find((x) => x.n === w.n)!), 4000, "활동이 잘려도 기다림 시작 유지(리뷰)");
+}
 writeFileSync(join(botHome(bot), "items.json"), "{broken");
 assert.throws(() => applyItemOp(bot, { op: "add", title: "x" }, "bot"), /unreadable/);
 console.log("crewBotItems OK");

@@ -14,6 +14,8 @@ export default function BotSlack() {
   const api = typeof window !== "undefined" ? window.nunopiDesktop?.slack : undefined;
   const [st, setSt] = useState<St | null>(null);
   const [def, setDef] = useState<string | null>(null);
+  const [allow, setAllowText] = useState<string | null>(null); // 물을 수 있는 사람(#1477) — 쓰는 중이면 null 아님(불러오기가 덮지 않게)
+  const [saved, setSaved] = useState<string[]>([]);
   const [form, setForm] = useState(false);
   const [appTok, setAppTok] = useState(""), [botTok, setBotTok] = useState("");
   const [busy, setBusy] = useState(false);
@@ -21,7 +23,7 @@ export default function BotSlack() {
   const load = useCallback(() => {
     fetch("/api/crew/bots").then((r) => r.json()).then((j) => { if (j?.ok) setBots(j.bots); }).catch(() => {});
     void api?.status().then((s) => setSt(s)).catch(() => {});
-    fetch("/api/crew/bots/slack").then((r) => r.json()).then((j) => { if (j?.ok) setDef(j.defaultBot); }).catch(() => {});
+    fetch("/api/crew/bots/slack").then((r) => r.json()).then((j) => { if (j?.ok) { setDef(j.defaultBot); setSaved(j.allow ?? []); } }).catch(() => {});
   }, [api]);
   useEffect(() => { load(); const id = setInterval(() => { if (document.visibilityState === "visible") load(); }, 10_000); return () => clearInterval(id); }, [load]);
   if (!api || !st) return null; // 웹(데스크톱 아님)에선 연결 못 함 — 줄을 안 보임
@@ -34,9 +36,16 @@ export default function BotSlack() {
     } catch (e) { toast(t("bots.slack.failed", { why: String((e as Error)?.message ?? "") }), "error"); }
     finally { setBusy(false); }
   };
-  const setDefault = (id: string) => {
-    fetch("/api/crew/bots/slack", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ op: "config", defaultBot: id || null }) })
-      .then((r) => r.json()).then((j) => { if (!j?.ok) throw new Error(); setDef(j.defaultBot); }).catch(() => toast(t("bots.slack.saveFailed"), "error"));
+  const save = (body: Record<string, unknown>) => fetch("/api/crew/bots/slack", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ op: "config", ...body }) })
+    .then((r) => r.json()).then((j) => { if (!j?.ok) throw new Error(j?.error); setDef(j.defaultBot); setSaved(j.allow ?? []); return true; })
+    .catch((e) => { toast(t("bots.slack.saveFailed") + (e?.message ? ` (${e.message})` : ""), "error"); return false; });
+  const setDefault = (id: string) => void save({ defaultBot: id || null });
+  const saveAllow = () => {
+    if (allow === null) return;
+    const ids = allow.split(/[\s,]+/).map((x) => x.trim().toUpperCase()).filter(Boolean);
+    if (ids.join() === saved.join()) { setAllowText(null); return; }
+    const sent = allow;
+    void save({ allow: ids }).then((ok) => { if (ok) setAllowText((cur) => (cur === sent ? null : cur)); }); // 실패면 쓴 글 그대로, 보내는 동안 더 쓴 글도 그대로(리뷰)
   };
   const input = "h-7 w-full rounded-md border border-zinc-200 bg-transparent px-2 font-mono text-[11.5px] text-zinc-800 outline-none focus:ring-2 focus:ring-mustard-400/40 dark:border-zinc-700 dark:text-zinc-100";
   const link = "rounded-md px-1.5 py-0.5 text-[11.5px] font-medium text-mustard-700 transition hover:bg-mustard-500/10 dark:text-mustard-300";
@@ -59,6 +68,15 @@ export default function BotSlack() {
             <option value="">{t("bots.slack.noDefault")}</option>
             {bots.map((b) => <option key={b.id} value={b.id}>{botName(t, b)}</option>)}
           </select>
+        </label>
+      )}
+      {st.connected && (
+        <label className="ml-5 flex min-w-0 flex-wrap items-center gap-1.5 text-[11.5px] text-zinc-500 dark:text-zinc-400">
+          <span>{t("bots.slack.allow")}</span>
+          <input value={allow ?? saved.join(", ")} onChange={(e) => setAllowText(e.target.value)} onBlur={saveAllow}
+            onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); saveAllow(); } else if (e.key === "Escape" && !e.nativeEvent.isComposing) setAllowText(null); }}
+            placeholder={t("bots.slack.allowAnyone")} title={t("bots.slack.allowHint")} spellCheck={false} autoComplete="off"
+            className="min-w-[10rem] flex-1 rounded-md border border-zinc-200 bg-transparent px-1 py-0.5 font-mono text-[11.5px] text-zinc-700 outline-none focus:ring-2 focus:ring-mustard-400/40 dark:border-zinc-700 dark:text-zinc-200" />
         </label>
       )}
       {form && !st.connected && (

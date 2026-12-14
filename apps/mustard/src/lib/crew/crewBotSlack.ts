@@ -12,15 +12,23 @@ const cfgFile = () => join(botsDir(), ".slack.json"), outFile = () => join(botsD
 const readJson = <T,>(f: string, empty: T): T => { try { return existsSync(f) ? (JSON.parse(readFileSync(f, "utf8")) as T) : empty; } catch { return empty; } };
 const writeJson = (f: string, v: unknown) => { mkdirSync(botsDir(), { recursive: true }); writeFileSync(`${f}.tmp`, JSON.stringify(v, null, 1)); renameSync(`${f}.tmp`, f); };
 
-export function slackConfig(): { defaultBot: string | null } {
-  const c = readJson<{ defaultBot?: unknown }>(cfgFile(), {});
+const USER_ID = /^[UW][A-Z0-9]{2,29}$/, ALLOW_MAX = 50; // Slack 사용자 id(U…, 엔터프라이즈 W…)
+const asAllow = (v: unknown): string[] => (Array.isArray(v) ? [...new Set(v.filter((x): x is string => typeof x === "string" && USER_ID.test(x)))].slice(0, ALLOW_MAX) : []);
+// allow = 물을 수 있는 사람(#1477) — 비면 누구나(앱이 들어간 채널의 사람)
+export function slackConfig(): { defaultBot: string | null; allow: string[] } {
+  const c = readJson<{ defaultBot?: unknown; allow?: unknown }>(cfgFile(), {});
   const id = typeof c.defaultBot === "string" && listBots().some((b) => b.id === c.defaultBot) ? c.defaultBot : null; // 지운 봇이면 없음
-  return { defaultBot: id };
+  return { defaultBot: id, allow: asAllow(c.allow) };
 }
 export function setDefaultBot(id: unknown) {
   if (id !== null && !(typeof id === "string" && listBots().some((b) => b.id === id))) throw new Error("not a bot");
-  writeJson(cfgFile(), { defaultBot: id });
+  writeJson(cfgFile(), { ...slackConfig(), defaultBot: id });
 }
+export function setAllow(v: unknown) {
+  if (!Array.isArray(v) || v.length > ALLOW_MAX || v.some((x) => typeof x !== "string" || !USER_ID.test(x))) throw new Error(`allow = up to ${ALLOW_MAX} Slack member ids (U… or W…)`);
+  writeJson(cfgFile(), { ...slackConfig(), allow: asAllow(v) });
+}
+export const slackAllowed = (user: string, allow = slackConfig().allow) => !allow.length || allow.includes(user);
 
 // 글 → 봇. 맨 앞이 봇 이름(또는 @이름·id)이고 뒤가 띄어쓰기·문장부호·끝이면 그 봇(긴 이름부터), 아니면 기본 봇. 이름 뒤 한글은 이름 아님("빌드로그" ≠ 빌드, 리뷰).
 export function pickBot(text: string, bots: Pick<Bot, "id" | "name">[], def: string | null): { bot: string; text: string } | null {

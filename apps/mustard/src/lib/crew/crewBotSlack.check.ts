@@ -1,6 +1,6 @@
 // crewBotSlack 점검 — MUSTARD_CREW_DIR=<임시> MUSTARD_BOTS_DIR=<임시> node --experimental-strip-types src/lib/crew/crewBotSlack.check.ts
 import assert from "node:assert";
-import { markOut, pendingOut, pickBot, queueOut, setDefaultBot, slackConfig, splitParts } from "./crewBotSlack.ts";
+import { markOut, pendingOut, pickBot, queueOut, setAllow, setDefaultBot, slackAllowed, slackConfig, splitParts } from "./crewBotSlack.ts";
 import { endRequest, sendRequest, takeRequestHeader } from "./crewBotRequests.ts";
 import { applyBotOp, botHome } from "./crewBots.ts";
 
@@ -36,6 +36,18 @@ setDefaultBot(rel);
 assert.strictEqual(slackConfig().defaultBot, rel);
 applyBotOp({ op: "delete", id: rel });
 assert.strictEqual(slackConfig().defaultBot, null, "지운 봇은 기본 아님");
+
+// #1477 물을 수 있는 사람 — 비면 누구나, 형식 틀리면 거절, 기본 봇과 서로 안 지움
+assert.ok(slackAllowed("U0AAA"), "비면 누구나");
+assert.throws(() => setAllow(["U0AAA", "bob"]), /member ids/);
+assert.throws(() => setAllow("U0AAA"), /member ids/);
+setAllow(["U0AAA", "W0BBB", "U0AAA"]);
+assert.deepStrictEqual(slackConfig().allow, ["U0AAA", "W0BBB"], "겹침 뺌");
+assert.ok(slackAllowed("W0BBB") && !slackAllowed("U0CCC"));
+setDefaultBot(null);
+assert.deepStrictEqual(slackConfig().allow, ["U0AAA", "W0BBB"], "기본 봇 바꿔도 목록 유지");
+setAllow([]);
+assert.ok(slackAllowed("U0CCC"), "다시 비우면 누구나");
 
 // 보낼 함 — 보낸 것 지움, 3번 실패하면 버림
 queueOut("C9", "9.9", "ok\ntoken ghp_abcdefghijklmnopqrstuvwxyz0123\nend");
