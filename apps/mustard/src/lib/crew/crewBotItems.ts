@@ -7,7 +7,7 @@ import { botHome, listBots } from "./crewBots.ts";
 export const ITEM_STATUSES = ["open", "in-progress", "waiting", "needs-you", "done", "canceled"] as const;
 export type ItemStatus = (typeof ITEM_STATUSES)[number];
 export type ItemActivity = { at: number; by: "bot" | "owner"; kind: "created" | "status" | "comment" | "edit"; text?: string; status?: ItemStatus; title?: string; doneMeans?: string }; // edit = 제목·완료 조건 바꿈(새 값)
-export type BotItem = { n: number; title: string; status: ItemStatus; doneMeans?: string; createdAt: number; updatedAt: number; activity: ItemActivity[] };
+export type BotItem = { n: number; title: string; status: ItemStatus; doneMeans?: string; createdAt: number; updatedAt: number; activity: ItemActivity[]; waitingAt?: number }; // waitingAt = 이번 기다림 시작(#1477 — 활동은 잘리니 따로)
 type Store = { next: number; items: BotItem[] };
 
 const TITLE_MAX = 200, TEXT_MAX = 4000, ACTIVITY_MAX = 500; // 활동이 끝없이 쌓이지 않게(오래된 것부터 버림 — 만듦 기록은 남김)
@@ -43,9 +43,10 @@ const push = (it: BotItem, a: ItemActivity) => {
 
 export function listItems(bot: string): BotItem[] { ensureBot(bot); return read(bot).items; }
 
-// #1477 오래 기다리는 할 일 — 기다림 시작 = 마지막 waiting 상태 기록(활동이 잘려 없으면 만든 때 = 더 이르게 잡힘)
+// #1477 오래 기다리는 할 일 — 기다림 시작 = waitingAt(이 기능 전 기록이면 마지막 waiting 상태 기록, 그것도 잘렸으면 만든 때)
 export const WAITING_LONG_MS = 3 * 24 * 60 * 60 * 1000;
 export function waitingSince(it: BotItem): number {
+  if (typeof it.waitingAt === "number") return it.waitingAt;
   for (let i = it.activity.length - 1; i >= 0; i--) { const a = it.activity[i]; if (a.kind === "status" && a.status === "waiting") return a.at; }
   return it.createdAt;
 }
@@ -84,7 +85,7 @@ export function applyItemOp(bot: string, op: ItemOp, by: "bot" | "owner", now = 
     if (edit.title !== undefined || edit.doneMeans !== undefined) push(it, edit);
     if (op.status !== undefined) {
       if (!isStatus(op.status)) throw new Error("bad status");
-      if (op.status !== it.status) { it.status = op.status; push(it, { at: now, by, kind: "status", status: op.status, ...(text ? { text } : {}) }); }
+      if (op.status !== it.status) { it.status = op.status; if (op.status === "waiting") it.waitingAt = now; else delete it.waitingAt; push(it, { at: now, by, kind: "status", status: op.status, ...(text ? { text } : {}) }); }
       else if (text) push(it, { at: now, by, kind: "comment", text });
     } else if (text) push(it, { at: now, by, kind: "comment", text });
     it.updatedAt = now;

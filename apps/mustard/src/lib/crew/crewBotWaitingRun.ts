@@ -2,14 +2,14 @@
 // 봇을 깨우진 않음(사용량). 알린 기다림은 봇 폴더 .waiting-seen.json(번호 → 기다림 시작). 스케줄러 tick이 부르고 봇마다 15분에 한 번만 봄.
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { addNote } from "@/lib/chat/chatSessions";
+import { addNote, listChats } from "@/lib/chat/chatSessions";
 import { listItems, waitingDue, waitingSince } from "./crewBotItems";
-import { homeChatOf } from "./crewBotRequestRun";
 import { botHome, type Bot } from "./crewBots";
 
 const EVERY_MS = 15 * 60 * 1000;
 const g = globalThis as unknown as { __mustardWaitingAt?: Map<string, number> };
 const lastAt = (g.__mustardWaitingAt ??= new Map());
+const homeChatOf = (bot: string) => listChats(botHome(bot)).filter((c) => !c.origin).sort((x, y) => y.updatedAt - x.updatedAt)[0]; // 요청 실행과 같은 고르기(그쪽을 import하면 스케줄러와 순환)
 const seenFile = (bot: string) => join(botHome(bot), ".waiting-seen.json");
 
 export function tickWaiting(bot: Bot, now = Date.now()) {

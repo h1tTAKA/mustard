@@ -44,7 +44,8 @@ export default function BotSlack() {
     if (allow === null) return;
     const ids = allow.split(/[\s,]+/).map((x) => x.trim().toUpperCase()).filter(Boolean);
     if (ids.join() === saved.join()) { setAllowText(null); return; }
-    void save({ allow: ids }).then((ok) => { if (ok) setAllowText(null); }); // 실패면 쓴 글 그대로(고쳐서 다시)
+    const sent = allow;
+    void save({ allow: ids }).then((ok) => { if (ok) setAllowText((cur) => (cur === sent ? null : cur)); }); // 실패면 쓴 글 그대로, 보내는 동안 더 쓴 글도 그대로(리뷰)
   };
   const input = "h-7 w-full rounded-md border border-zinc-200 bg-transparent px-2 font-mono text-[11.5px] text-zinc-800 outline-none focus:ring-2 focus:ring-mustard-400/40 dark:border-zinc-700 dark:text-zinc-100";
   const link = "rounded-md px-1.5 py-0.5 text-[11.5px] font-medium text-mustard-700 transition hover:bg-mustard-500/10 dark:text-mustard-300";
@@ -70,12 +71,12 @@ export default function BotSlack() {
         </label>
       )}
       {st.connected && (
-        <label className="ml-5 flex min-w-0 items-center gap-1.5 text-[11.5px] text-zinc-500 dark:text-zinc-400">
-          <span className="shrink-0">{t("bots.slack.allow")}</span>
+        <label className="ml-5 flex min-w-0 flex-wrap items-center gap-1.5 text-[11.5px] text-zinc-500 dark:text-zinc-400">
+          <span>{t("bots.slack.allow")}</span>
           <input value={allow ?? saved.join(", ")} onChange={(e) => setAllowText(e.target.value)} onBlur={saveAllow}
             onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); saveAllow(); } else if (e.key === "Escape" && !e.nativeEvent.isComposing) setAllowText(null); }}
             placeholder={t("bots.slack.allowAnyone")} title={t("bots.slack.allowHint")} spellCheck={false} autoComplete="off"
-            className="min-w-0 flex-1 rounded-md border border-zinc-200 bg-transparent px-1 py-0.5 font-mono text-[11.5px] text-zinc-700 outline-none focus:ring-2 focus:ring-mustard-400/40 dark:border-zinc-700 dark:text-zinc-200" />
+            className="min-w-[10rem] flex-1 rounded-md border border-zinc-200 bg-transparent px-1 py-0.5 font-mono text-[11.5px] text-zinc-700 outline-none focus:ring-2 focus:ring-mustard-400/40 dark:border-zinc-700 dark:text-zinc-200" />
         </label>
       )}
       {form && !st.connected && (

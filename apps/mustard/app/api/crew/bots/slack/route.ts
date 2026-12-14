@@ -10,6 +10,7 @@ import { crossSite } from "@/lib/crew/crewPolicy";
 
 export const runtime = "nodejs";
 const err = (e: unknown) => Response.json({ ok: false, error: String((e as Error)?.message ?? e) }, { status: 400 });
+const deniedAt = new Map<string, number>(); // 목록 밖 사람에게 알린 때 — 시간당 한 번만 답함(글마다 봇이 답하지 않게, 리뷰). 한계: 메모리
 const ID = /^[A-Z0-9]{1,30}$/, TS = /^\d{1,12}\.\d{1,8}$/; // Slack 채널·사용자 id, 메시지 ts
 
 export async function GET(request: Request): Promise<Response> {
@@ -26,7 +27,12 @@ export async function POST(request: Request): Promise<Response> {
     if (b.op === "in") {
       const channel = String(b.channel ?? ""), user = String(b.user ?? ""), thread = String(b.thread ?? ""), text = typeof b.text === "string" ? b.text : "";
       if (!ID.test(channel) || !ID.test(user) || !TS.test(thread) || !text.trim()) throw new Error("bad slack message");
-      if (!slackAllowed(user)) throw new Error("you're not on this Mustard's list of people who can ask its bots — ask its owner to add you"); // #1477 서버에서 막음
+      if (!slackAllowed(user)) { // #1477 서버에서 막음
+        if (Date.now() - (deniedAt.get(user) ?? 0) < 3_600_000) return Response.json({ ok: true, ignored: true });
+        if (deniedAt.size > 500) deniedAt.clear();
+        deniedAt.set(user, Date.now());
+        throw new Error("you're not on this Mustard's list of people who can ask its bots — ask its owner to add you");
+      }
       const pick = pickBot(text, listBots().map((x) => ({ id: x.id, name: x.name || x.id })), slackConfig().defaultBot);
       if (!pick) throw new Error("no bot named at the start and no default bot — start with a bot name, or pick a default bot in Mustard");
       // 읽기 제한은 Claude 권한 훅(ask)으로만 걸림 — 다른 AI는 도구를 안 묻고 쓸 수 있어 Slack에선 Claude Code 봇만(리뷰)

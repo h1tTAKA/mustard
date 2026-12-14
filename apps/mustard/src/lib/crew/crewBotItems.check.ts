@@ -58,6 +58,8 @@ assert.strictEqual(applyItemOp(bot, { op: "comment", n: 4, text: "ok" }, "owner"
   assert.strictEqual(waitingDue(listItems(bot), {}, 9e12).length, 0, "기다림 아니면 안 알림");
   applyItemOp(bot, { op: "set", n: w.n, status: "waiting" }, "owner", 4000);
   assert.strictEqual(waitingDue(listItems(bot), { [w.n]: 2000 }, 4000 + WAITING_LONG_MS).length, 1, "다시 기다리면 새로");
+  for (let i = 0; i < 600; i++) applyItemOp(bot, { op: "comment", n: w.n, text: `c${i}` }, "bot", 5000 + i);
+  assert.strictEqual(waitingSince(listItems(bot).find((x) => x.n === w.n)!), 4000, "활동이 잘려도 기다림 시작 유지(리뷰)");
 }
 writeFileSync(join(botHome(bot), "items.json"), "{broken");
 assert.throws(() => applyItemOp(bot, { op: "add", title: "x" }, "bot"), /unreadable/);
