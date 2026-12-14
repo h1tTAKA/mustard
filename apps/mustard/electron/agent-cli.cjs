@@ -48,10 +48,13 @@ function runCmd(file, args, timeout, env, onChild) { // onChild(child) — 부�
 // 로그인 셸 PATH — 프로필이 찍는 배너를 구분자로 걸러냄. 실패면 null(실패는 캐시 안 함 — 다음에 다시).
 const DELIM = "__MUSTARD_PATH__";
 let shellPathPromise = null;
+// 같은 셸에서 Claude 설정 폴더(CLAUDE_CONFIG_DIR)와 환경변수 토큰이 "있는지"(1글자)만 같이 받음 — 사용량 읽기용(#1447). 토큰 값은 안 받음.
+const shellVars = { claudeConfigDir: null, claudeEnvToken: false };
 function shellPath({ force = false, timeout = 10_000, shell = process.env.SHELL || "/bin/zsh" } = {}) {
   if (shellPathPromise && !force) return shellPathPromise;
-  const p = runCmd(shell, ["-ilc", `printf '${DELIM}'; printf '%s' "$PATH"; printf '${DELIM}'`], timeout, process.env).then(({ out }) => {
-    const m = new RegExp(`${DELIM}([\\s\\S]*?)${DELIM}`).exec(out);
+  const p = runCmd(shell, ["-ilc", `printf '${DELIM}'; printf '%s' "$PATH"; printf '${DELIM}'; printf '%s' "$CLAUDE_CONFIG_DIR"; printf '${DELIM}'; printf '%s' "\${CLAUDE_CODE_OAUTH_TOKEN:+1}"; printf '${DELIM}'`], timeout, process.env).then(({ out }) => {
+    const m = new RegExp(`${DELIM}([\\s\\S]*?)${DELIM}([\\s\\S]*?)${DELIM}([\\s\\S]*?)${DELIM}`).exec(out);
+    if (m) { shellVars.claudeConfigDir = m[2].trim() || null; shellVars.claudeEnvToken = m[3].trim() === "1"; }
     return m && m[1].trim() ? m[1].trim() : null;
   });
   shellPathPromise = p;
@@ -130,4 +133,4 @@ async function detectAll({ force = false, home = homedir(), env = process.env, r
   return { list, sp, at };
 }
 
-module.exports = { AGENTS, fallbackDirs, shellPath, mergePath, candidates, detectAgent, checkAuth, detectAll, versionOf, runCmd }; // runCmd = 컴퓨터 사용도 씀(#1189 — 빠져 있어 실제 호출이 깨졌음)
+module.exports = { AGENTS, fallbackDirs, shellPath, shellVars, mergePath, candidates, detectAgent, checkAuth, detectAll, versionOf, runCmd }; // runCmd = 컴퓨터 사용도 씀(#1189 — 빠져 있어 실제 호출이 깨졌음)
