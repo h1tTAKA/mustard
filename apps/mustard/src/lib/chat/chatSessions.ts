@@ -566,20 +566,21 @@ export async function sendChat(root: string, id: string, text: string, images: {
   setBusy(c, true);
   persist(c, true);
   let pre: ReturnType<typeof takeResultHeader> = null;
+  const taken = c.declined ?? []; c.declined = undefined; // #1465 거절 이유는 기다리기 전에 꺼냄 — 겹친 보내기가 같은 이유를 두 번 싣지 않게(리뷰). 실패하면 되돌림
   try {
     if (isBotHome(c.root) && !c.origin) { // try 안 — 어디서 실패해도 catch가 release(리뷰). #1424 봇끼리 요청·알림도 같이
       const hs = [takeResultHeader(c.root), takeRequestHeader(c.root)].filter((h) => h !== null); // 자동화 결과·다른 봇 요청도 밖에서 온 글 — 숨은 문자 뺌(리뷰 #1465)
       pre = hs.length ? { text: stripHidden(hs.map((h) => h.text).join("")).text, mark: () => hs.forEach((h) => h.mark()), release: () => hs.forEach((h) => h.release()) } : null;
     }
     await ensureAgent(c, origin);
-    const decN = c.declined?.length ?? 0; // 보내는 동안 새로 쌓인 거절은 남김(리뷰)
-    const dec = decN ? `[Mustard: the user declined ${decN === 1 ? "an action" : "actions"} and said:]\n${c.declined!.join("\n")}\n\n` : ""; // #1465
+    const dec = taken.length ? `[Mustard: the user declined ${taken.length === 1 ? "an action" : "actions"} and said:]\n${taken.join("\n")}\n\n` : ""; // #1465
     await (await getSnaClient()).agent.send(c.sid!, dec + (pre?.text ?? "") + (text || "(image)"), images.length ? { images: images.map((im) => ({ base64: im.base64, mimeType: im.mime })) } : undefined);
-    if (decN) { c.declined = c.declined?.slice(decN); if (!c.declined?.length) c.declined = undefined; persist(c); } // 보낸 뒤에만 지움(실패하면 다음에 다시, 리뷰)
+    if (taken.length) persist(c);
     pre?.mark(); // 보낸 뒤에만 "보냄" — 보내기가 실패하면 다음 메시지에 다시 실림(리뷰)
     return { ok: true };
   } catch (e) {
     pre?.release();
+    if (taken.length) c.declined = [...taken, ...(c.declined ?? [])]; // 못 보냈으면 다음에 다시
     const why = String((e as Error)?.message ?? e).slice(0, 400);
     pushItem(c, { k: "error", text: why }); setBusy(c, false); persist(c);
     return { ok: false, error: why };
