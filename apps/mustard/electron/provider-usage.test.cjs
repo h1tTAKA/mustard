@@ -90,6 +90,9 @@ const { _claude, _codex } = require("./provider-usage.cjs");
   // 잔액만 있는 spend → 옛 extra_usage로(금액 먼저, utilization 무시)
   set(["A"]); replies = [{ data: { spend: { balance: 3 }, extra_usage: { monthly_limit: 1000, used_credits: 100, decimal_places: 2, utilization: 0.1 } } }];
   assert.strictEqual((await _claude.fetchClaudeUsage()).monthly.usedPercent, 10);
+  // 금액 없이 utilization만 — 단위를 몰라 안 씀(0.1이 10%인지 0.1%인지)
+  set(["A"]); replies = [{ data: { extra_usage: { monthly_limit: 1000, utilization: 0.1 } } }];
+  assert.strictEqual((await _claude.fetchClaudeUsage()).code, "shape");
   // 창이 있으면 월은 안 씀(넘친 뒤 추가 사용이라 한도 아님)
   set(["A"]); replies = [{ data: { five_hour: { utilization: 1 }, spend: { percent: 50, limit: 100 } } }];
   assert.strictEqual((await _claude.fetchClaudeUsage()).monthly, null);
@@ -139,6 +142,9 @@ const { _claude, _codex } = require("./provider-usage.cjs");
   assert.ok(r.stale && r.code === "http-429" && r.session.usedPercent === 40);
   ccalls = 0; t += 50_000; r = await _codex.fetchCodexUsage();
   assert.ok(r.code === "cooling" && ccalls === 0);
+  // 다른 계정으로 바뀌면 쉬는 중이어도 옛 계정 값 안 보임
+  auth = { token: "T", accountId: "B" }; cr = [{ error: "http-500" }]; r = await _codex.fetchCodexUsage();
+  assert.ok(!r.stale && r.status === "error", JSON.stringify(r));
   // 로그아웃(auth 없음)이면 옛 값 지움
   auth = null; r = await _codex.fetchCodexUsage();
   assert.ok(r.status === "unavailable" && !r.stale);
