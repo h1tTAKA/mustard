@@ -162,7 +162,7 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
     if (scrollOn) stick.current = true;
     setNote("");
     const r = await post("/api/chat/send", { root, id, text, images: images.map(({ base64, mime }) => ({ base64, mime })) });
-    if (!r?.ok && r?.error) setNote(r.error === "handed-off" ? t("achat.handedOff") : String(r.error));
+    if (!r?.ok && r?.error) setNote(r.error === "handed-off" ? t("achat.handedOff") : r.error === "hidden-only" ? t("achat.hiddenOnly") : String(r.error));
   }, [root, id, scrollOn, t]);
   // 일하는 중이면 대기열(⌘Enter면 바로) — 쉬게 되면 맨 앞 하나를 보냄
   const onSend = (text: string, images: Img[], immediate: boolean) => {
@@ -179,7 +179,8 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
     void sendNow(head.text, head.images).then(() => { setTimeout(() => { flushing.current = false; }, 15_000); }); // busy가 끝내 안 오면(보내기 실패) 15초 뒤 풀림
   }, [busy, paused, queue, items, sendNow]);
   const stop = () => { if (queue.length) setPaused(true); flushing.current = false; void post("/api/chat/stop", { root, id }); };
-  const answer = (permId: string, allow: boolean) => void post("/api/chat/answer", { root, id, permId, allow });
+  const [whyAt, setWhyAt] = useState({ perm: "", text: "" }); // #1465 거절 이유(선택) — 카드마다(다음 카드에 옛 글이 남지 않게)
+  const answer = (permId: string, allow: boolean, withWhy = false) => { const w = withWhy && whyAt.perm === permId ? whyAt.text.trim() : ""; void post("/api/chat/answer", { root, id, permId, allow, ...(!allow && w ? { why: w } : {}) }); setWhyAt({ perm: "", text: "" }); }; // Esc는 이유 없이(리뷰)
   const setOptions = async (o: Partial<Pick<Meta, "provider" | "model" | "effort" | "mode">>) => {
     const r = await post("/api/chat/sessions", { root, op: "options", id, ...o, ...("effort" in o && o.effort === undefined ? { effort: null } : {}) });
     if (r?.ok && r.chat) onMeta(r.chat as Meta);
@@ -298,6 +299,7 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
           <IconShieldQuestion size={16} stroke={1.6} className="shrink-0" aria-hidden />
           <span className="shrink-0">{t(it.state === "allowed" ? "achat.allowed" : "achat.denied")}</span>
           <span className="min-w-0 truncate font-mono text-[12px] text-zinc-400 dark:text-zinc-500">{it.tool} {toolSummary(it.input)}</span>
+          {it.why && <span className="min-w-0 shrink truncate text-[12px] text-zinc-500 dark:text-zinc-400" title={it.why}>“{it.why}”</span>}
         </div>);
       case "done": return (
         <div key={i} className="-mt-2 text-[12.5px] tabular-nums text-zinc-400 dark:text-zinc-500">
@@ -310,7 +312,7 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
         <div key={i} className={`flex flex-col gap-1 rounded-lg border px-3 py-2 ${it.tone === "warn" ? "border-amber-500/30 bg-amber-500/[.06]" : "border-black/[.08] bg-zinc-50 dark:border-white/[.08] dark:bg-white/[.03]"}`}>
           <div className="flex min-w-0 items-center gap-1.5 text-[12px] text-zinc-500 dark:text-zinc-400">
             {it.code?.startsWith("req") ? <IconArrowForwardUp size={14} stroke={1.8} className={`shrink-0 ${it.tone === "warn" ? "text-amber-500" : ""}`} aria-hidden /> : <IconClockPlay size={14} stroke={1.8} className={`shrink-0 ${it.tone === "warn" ? "text-amber-500" : ""}`} aria-hidden />}
-            <span className="min-w-0 truncate font-medium text-zinc-700 dark:text-zinc-200">{it.code === "permBusy" ? t("achat.permBusyTitle") : it.code === "tidy" || it.code === "tidyOff" ? t("bots.tidy.title") : it.code === "look" || it.code === "lookOff" ? t("bots.look.title") : it.code === "reqIn" ? t("bots.req.in", { name: it.title }) : it.code === "reqOut" ? t("bots.req.out", { name: it.title }) : it.code === "reqStatus" ? t("bots.req.status", { name: it.title }) : it.title}</span>
+            <span className="min-w-0 truncate font-medium text-zinc-700 dark:text-zinc-200">{it.code === "permBusy" ? t("achat.permBusyTitle") : it.code === "hidden" ? t("achat.hiddenTitle") : it.code === "tidy" || it.code === "tidyOff" ? t("bots.tidy.title") : it.code === "look" || it.code === "lookOff" ? t("bots.look.title") : it.code === "reqIn" ? t("bots.req.in", { name: it.title }) : it.code === "reqOut" ? t("bots.req.out", { name: it.title }) : it.code === "reqStatus" ? t("bots.req.status", { name: it.title }) : it.title}</span>
             <span className="shrink-0 tabular-nums">· {new Date(it.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span>
           </div>
           {it.code === "paused" ? <p className="text-[12.5px] text-zinc-600 dark:text-zinc-300">{t("bots.auto.pausedNote")}</p>
@@ -319,9 +321,10 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
             : it.code === "look" ? <p className="text-[12.5px] text-zinc-600 dark:text-zinc-300">{t("bots.look.note", { n: it.text })}</p>
             : it.code === "lookOff" ? <p className="text-[12.5px] text-zinc-600 dark:text-zinc-300">{t("bots.look.offNote", { why: it.text })}</p>
             : it.code === "permBusy" ? <p className="text-[12.5px] text-zinc-600 dark:text-zinc-300">{t("achat.permBusy", { tool: it.text })}</p>
+            : it.code === "hidden" ? <p className="text-[12.5px] text-zinc-600 dark:text-zinc-300">{t("achat.hidden", { n: it.text })}</p>
             : it.code === "reqOut" && !it.text && it.tone !== "warn" ? <p className="text-[12.5px] text-zinc-600 dark:text-zinc-300">{t("bots.req.quiet")}</p>
             : it.text && <div className="max-h-60 overflow-y-auto text-[13px] leading-relaxed text-zinc-700 [overflow-wrap:anywhere] dark:text-zinc-200">{it.tone === "warn" ? <span className="whitespace-pre-wrap">{t("bots.auto.failedNote", { why: it.text })}</span> : <Markdown>{it.text}</Markdown>}</div>}
-          {it.tone !== "warn" && it.code !== "tidy" && it.code !== "look" && it.code !== "permBusy" && <p className="text-[11px] text-zinc-400 dark:text-zinc-500">{t("bots.auto.noteHint")}</p>}
+          {it.tone !== "warn" && it.code !== "tidy" && it.code !== "look" && it.code !== "permBusy" && it.code !== "hidden" && <p className="text-[11px] text-zinc-400 dark:text-zinc-500">{t("bots.auto.noteHint")}</p>}
         </div>);
       case "stopped": return <div key={i} className="text-[12.5px] text-zinc-400 dark:text-zinc-500">{t("achat.stopped")}</div>;
       case "bg": return <div key={i} className="truncate text-[12.5px] text-zinc-400 dark:text-zinc-500">{t(it.state === "failed" ? "achat.bgFailed" : it.state === "stopped" ? "achat.bgStopped" : "achat.bgDone")}{it.text && ` · ${it.text}`}</div>;
@@ -416,7 +419,10 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
             <code className="nunopi-scroll mt-2 block max-h-28 overflow-auto whitespace-pre-wrap break-all rounded-md bg-black/[.04] px-2.5 py-1.5 font-mono text-xs text-zinc-600 dark:bg-white/[.05] dark:text-zinc-300">{toolSummary(pendingPerm.input) || pendingPerm.input}</code>
             <div className="mt-3 flex gap-2">
               <button type="button" autoFocus onClick={() => answer(pendingPerm.id, true)} className="rounded-md bg-zinc-900 px-4 py-1.5 text-sm font-semibold text-white transition hover:bg-zinc-700 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-white">{t("achat.allow")}</button>
-              <button type="button" onClick={() => answer(pendingPerm.id, false)} className="rounded-md border border-black/[.11] px-4 py-1.5 text-sm font-semibold text-zinc-700 transition hover:bg-black/[.04] dark:border-white/[.12] dark:text-zinc-200 dark:hover:bg-white/[.06]">{t("achat.deny")} <span className="ml-1 text-xs font-normal text-zinc-400">Esc</span></button>
+              <input value={whyAt.perm === pendingPerm.id ? whyAt.text : ""} onChange={(e) => setWhyAt({ perm: pendingPerm.id, text: e.target.value })} placeholder={t("achat.denyWhy")} aria-label={t("achat.denyWhy")}
+                onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing && whyAt.perm === pendingPerm.id && whyAt.text.trim()) { e.preventDefault(); answer(pendingPerm.id, false, true); } }}
+                className="min-w-0 flex-1 rounded-md border border-black/[.11] bg-transparent px-2.5 py-1.5 text-sm text-zinc-800 outline-none placeholder:text-zinc-400 focus:border-mustard-500/60 dark:border-white/[.12] dark:text-zinc-100" />
+              <button type="button" onClick={() => answer(pendingPerm.id, false, true)} className="rounded-md border border-black/[.11] px-4 py-1.5 text-sm font-semibold text-zinc-700 transition hover:bg-black/[.04] dark:border-white/[.12] dark:text-zinc-200 dark:hover:bg-white/[.06]">{t("achat.deny")} <span className="ml-1 text-xs font-normal text-zinc-400">Esc</span></button>
             </div>
           </div>
         ) : composer}
