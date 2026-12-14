@@ -6,6 +6,7 @@
 // 한계: 열린 채팅 탭마다 에이전트 프로세스가 살아 있음(SNA 동시 세션 상한을 Crew와 나눠 씀) — 모자라면 오래 쉰 탭부터 끄기.
 // 실행 AI = SNA 런타임 5종(Claude Code·Codex·OpenCode·Grok·Cursor). 모델은 SNA listModels, 생각 강도는 reasoningLevel(0~5),
 // 권한 모드 = plan(Claude만) / default(Crew 정책, 나머지 카드) / full(전부 허용). 탭 닫기 = 보관(기록 패널에서 다시 엶), 지우기는 따로.
+import { stripHidden } from "@/lib/chat/hiddenChars";
 import { createHash, randomUUID } from "node:crypto";
 import { chmodSync, closeSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, isAbsolute, join } from "node:path";
@@ -50,7 +51,8 @@ interface Chat {
   replaying?: number; // #1358(겹친 구독이 서로의 표시를 지우지 않게 숫자) 다시 붙어 지난 이벤트를 받는 중 — 그 작업은 캐치업 백필(CLI 기록)이 해설하므로 실시간 해설은 건너뜀(두 번 해설 방지)
   cur?: number; // #1358 마지막으로 접은 SNA 이벤트 번호(cursor) — 앱이 꺼진 동안 쌓인 것을 다시 열 때 이 뒤부터 받아 채움
   stopping?: boolean; // 멈춤을 눌렀음 — 실측: 끊기면 interrupted 대신 error("Unknown error")가 옴 → 멈춤으로 표시
-  pending: Map<string, (ok: boolean) => void>; // 사람 답을 기다리는 권한 카드(permId별 — 병렬 도구가 둘 다 물어도 각자 카드)
+  pending: Map<string, (ok: boolean, why?: string) => void>; // 사람 답을 기다리는 권한 카드(permId별 — 병렬 도구가 둘 다 물어도 각자 카드)
+  declined?: string[]; // #1465 Claude 말고 다른 AI — 거절 이유를 다음 메시지 앞에 실음(권한 답에 이유를 못 실음)
   handedOff?: boolean; // 터미널로 넘김 — 같은 대화를 두 프로세스가 쓰지 않게 채팅에서 보내기 막음
   starting?: Promise<void>; // 에이전트 띄우는 중(겹친 보내기가 세션을 또 만들지 않게)
   origin?: ChatOrigin; // #1406 봇 자동화가 만든 실행 대화 — Home Chat 고르기에서 빠지고, 결과 머리말·첫 실행 규칙을 안 붙임
@@ -450,43 +452,48 @@ async function reattach(root: string) {
 const unattended = (c: Chat) => c.origin === "automation" || c.origin === "request";
 const UNATTENDED_REASON = "No one is watching this run, so actions that need approval are refused. Do what you can without it, and say in your answer what you needed and why.";
 // 정책 → 허용이면 바로, 아니면 채팅에 카드(최대 10분, 넘으면 거절). 채팅은 사람이 직접 모는 자리라 Crew의 '사람만'(push 등)도 묻기로.
-function ask(c: Chat, tool: string, input: Record<string, unknown>): Promise<boolean> {
+function ask(c: Chat, tool: string, input: Record<string, unknown>): Promise<boolean> { return askWhy(c, tool, input).then((r) => r.ok); }
+// ok + 사람이 적은 거절 이유(#1465)
+function askWhy(c: Chat, tool: string, input: Record<string, unknown>): Promise<{ ok: boolean; why?: string }> {
+  const res0 = (ok: boolean) => Promise.resolve({ ok });
   // #1406 자동화 실행 대화(지켜보는 사람 없음, 외부 글을 읽음)는 자동화를 만들·바꾸·돌리지 못함 — 지시문 문구만으론 못 믿음(리뷰)
   // 한계: Claude 훅·권한 요청을 거치는 도구만. 권한을 안 묻고 MCP를 부르는 AI는 지시문만 지킴.
-  if ((c.origin === "automation" || c.origin === "request") && /(bot_automation_(add|set|remove|run)|bot_offer)$/.test(tool)) return Promise.resolve(false); // #1426 새 봇 제안도(주인이 안 보는 대화) // #1424 요청 대화도(남이 쓴 글로 움직임)
-  if (isBotHome(c.root) && !mcpAllowed(tool, readMcp(basename(c.root)))) return Promise.resolve(false); // #1440 봇별 MCP 허용 목록 — 전부 허용 모드보다 먼저, 묻지 않고 거절
-  if (c.origin === "look") return Promise.resolve(readOnlyAllowed(tool, input)); // #1414 둘러보기 = 읽기만(묻지도 않음 — 지켜보는 사람 없음)
-  if (c.origin === "slack") return Promise.resolve(slackAllowed(tool, input, c.root)); // #1434 Slack 요청 = 봇 폴더 읽기·할 일 목록만(답이 Slack에 올라감, 리뷰) // #1414 둘러보기 = 읽기만(묻지도 않음 — 지켜보는 사람 없음)
-  if (c.mode === "full") return Promise.resolve(true); // 전부 허용 모드
-  if (decide(tool, input, c.cwd, readPerms()) === "allow") return Promise.resolve(true);
-  if (unattended(c)) return Promise.resolve(false); // #1453 자동화·요청 대화는 지켜보는 사람이 없어 카드가 10분 매달렸다 거절됨 → 바로 거절(이유는 훅 답으로 — 결과에 적게)
+  if ((c.origin === "automation" || c.origin === "request") && /(bot_automation_(add|set|remove|run)|bot_offer)$/.test(tool)) return res0(false); // #1426 새 봇 제안도(주인이 안 보는 대화) // #1424 요청 대화도(남이 쓴 글로 움직임)
+  if (isBotHome(c.root) && !mcpAllowed(tool, readMcp(basename(c.root)))) return res0(false); // #1440 봇별 MCP 허용 목록 — 전부 허용 모드보다 먼저, 묻지 않고 거절
+  if (c.origin === "look") return res0(readOnlyAllowed(tool, input)); // #1414 둘러보기 = 읽기만(묻지도 않음 — 지켜보는 사람 없음)
+  if (c.origin === "slack") return res0(slackAllowed(tool, input, c.root)); // #1434 Slack 요청 = 봇 폴더 읽기·할 일 목록만(답이 Slack에 올라감, 리뷰) // #1414 둘러보기 = 읽기만(묻지도 않음 — 지켜보는 사람 없음)
+  if (c.mode === "full") return res0(true); // 전부 허용 모드
+  if (decide(tool, input, c.cwd, readPerms()) === "allow") return res0(true);
+  if (unattended(c)) return res0(false); // #1453 자동화·요청 대화는 지켜보는 사람이 없어 카드가 10분 매달렸다 거절됨 → 바로 거절(이유는 훅 답으로 — 결과에 적게)
   const permId = randomUUID();
   const i = pushItem(c, { k: "perm", id: permId, tool, input: JSON.stringify(input).slice(0, 2000), state: "pending" });
   persist(c);
-  return new Promise<boolean>((res) => {
+  return new Promise<{ ok: boolean; why?: string }>((res) => {
     const timer = setTimeout(() => done(false), 10 * 60_000);
-    const done = (ok: boolean) => {
+    const done = (ok: boolean, why?: string) => {
       clearTimeout(timer);
       c.pending.delete(permId);
       const it = c.tl.items[i];
-      if (it?.k === "perm" && it.id === permId) { setItem(c, i, { ...it, state: ok ? "allowed" : "denied" }); persist(c); }
-      res(ok);
+      if (it?.k === "perm" && it.id === permId) { setItem(c, i, { ...it, state: ok ? "allowed" : "denied", ...(!ok && why ? { why } : {}) }); persist(c); }
+      if (!ok && why && c.provider !== "claude-code") (c.declined ??= []).push(`${tool}: ${why}`); // 다른 AI는 다음 메시지 앞에
+      res({ ok, ...(!ok && why ? { why } : {}) });
     };
     c.pending.set(permId, done);
   });
 }
-export function answerPermission(root: string, id: string, permId: string, allow: boolean): boolean {
+export function answerPermission(root: string, id: string, permId: string, allow: boolean, why?: string): boolean {
   const c = g.chats.get(id);
   const done = c?.root === root ? c.pending.get(permId) : undefined;
   if (!done) return false;
-  done(allow);
+  done(allow, why?.trim().slice(0, 2000) || undefined);
   return true;
 }
 // Claude 훅 창구 — 탭마다 무작위 토큰으로만 통과
 export async function hookDecision(id: string, token: string, tool: string, input: Record<string, unknown>): Promise<{ decision: "allow" | "deny"; reason?: string }> {
   const c = g.chats.get(id) ?? findChat(id); // #1358 앱이 다시 뜬 직후엔 그 레포 채팅을 아직 안 읽었을 수 있음(읽기는 레포를 열 때) — 훅이 먼저 오면 찾아 읽음
   if (!c || c.token !== token) return { decision: "deny", reason: "unknown chat" };
-  return (await ask(c, tool, input)) ? { decision: "allow" } : { decision: "deny", reason: unattended(c) ? UNATTENDED_REASON : "The user denied this action" };
+  const r = await askWhy(c, tool, input);
+  return r.ok ? { decision: "allow" } : { decision: "deny", reason: unattended(c) ? UNATTENDED_REASON : r.why ? `The user denied this action and said: ${r.why}` : "The user denied this action" }; // #1465 사람이 적은 이유
 }
 
 // 채팅 id로 저장 파일을 찾아 그 레포 채팅을 읽음(훅이 화면보다 먼저 올 때)
@@ -547,8 +554,10 @@ export async function sendChat(root: string, id: string, text: string, images: {
   const c = g.chats.get(id);
   if (!c || c.root !== root) return { ok: false, error: "unknown chat" };
   if (c.handedOff) return { ok: false, error: "handed-off" }; // 터미널에서 이어 하는 중 — 같은 기록 파일에 둘이 쓰면 꼬임
+  const hid = stripHidden(text); text = hid.text; // #1465 사람 눈에 안 보이는 문자(밖에서 온 글에 숨은 지시) 빼기 — 채팅·Slack·봇 요청·자동화 전부 여기로
   const ids = images.map((im) => saveImage(im.base64, im.mime)).filter(Boolean);
   pushItem(c, { k: "user", text, ...(ids.length ? { images: ids } : {}) });
+  if (hid.removed) pushItem(c, { k: "note", title: "", at: Date.now(), code: "hidden", text: String(hid.removed) });
   // #1406 봇 Home Chat — 지난 메시지 뒤에 온 자동화 결과를 이번 메시지 앞에 한 번 실어 봇에게(화면엔 노트로 이미 보임)
   c.updatedAt = Date.now(); c.archived = false;
   if (!c.title) c.title = text.replace(/\s+/g, " ").trim().slice(0, 40) || "image";
@@ -561,7 +570,8 @@ export async function sendChat(root: string, id: string, text: string, images: {
       pre = hs.length ? { text: hs.map((h) => h.text).join(""), mark: () => hs.forEach((h) => h.mark()), release: () => hs.forEach((h) => h.release()) } : null;
     }
     await ensureAgent(c, origin);
-    await (await getSnaClient()).agent.send(c.sid!, (pre?.text ?? "") + (text || "(image)"), images.length ? { images: images.map((im) => ({ base64: im.base64, mimeType: im.mime })) } : undefined);
+    const dec = c.declined?.length ? `[Mustard: the user declined ${c.declined.length === 1 ? "an action" : "actions"} and said:]\n${c.declined.join("\n")}\n\n` : ""; c.declined = undefined; // #1465
+    await (await getSnaClient()).agent.send(c.sid!, dec + (pre?.text ?? "") + (text || "(image)"), images.length ? { images: images.map((im) => ({ base64: im.base64, mimeType: im.mime })) } : undefined);
     pre?.mark(); // 보낸 뒤에만 "보냄" — 보내기가 실패하면 다음 메시지에 다시 실림(리뷰)
     return { ok: true };
   } catch (e) {
