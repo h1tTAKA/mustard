@@ -1,10 +1,11 @@
 // Slack 연결(#1434) — main(electron/slack.cjs)과 화면이 부름. 토큰은 여기 없음.
 // GET → 설정(기본 봇) / GET ?out=1 → 보낼 함(main이 가져가 스레드에 답글)
-// POST {op:"in", channel, thread, user, text} 받은 글 → 봇 고르기 → H10 요청(보낸이 = Slack 채널/사용자). 같은 스레드에서 돌고 있으면 그 대화로, 끝난 앞 문답은 같이 실음(#1475)
+// POST {op:"in", channel, thread, user, text} 받은 글 → 봇 고르기 → H10 요청(보낸이 = Slack 채널/사용자). 같은 스레드에서 돌고 있으면 줄 세웠다 차례로, 끝난 앞 문답은 같이 실음(#1475)
 // POST {op:"sent", ids, failed} 보낸 것 지움·실패 셈 / POST {op:"config", defaultBot}
 import { listBots } from "@/lib/crew/crewBots";
 import { markOut, pendingOut, pickBot, setDefaultBot, slackConfig } from "@/lib/crew/crewBotSlack";
-import { sendAndStart, slackEarlier, slackFollowUp } from "@/lib/crew/crewBotRequestRun";
+import { sendAndStart, slackBusy, slackEarlier, slackQueue } from "@/lib/crew/crewBotRequestRun";
+import { queueOut } from "@/lib/crew/crewBotSlack";
 import { startBotScheduler } from "@/lib/crew/crewBotScheduler";
 import { crossSite } from "@/lib/crew/crewPolicy";
 
@@ -32,7 +33,11 @@ export async function POST(request: Request): Promise<Response> {
       const target = listBots().find((x) => x.id === pick.bot);
       if (target && target.provider !== "claude-code") throw new Error("Slack works only with bots that run on Claude Code (so Mustard can keep them read-only)");
       startBotScheduler(); // 끝 판정은 스케줄러 tick
-      if (await slackFollowUp(pick.bot, channel, thread, user, pick.text)) return Response.json({ ok: true, followUp: true, to: target?.name || pick.bot }); // #1475 같은 스레드에서 돌고 있으면 그 대화로
+      if (slackBusy(pick.bot, channel, thread)) { // #1475 같은 스레드에서 돌고 있으면 줄 세움 — 끝나면 앞 문답과 같이 차례로
+        if (!slackQueue({ bot: pick.bot, channel, thread, user, text: pick.text })) throw new Error("too many questions waiting in this thread — wait for the answers");
+        queueOut(channel, thread, `(${target?.name || pick.bot} will answer this after the current question)`);
+        return Response.json({ ok: true, queued: true, to: target?.name || pick.bot });
+      }
       const { request: r, to } = await sendAndStart({ to: pick.bot, from: { slack: { key: `${channel}/${user}`, name: `Slack ${user}`, channel, thread } }, kind: "question", text: pick.text }, Date.now(), slackEarlier(pick.bot, channel, thread));
       return Response.json({ ok: true, id: r.id, to: to.name });
     }
