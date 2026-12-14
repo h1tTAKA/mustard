@@ -47,4 +47,13 @@ assert.ok(JSON.parse(mergeJsonConfig("", "mcp", { type: "local" })).mcp.mustard,
 const proj = JSON.stringify({ mcpServers: { "mustard-katchup": { command: "node" }, other: { command: "x" } } });
 assert.deepStrictEqual(JSON.parse(dropLegacyProjectEntry(proj)).mcpServers, { other: { command: "x" } });
 assert.strictEqual(dropLegacyProjectEntry(JSON.stringify({ mcpServers: { other: {} } })), null, "우리 항목 없으면 안 씀");
+// #1453 BOM 붙은 설정도 읽고, 쓸 때 BOM 유지
+{
+  const bom = "\uFEFF" + JSON.stringify({ mcpServers: { other: {} } });
+  const out = mergeJsonConfig(bom, "mcpServers", { command: "x" });
+  assert.ok(out && out.startsWith("\uFEFF") && JSON.parse(out.slice(1)).mcpServers.mustard, "BOM 설정에 넣기");
+  assert.ok(claudeHasSame("\uFEFF" + cj({ command: want.command, args: want.args, env: { ELECTRON_RUN_AS_NODE: "1" } }), want), "BOM .claude.json");
+  const legacy = dropLegacyProjectEntry("\uFEFF" + JSON.stringify({ mcpServers: { "mustard-katchup": {}, a: {} } }));
+  assert.ok(legacy && legacy.startsWith("\uFEFF") && !legacy.includes("katchup"));
+}
 console.log("mustard-mcp-install ok");

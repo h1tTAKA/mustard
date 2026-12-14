@@ -4,7 +4,7 @@
 // - 깔려 있는 에이전트만: Claude·Codex·Grok은 각 CLI로(설정 파일은 읽기만), OpenCode·Cursor·Gemini·Antigravity는 설정 JSON에 우리 항목만.
 // - 이미 같은 설정이면 건너뜀. 옛 Mustard 항목(mustard-browser·mustard-katchup)만 지움 — 다른 MCP는 절대 안 건드림.
 // - 주의: claude의 -e는 값을 여러 개 받는 옵션이라 이름을 -e 뒤에 두면 이름까지 env로 먹음(#1041 리뷰) → 이름 먼저.
-const { readFileSync, writeFileSync, mkdirSync, existsSync } = require("node:fs");
+const { readFileSync, writeFileSync, mkdirSync, existsSync, renameSync, statSync, unlinkSync } = require("node:fs");
 const { execFile } = require("node:child_process");
 const { join, dirname } = require("node:path");
 const { homedir } = require("node:os");
@@ -14,16 +14,26 @@ const LEGACY = ["mustard-browser", "mustard-katchup"];
 const ENV = { ELECTRON_RUN_AS_NODE: "1" };
 
 function readText(p) { try { return readFileSync(p, "utf8"); } catch { return null; } }
+// #1453 BOM(윈도 메모장 등이 앞에 붙이는 보이지 않는 글자)이 있으면 JSON.parse가 실패해 설정을 못 읽던 것 — 떼고 읽고, 쓸 때 다시 붙임
+const BOM = "\uFEFF";
+const parseJson = (t) => JSON.parse(t.startsWith(BOM) ? t.slice(1) : t);
+// 다른 프로그램도 읽는 사용자 설정 — 쓰다 끊기면 반쪽 파일이 남지 않게 임시 파일에 쓰고 바꿔치기(권한은 원래 파일 것)
+function writeAtomic(p, text) {
+  const tmp = `${p}.${process.pid}.tmp`;
+  let mode; try { mode = statSync(p).mode & 0o777; } catch { /* 새 파일 */ }
+  writeFileSync(tmp, text, mode ? { mode } : undefined);
+  try { renameSync(tmp, p); } catch (e) { try { unlinkSync(tmp); } catch { /* 무시 */ } throw e; }
+}
 const run = (cmd, args) => new Promise((resolve) => execFile(cmd, args, { timeout: 20000 }, (err, stdout, stderr) => resolve({ ok: !err, out: String(stdout || stderr || err?.message || "").slice(0, 300) })));
 
 // ── 순수 판정(테스트) ──
 function claudeHasSame(claudeJsonText, want, name = NAME) {
   try {
-    const cur = JSON.parse(claudeJsonText)?.mcpServers?.[name];
+    const cur = parseJson(claudeJsonText)?.mcpServers?.[name];
     return !!cur && cur.command === want.command && JSON.stringify(cur.args) === JSON.stringify(want.args) && cur.env?.ELECTRON_RUN_AS_NODE === "1";
   } catch { return false; }
 }
-const claudeHas = (claudeJsonText, name) => { try { return !!JSON.parse(claudeJsonText)?.mcpServers?.[name]; } catch { return false; } };
+const claudeHas = (claudeJsonText, name) => { try { return !!parseJson(claudeJsonText)?.mcpServers?.[name]; } catch { return false; } };
 // TOML(Codex·Grok)에서 [mcp_servers.<name>] 섹션(하위 .env 포함, 다음 다른 섹션 전까지)
 function tomlSection(tomlText, name = NAME) {
   if (!tomlText) return null;
@@ -41,21 +51,22 @@ function tomlHasSame(tomlText, want, name = NAME) {
 }
 // JSON 설정(OpenCode·Cursor·Gemini) — 우리 항목만 넣고 옛 Mustard 항목만 뺌. 바뀐 게 없으면 null(안 씀). 파싱 실패(주석 등)면 null.
 function mergeJsonConfig(text, key, entry) {
-  let doc; try { doc = text && text.trim() ? JSON.parse(text) : {}; } catch { return null; }
+  const bom = !!text && text.startsWith(BOM);
+  let doc; try { doc = text && text.replace(BOM, "").trim() ? parseJson(text) : {}; } catch { return null; }
   if (!doc || typeof doc !== "object" || Array.isArray(doc)) return null;
   const servers = doc[key] && typeof doc[key] === "object" ? { ...doc[key] } : {};
   const before = JSON.stringify(servers);
   for (const old of LEGACY) delete servers[old];
   servers[NAME] = entry;
   if (JSON.stringify(servers) === before) return null;
-  return JSON.stringify({ ...doc, [key]: servers }, null, 2) + "\n";
+  return (bom ? BOM : "") + JSON.stringify({ ...doc, [key]: servers }, null, 2) + "\n";
 }
 // 레포 .mcp.json(예전 "MCP 연결" 버튼이 넣은 것) — mustard-katchup 키 하나만 뺌. 없거나 파싱 실패면 null.
 function dropLegacyProjectEntry(text) {
-  let doc; try { doc = JSON.parse(text); } catch { return null; }
+  let doc; try { doc = parseJson(text); } catch { return null; }
   if (!doc?.mcpServers?.["mustard-katchup"]) return null;
   const servers = { ...doc.mcpServers }; delete servers["mustard-katchup"];
-  return JSON.stringify({ ...doc, mcpServers: servers }, null, 2) + "\n";
+  return (text.startsWith(BOM) ? BOM : "") + JSON.stringify({ ...doc, mcpServers: servers }, null, 2) + "\n";
 }
 
 // ── 등록 ──
@@ -70,10 +81,10 @@ async function viaCli(cli, tomlPath, want, addArgs, removeArgs) { // Codex·Grok
 function viaJson(path, key, entry) {
   if (!existsSync(dirname(path))) return undefined; // 그 에이전트 안 깔림
   const text = readText(path);
-  if (text && text.trim()) { try { JSON.parse(text); } catch { return "skipped: unreadable"; } } // 주석 든 JSONC 등 — 손대지 않음
+  if (text && text.replace(BOM, "").trim()) { try { parseJson(text); } catch { return "skipped: unreadable"; } } // 주석 든 JSONC 등 — 손대지 않음
   const next = mergeJsonConfig(text ?? "", key, entry);
   if (next === null) return "same";
-  try { writeFileSync(path, next); return "added"; } catch (e) { return `failed: ${String(e?.message || e).slice(0, 120)}`; }
+  try { writeAtomic(path, next); return "added"; } catch (e) { return `failed: ${String(e?.message || e).slice(0, 120)}`; }
 }
 
 async function installMustardMcp({ userData, execPath, claudePath, codexPath, grokPath }) {
@@ -99,12 +110,12 @@ async function installMustardMcp({ userData, execPath, claudePath, codexPath, gr
       result.claude = r.ok ? "added" : `failed: ${r.out}`;
     }
     // 예전 레포별 등록(.mcp.json의 mustard-katchup)만 정리 — Claude가 아는 프로젝트 폴더들
-    let projects = []; try { projects = Object.keys(JSON.parse(readText(cfgPath) || "{}").projects || {}); } catch { /* 무시 */ }
+    let projects = []; try { projects = Object.keys(parseJson(readText(cfgPath) || "{}").projects || {}); } catch { /* 무시 */ }
     let cleaned = 0;
     for (const p of projects) {
       const f = join(p, ".mcp.json"); const t = readText(f); if (!t) continue;
       const next = dropLegacyProjectEntry(t);
-      if (next) { try { writeFileSync(f, next); cleaned++; } catch { /* 권한 등 — 건너뜀 */ } }
+      if (next) { try { writeAtomic(f, next); cleaned++; } catch { /* 권한 등 — 건너뜀 */ } }
     }
     if (cleaned) result.claudeProjectsCleaned = cleaned;
   }
