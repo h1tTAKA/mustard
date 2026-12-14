@@ -16,4 +16,6 @@ assert.strictEqual(limitResetAt("You've hit your limit · resets 12:30pm (UTC)",
 assert.strictEqual(limitResetAt("You've hit your weekly limit · resets Jan 3, 9am (UTC)", Date.UTC(2026, 11, 30, 0, 0)), Date.UTC(2027, 0, 3, 9, 0), "해 넘김");
 assert.ok(typeof limitResetAt("You've hit your limit · resets 3pm", now) === "number", "시간대 없으면 이 컴퓨터 기준");
 assert.strictEqual(limitResetAt("You've hit your limit · resets 3pm (Asia/Seoul)\n\nHere is why that happens and how to avoid it in your scripts…", now), undefined, "긴 답 앞머리 인용");
+assert.strictEqual(limitResetAt("You've hit your limit · resets 3pm (Asia/Seoul)\nThat's the message format.", now), undefined, "짧은 답 첫 줄 인용");
+assert.ok(typeof limitResetAt("You've hit your limit · resets 3pm (Asia/Seoul)\n/upgrade to increase your usage limit.", now) === "number", "요금제 안내 줄은 괜찮음");
 console.log("usageLimit ok");

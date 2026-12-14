@@ -613,7 +613,7 @@ async function fireCont(id: string) {
   if (!c || !a || c.archived || c.handedOff || c.tl.busy) return;
   setItem(c, a.i, { ...(c.tl.items[a.i] as Extract<ChatItem, { k: "note" }>), text: `${a.at}:sent` });
   persist(c);
-  const r = await sendChat(c.root, c.id, CONTINUE_MESSAGE, [], "");
+  const r = await sendChat(c.root, c.id, CONTINUE_MESSAGE, [], "").catch(() => ({ ok: false })); // 저장 실패 등으로 던져도 카드는 '안 함'으로(리뷰)
   if (!r.ok) { const n = c.tl.items[a.i]; if (n?.k === "note" && n.code === "cont") { setItem(c, a.i, { ...n, text: `${a.at}:off` }); persist(c); } } // 못 보냈으면 보냈다고 하지 않음(리뷰)
 }
 function offCont(c: Chat, a: { i: number; at: number }) {
