@@ -50,9 +50,9 @@ function WinRow({ label, w }: { label: string; w: UsageWindow | null | undefined
 // provider 한 블록 — 아이콘+이름 + 윈도우들 또는 상태 메시지.
 function ProviderBlock({ u, name, Icon, t }: { u: ProviderUsage; name: string; Icon: typeof IconSparkles; t: (k: string, v?: Record<string, string | number>) => string }) {
   const hasWindows = u.status === "ok" && (u.session || u.weekly || u.monthly || u.fableWeekly);
-  // 상태 메시지 — Grok stale는 "grok 한번 돌려 갱신"(needsRefresh), 로그인됐으나 무료라 한도 없음(signedIn),
+  // 상태 메시지 — 토큰이 낡음(Grok·Codex)·환경변수 토큰(Claude)은 "그 CLI 한번 돌려 갱신"(needsRefresh, #1447), 로그인됐으나 무료라 한도 없음(signedIn),
   // 로그인 안 됨(unavailable), 그 외 에러.
-  const statusMsg = u.needsRefresh ? t("usage.grokRefresh")
+  const statusMsg = u.needsRefresh ? t("usage.cliRefresh", { cli: u.provider })
     : u.signedIn ? t("usage.grokNoQuota")
     : u.status === "unavailable" ? t("usage.unavailable")
     : t("usage.error");
