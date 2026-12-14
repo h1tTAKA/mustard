@@ -6,6 +6,7 @@ import { useT } from "@mustard/core";
 import RepoAvatar from "@/components/workspace/RepoAvatar";
 import { relTime } from "@/lib/relTime";
 import BotAvatar from "./BotAvatar";
+import { tierOf, TIER_RANK, type BotActivity } from "./useBotActivity";
 import { botDesc, botName, type Bot } from "./useBots";
 import type { GroupRow } from "./BotHome";
 
@@ -16,11 +17,12 @@ const basename = (p: string) => p.replace(/\/+$/, "").split("/").pop() || p;
 
 export type BotProject = { key: string; path: string };
 
-export default function BotSidebar({ bots, error, selected, onSelect, onNew, onImport, onRetry, projects, onOpenProject, groups = [], selectedGroup = null, onSelectGroup, onNewGroup }: {
+export default function BotSidebar({ activity, bots, error, selected, onSelect, onNew, onImport, onRetry, projects, onOpenProject, groups = [], selectedGroup = null, onSelectGroup, onNewGroup }: {
   bots: Bot[] | null; error: boolean; selected: string | null;
   onSelect: (id: string) => void; onNew: () => void; onImport?: () => void; onRetry: () => void;
   projects: BotProject[]; onOpenProject: (key: string) => void;
   groups?: GroupRow[]; selectedGroup?: string | null; onSelectGroup?: (id: string) => void; onNewGroup?: () => void; // #1432 그룹 방
+  activity?: BotActivity; // #1470 상태 점·활동순
 }) {
   const t = useT();
   const [q, setQ] = useState("");
@@ -29,12 +31,12 @@ export default function BotSidebar({ bots, error, selected, onSelect, onNew, onI
   const flipSort = () => setSort((s) => { const n = s === "recent" ? "name" : "recent"; try { localStorage.setItem(SORT_KEY, n); } catch { /* ignore */ } return n; });
 
   const rows = useMemo(() => {
-    const list = (bots ?? []).map((b) => ({ b, name: botName(t, b), desc: botDesc(t, b) }));
+    const list = (bots ?? []).map((b) => ({ b, name: botName(t, b), desc: botDesc(t, b), tier: tierOf(activity?.act[b.id], !!activity?.unread(b.id)), at: activity?.act[b.id]?.at ?? 0 }));
     const needle = q.trim().toLowerCase();
     const hit = needle ? list.filter((r) => `${r.name}\n${r.desc}`.toLowerCase().includes(needle)) : list;
-    // 서버가 새 봇 위로 줌(recent). 이름순만 여기서.
-    return sort === "name" ? [...hit].sort((a, z) => a.name.localeCompare(z.name)) : hit;
-  }, [bots, q, sort, t]);
+    // 최근순 = 나 필요 > 안 읽음 > 일하는 중 > 그 밖, 같으면 마지막 대화가 최근인 봇 먼저(#1470), 대화가 없으면 서버 순서(새 봇 위)
+    return sort === "name" ? [...hit].sort((a, z) => a.name.localeCompare(z.name)) : [...hit].sort((a, z) => TIER_RANK[a.tier] - TIER_RANK[z.tier] || z.at - a.at);
+  }, [bots, q, sort, t, activity]);
 
   const section = (label: string, open: boolean, toggle: () => void, extra?: React.ReactNode) => (
     <div className="flex items-center gap-0.5 px-3 pb-1 pt-3.5">
@@ -91,7 +93,7 @@ export default function BotSidebar({ bots, error, selected, onSelect, onNew, onI
               </div>
             ) : rows.length === 0 && q.trim() ? (
               <p className="px-2.5 py-2 text-[12px] text-zinc-400 dark:text-zinc-500">{t("bots.noMatch")}</p>
-            ) : rows.map(({ b, name, desc }) => {
+            ) : rows.map(({ b, name, desc, tier }) => {
               const on = b.id === selected;
               return (
                 <button key={b.id} type="button" onClick={() => onSelect(b.id)} aria-current={on ? "true" : undefined}
@@ -101,7 +103,8 @@ export default function BotSidebar({ bots, error, selected, onSelect, onNew, onI
                     <span className="block truncate text-[13px] font-semibold text-zinc-800 dark:text-zinc-100">{name}</span>
                     <span className="block truncate text-[12px] text-zinc-500 dark:text-zinc-400">{desc}</span>
                   </span>
-                  <span className="shrink-0 self-start pt-0.5 text-[11px] text-zinc-400 dark:text-zinc-500">{relTime(new Date(b.createdAt).toISOString())}</span>
+                  {tier === "idle" ? <span className="shrink-0 self-start pt-0.5 text-[11px] text-zinc-400 dark:text-zinc-500">{relTime(new Date(b.createdAt).toISOString())}</span>
+                    : <span role="img" title={t(`bots.tier.${tier}`)} aria-label={t(`bots.tier.${tier}`)} className={`size-2 shrink-0 rounded-full ${tier === "needs" ? "bg-amber-500" : tier === "unread" ? "bg-mustard-500" : "animate-pulse bg-zinc-400 dark:bg-zinc-500"}`} />} {/* #1470 상태 점 — 그룹 '답하는 중' 점과 같은 모양 */}
                 </button>
               );
             })}

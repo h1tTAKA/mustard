@@ -1,7 +1,7 @@
 "use client";
 // 봇 홈 오른쪽 칸(#1397) — 고른 봇의 이름·설명·실행 AI·권한·봇 폴더·만든 때, 목록에서 빼기.
 // [설정] = 봇 설정 창(#1399). 삭제 = 직접 만든 봇은 역할까지, 기본 역할 봇은 목록에서만 — 봇 폴더는 휴지통으로(#1399).
-import { IconFileExport, IconFolderOpen, IconSettings, IconTrash } from "@tabler/icons-react";
+import { IconBell, IconBellOff, IconFileExport, IconFolderOpen, IconSettings, IconTrash } from "@tabler/icons-react";
 import { useConfirm, useT, useToast } from "@mustard/core";
 import { PROVIDER_LABEL } from "@/components/workspace/crew/crewUi";
 import { fmtDateTime } from "@/lib/relTime";
@@ -12,7 +12,7 @@ import BotConnections from "./BotConnections";
 import BotSkills from "./BotSkills";
 import { botDesc, botName, type Bot } from "./useBots";
 
-export default function BotInfo({ bot, onDelete, onEdit, onExport }: { bot: Bot | null; onDelete: (id: string) => Promise<"ok" | "rejected" | "unknown">; onEdit: () => void; onExport?: () => void }) {
+export default function BotInfo({ bot, onDelete, onEdit, onExport, muted, onMute }: { bot: Bot | null; onDelete: (id: string) => Promise<"ok" | "rejected" | "unknown">; onEdit: () => void; onExport?: () => void; muted?: boolean; onMute?: () => void }) {
   const t = useT();
   const confirm = useConfirm();
   const toast = useToast();
@@ -39,6 +39,12 @@ export default function BotInfo({ bot, onDelete, onEdit, onExport }: { bot: Bot 
           <div className="truncate text-[14px] font-semibold text-zinc-900 dark:text-zinc-50">{name}</div>
           <div className="text-[11.5px] text-zinc-400 dark:text-zinc-500">{t("bots.info.created", { when: fmtDateTime(new Date(bot.createdAt).toISOString()) })}</div>
         </div>
+        {onMute && ( // #1470 봇별 알림 끄기 — 옆 설정 버튼과 같은 모양
+          <button type="button" onClick={onMute} title={t("bots.notify.mute")} aria-label={t("bots.notify.mute")} aria-pressed={!!muted}
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-800 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-200">
+            {muted ? <IconBellOff size={15} stroke={2} aria-hidden /> : <IconBell size={15} stroke={2} aria-hidden />}
+          </button>
+        )}
         <button type="button" onClick={onEdit} title={t("bots.settings.title")} aria-label={t("bots.settings.title")}
           className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-800 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-200">
           <IconSettings size={15} stroke={2} aria-hidden />
