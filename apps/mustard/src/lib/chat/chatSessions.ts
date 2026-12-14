@@ -564,7 +564,10 @@ async function ensureAgentOnce(c: Chat, origin: string) {
   c.sid = sessionId; c.cur = undefined; g.bySid.set(sessionId, c.id); // 새 세션은 이벤트 번호가 처음부터
   persist(c, true);
   await sna.agent.subscribe(sessionId); g.subscribed.add(sessionId);
-  await sna.agent.start(sessionId, { ...config, ...(isClaude && c.cc ? { extraArgs: ["--resume", c.cc] } : {}), meta: { mustardChat: true, chatId: c.id } });
+  // #1469 --permission-prompt-tool stdio = 헤드리스 CLI에서도 질문 도구(AskUserQuestion)가 켜짐(실측: 없으면 도구 자체가 없음). 답·허락은 늘 훅이 먼저 정해 실제 stdio로 묻는 일은 없음.
+  // 한계: 훅이 아무 결정도 안 내면 CLI가 stdio로 묻고 SNA는 그 물음에 답하지 않아 멈춤 — 훅은 실패해도 늘 거절을 내도록 짜여 있음.
+  const extraArgs = isClaude ? ["--permission-prompt-tool", "stdio", ...(c.cc ? ["--resume", c.cc] : [])] : [];
+  await sna.agent.start(sessionId, { ...config, ...(extraArgs.length ? { extraArgs } : {}), meta: { mustardChat: true, chatId: c.id } });
 }
 
 // 보내기 — 일하는 중에 보내도 됨(실측: 같은 턴에 이어 붙음). 이미지는 저장해 화면에 보이고 에이전트에도 같이 감.
