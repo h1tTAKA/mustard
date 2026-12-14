@@ -573,7 +573,7 @@ export async function sendChat(root: string, id: string, text: string, images: {
     }
     await ensureAgent(c, origin);
     const decN = c.declined?.length ?? 0; // 보내는 동안 새로 쌓인 거절은 남김(리뷰)
-    const dec = decN ? `[Mustard: the user declined ${c.declined.length === 1 ? "an action" : "actions"} and said:]\n${c.declined.join("\n")}\n\n` : ""; // #1465
+    const dec = decN ? `[Mustard: the user declined ${decN === 1 ? "an action" : "actions"} and said:]\n${c.declined!.join("\n")}\n\n` : ""; // #1465
     await (await getSnaClient()).agent.send(c.sid!, dec + (pre?.text ?? "") + (text || "(image)"), images.length ? { images: images.map((im) => ({ base64: im.base64, mimeType: im.mime })) } : undefined);
     if (decN) { c.declined = c.declined?.slice(decN); if (!c.declined?.length) c.declined = undefined; persist(c); } // 보낸 뒤에만 지움(실패하면 다음에 다시, 리뷰)
     pre?.mark(); // 보낸 뒤에만 "보냄" — 보내기가 실패하면 다음 메시지에 다시 실림(리뷰)
