@@ -4,7 +4,7 @@
 // - 깔려 있는 에이전트만: Claude·Codex·Grok은 각 CLI로(설정 파일은 읽기만), OpenCode·Cursor·Gemini·Antigravity는 설정 JSON에 우리 항목만.
 // - 이미 같은 설정이면 건너뜀. 옛 Mustard 항목(mustard-browser·mustard-katchup)만 지움 — 다른 MCP는 절대 안 건드림.
 // - 주의: claude의 -e는 값을 여러 개 받는 옵션이라 이름을 -e 뒤에 두면 이름까지 env로 먹음(#1041 리뷰) → 이름 먼저.
-const { readFileSync, writeFileSync, mkdirSync, existsSync, renameSync, statSync, unlinkSync } = require("node:fs");
+const { readFileSync, writeFileSync, mkdirSync, existsSync, renameSync, statSync, unlinkSync, realpathSync } = require("node:fs");
 const { execFile } = require("node:child_process");
 const { join, dirname } = require("node:path");
 const { homedir } = require("node:os");
@@ -18,11 +18,13 @@ function readText(p) { try { return readFileSync(p, "utf8"); } catch { return nu
 const BOM = "\uFEFF";
 const parseJson = (t) => JSON.parse(t.startsWith(BOM) ? t.slice(1) : t);
 // 다른 프로그램도 읽는 사용자 설정 — 쓰다 끊기면 반쪽 파일이 남지 않게 임시 파일에 쓰고 바꿔치기(권한은 원래 파일 것)
+// 링크(dotfiles 레포로 이은 설정 등)면 링크가 가리키는 실제 파일 자리에서 바꿔치기 — 링크 자체를 덮으면 일반 파일이 돼 링크가 끊김(리뷰)
 function writeAtomic(p, text) {
-  const tmp = `${p}.${process.pid}.tmp`;
-  let mode; try { mode = statSync(p).mode & 0o777; } catch { /* 새 파일 */ }
-  writeFileSync(tmp, text, mode ? { mode } : undefined);
-  try { renameSync(tmp, p); } catch (e) { try { unlinkSync(tmp); } catch { /* 무시 */ } throw e; }
+  let real = p; try { real = realpathSync(p); } catch { /* 새 파일 */ }
+  const tmp = `${real}.${process.pid}.tmp`;
+  let mode; try { mode = statSync(real).mode & 0o777; } catch { /* 새 파일 */ }
+  try { writeFileSync(tmp, text, mode ? { mode } : undefined); renameSync(tmp, real); }
+  catch (e) { try { unlinkSync(tmp); } catch { /* 무시 */ } throw e; } // 쓰다 실패(디스크·권한)해도 임시 파일 안 남김(리뷰)
 }
 const run = (cmd, args) => new Promise((resolve) => execFile(cmd, args, { timeout: 20000 }, (err, stdout, stderr) => resolve({ ok: !err, out: String(stdout || stderr || err?.message || "").slice(0, 300) })));
 
@@ -135,4 +137,4 @@ async function installMustardMcp({ userData, execPath, claudePath, codexPath, gr
   return result;
 }
 
-module.exports = { installMustardMcp, claudeHasSame, tomlHasSame, tomlSection, mergeJsonConfig, dropLegacyProjectEntry, NAME };
+module.exports = { installMustardMcp, claudeHasSame, tomlHasSame, tomlSection, mergeJsonConfig, dropLegacyProjectEntry, NAME, writeAtomic };

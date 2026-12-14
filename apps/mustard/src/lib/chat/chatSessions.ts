@@ -111,7 +111,7 @@ function load(root: string) {
       if (!ID_RE.test(j.id) || g.chats.has(j.id)) continue;
       // #1358 앱이 꺼진 동안 기다리던 권한 카드는 뺌 — 에이전트가 아직 기다리면 다시 물어 새 카드가 뜸(Claude 훅 재시도·Codex 대기 권한), 끝났으면 의미 없음
       const items = (Array.isArray(j.items) ? j.items : []).filter((it: ChatItem) => !(it.k === "perm" && it.state === "pending"));
-      g.chats.set(j.id, { id: j.id, root, cwd: j.cwd || root, provider: asProvider(j.provider), model: typeof j.model === "string" ? j.model : undefined, effort: typeof j.effort === "number" ? j.effort : undefined, mode: asMode(j.mode), archived: !!j.archived, title: String(j.title ?? ""), createdAt: Number(j.createdAt) || 0, updatedAt: Number(j.updatedAt) || Number(j.createdAt) || 0, sid: j.sid, cc: typeof j.cc === "string" ? j.cc : undefined, cur: Number.isInteger(j.cur) ? j.cur : undefined, token: typeof j.token === "string" && /^[a-f0-9-]{36}$/.test(j.token) ? j.token : randomUUID() /* #1358 앱이 꺼진 동안 살아 있던 claude의 훅이 같은 토큰으로 들어옴 — 매번 새로 만들면 "unknown chat"으로 전부 거부 */, pending: new Map(), handedOff: !!j.handedOff, ...(j.origin === "automation" || j.origin === "look" || j.origin === "repo" || j.origin === "request" || j.origin === "slack" ? { origin: j.origin as ChatOrigin } : {}), tl: { items, streaming: "", busy: false }, idleAt: Date.now() });
+      g.chats.set(j.id, { id: j.id, root, cwd: j.cwd || root, provider: asProvider(j.provider), model: typeof j.model === "string" ? j.model : undefined, effort: typeof j.effort === "number" ? j.effort : undefined, mode: asMode(j.mode), archived: !!j.archived, title: String(j.title ?? ""), createdAt: Number(j.createdAt) || 0, updatedAt: Number(j.updatedAt) || Number(j.createdAt) || 0, sid: j.sid, cc: typeof j.cc === "string" ? j.cc : undefined, cur: Number.isInteger(j.cur) ? j.cur : undefined, token: typeof j.token === "string" && /^[a-f0-9-]{36}$/.test(j.token) ? j.token : randomUUID() /* #1358 앱이 꺼진 동안 살아 있던 claude의 훅이 같은 토큰으로 들어옴 — 매번 새로 만들면 "unknown chat"으로 전부 거부 */, pending: new Map(), handedOff: !!j.handedOff, ...(j.origin === "automation" || j.origin === "look" || j.origin === "repo" || j.origin === "request" || j.origin === "slack" ? { origin: j.origin as ChatOrigin } : {}), tl: { items, streaming: "", busy: false }, ...(j.sid ? {} : { idleAt: Date.now() }) }); // 세션이 있던 채팅은 다시 붙어 본 뒤에 쉰 때를 정함(SNA가 늦게 떠도 살아 있는 실행을 죽었다고 하지 않게, 리뷰)
       if (j.sid) g.bySid.set(j.sid, j.id);
     } catch { /* 깨진 파일은 건너뜀 */ }
   }
@@ -426,11 +426,12 @@ async function reattach(root: string) {
   for (const c of mine) {
     const sid = c.sid!;
     const st = await sna.agent.getStatus(sid).catch(() => null);
-    if (!st?.alive) continue; // 꺼진 세션 — 다음 보내기 때 이어 시작(ensureAgent)
+    if (!st?.alive) { c.idleAt ??= Date.now(); continue; } // 꺼진 세션 — 다음 보내기 때 이어 시작(ensureAgent)
     if (!g.subscribed.has(sid)) { g.subscribed.add(sid); c.replaying = (c.replaying ?? 0) + 1; await sna.agent.subscribe(sid, sinceOf(c, st.eventCount)).catch(() => { g.subscribed.delete(sid); }).finally(() => { c.replaying = (c.replaying ?? 1) - 1; }); } // 지난 이벤트는 구독 응답 전에 옴
     const g0 = c.bg ?? 0, cur0 = c.cur;
     const now = await sna.agent.getStatus(sid).catch(() => null); // 바쁨은 구독(지난 이벤트 접기)이 끝난 뒤 상태로
     if (now && !c.starting && (c.bg ?? 0) === g0 && c.cur === cur0) setBusy(c, now.agentStatus === "busy"); // 묻는 사이 이벤트·보내기로 바뀌었으면 그쪽이 최신(옛 값으로 덮지 않게, 리뷰)
+    if (!c.tl.busy) c.idleAt ??= Date.now();
     persist(c);
     // Codex 등(SNA 승인 흐름): 앱이 닫힌 동안 들어와 SNA가 붙잡고 있는 권한 요청 → 카드로 되살림(Claude는 훅이 다시 물어 옴)
     if (c.provider !== "claude-code" && !c.pending.size) {

@@ -26,6 +26,8 @@ assert.deepStrictEqual(pickBot("Review Bot", B, null), { bot: rev, text: "Review
   assert.deepStrictEqual(splitParts("짧음"), ["짧음"]);
   const huge = splitParts("y".repeat(50_000));
   assert.ok(huge.length === 10 && /chars cut\)$/.test(huge[9]), "10조각 넘으면 잘렸다고 적음");
+  const emo = splitParts("a".repeat(3899) + "😀" + "b".repeat(10));
+  assert.ok(!/[\uD800-\uDBFF]$/.test(emo[0]) && emo.join("") === "a".repeat(3899) + "😀" + "b".repeat(10), "이모지를 반으로 안 자름");
 }
 
 // 설정 — 없는 봇은 거절, 지운 봇이면 없음

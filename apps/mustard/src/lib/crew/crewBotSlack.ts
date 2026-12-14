@@ -39,7 +39,8 @@ export function splitParts(text: string): string[] {
   let rest = text;
   while (rest.length > PART_MAX && out.length < PARTS_MAX) {
     const nl = rest.lastIndexOf("\n", PART_MAX);
-    const at = nl > PART_MAX / 2 ? nl : PART_MAX;
+    let at = nl > PART_MAX / 2 ? nl : PART_MAX;
+    if (at === PART_MAX && /[\uD800-\uDBFF]/.test(rest[at - 1])) at--; // 이모지 반쪽(서로게이트)으로 자르지 않게(리뷰)
     out.push(rest.slice(0, at)); rest = rest.slice(at).replace(/^\n/, "");
   }
   if (out.length < PARTS_MAX) out.push(rest);

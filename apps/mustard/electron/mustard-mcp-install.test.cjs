@@ -56,4 +56,19 @@ assert.strictEqual(dropLegacyProjectEntry(JSON.stringify({ mcpServers: { other: 
   const legacy = dropLegacyProjectEntry("\uFEFF" + JSON.stringify({ mcpServers: { "mustard-katchup": {}, a: {} } }));
   assert.ok(legacy && legacy.startsWith("\uFEFF") && !legacy.includes("katchup"));
 }
+// #1453 링크된 설정은 링크를 살리고 실제 파일을 바꿈, 임시 파일 안 남김
+{
+  const fs = require("node:fs"), os = require("node:os"), path = require("node:path");
+  const { writeAtomic } = require("./mustard-mcp-install.cjs");
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), "mcpw-"));
+  try {
+    const real = path.join(d, "real.json"), link = path.join(d, "link.json");
+    fs.writeFileSync(real, "{}", { mode: 0o600 }); fs.symlinkSync(real, link);
+    writeAtomic(link, '{"a":1}');
+    assert.ok(fs.lstatSync(link).isSymbolicLink(), "링크 유지");
+    assert.strictEqual(fs.readFileSync(real, "utf8"), '{"a":1}', "실제 파일이 바뀜");
+    assert.strictEqual(fs.statSync(real).mode & 0o777, 0o600, "권한 유지");
+    assert.deepStrictEqual(fs.readdirSync(d).sort(), ["link.json", "real.json"], "임시 파일 없음");
+  } finally { fs.rmSync(d, { recursive: true, force: true }); }
+}
 console.log("mustard-mcp-install ok");

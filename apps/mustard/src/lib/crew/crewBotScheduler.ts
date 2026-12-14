@@ -191,7 +191,7 @@ function finish(bot: Bot, a: Automation, runId: string, chatId: string | undefin
   // Home Chat(열린 사람 대화 중 최근 것)에 노트 — 없으면(대화 전) 자동화 탭·다음 메시지 머리말로만
   const homeChat = listChats(home).filter((c) => !c.origin).sort((x, y) => y.updatedAt - x.updatedAt)[0];
   if (!homeChat) return;
-  if (status === "done" && detail.result) addNote(home, homeChat.id, { title: a.name, text: detail.result.slice(0, 2000), at: now });
+  if (status === "done" && detail.result) addNote(home, homeChat.id, { title: a.name, text: detail.result.length > 2000 ? `${detail.result.slice(0, 2000)}\n…(+${detail.result.length - 2000} chars cut)` : detail.result, at: now }); // #1453 말없이 잘리지 않게
   if (status === "failed") addNote(home, homeChat.id, { title: a.name, text: detail.reason ?? "failed", at: now, tone: "warn" });
   if (out.stopped) addNote(home, homeChat.id, { title: a.name, text: "", at: now, tone: "warn", code: "paused" }); // 문구는 화면이 i18n으로
 }

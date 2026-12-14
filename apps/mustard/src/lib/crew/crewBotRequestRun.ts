@@ -59,7 +59,8 @@ function finish(to: Bot, r: Request, status: "done" | "quiet" | "failed", detail
   const out = endRequest(to.id, r.id, status, detail, now);
   if (!out) return;
   if (r.chatId) void closeChat(botHome(to.id), r.chatId).catch(() => {}); // 요청 대화는 기록으로
-  const text = status === "done" ? (detail.result ?? "").slice(0, 2000) : status === "failed" ? detail.reason ?? "failed" : "";
+  const res = detail.result ?? "";
+  const text = status === "done" ? (res.length > 2000 ? `${res.slice(0, 2000)}\n…(+${res.length - 2000} chars cut)` : res) : status === "failed" ? detail.reason ?? "failed" : ""; // #1453 말없이 잘리지 않게
   const tone = status === "failed" ? { tone: "warn" as const } : {};
   if ("slack" in r.from) { queueOut(r.from.channel, r.from.thread, status === "done" ? (detail.result ?? "") : status === "quiet" ? "(no reply)" : `(couldn't answer: ${text})`, now); return; } // #1434 답은 Slack 스레드에(main이 가져가 보냄)
   if ("group" in r.from) { if (status !== "quiet") appendReply(r.from.group, to.id, status === "done" ? (detail.result ?? "") : text, now, status === "failed" ? "warn" : undefined); return; } // #1432 답은 그룹 방에(노트 대신)
