@@ -16,7 +16,8 @@ export async function POST(request: Request): Promise<Response> {
   return new Promise<Response>((res) => {
     const hits: ContentHit[] = [];
     let buf = "", capped = false, done = false, err = "";
-    const child = spawn("git", args, { cwd: path, stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn("git", args, { cwd: path, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, LC_ALL: "C" } }); // 오류 글을 영어로(한국어·일본어로 번역되면 "레포 아님"을 못 알아봄, 리뷰)
+    request.signal.addEventListener("abort", () => { child.kill(); finish(Response.json({ ok: false, error: "aborted" })); }); // 화면이 다음 글자로 취소하면 git도 멈춤(리뷰)
     const finish = (r: Response) => { if (done) return; done = true; clearTimeout(timer); res(r); };
     const timer = setTimeout(() => { capped = true; child.kill(); finish(Response.json({ ok: true, hits, capped })); }, TIME_MAX);
     child.stdout.setEncoding("utf8");

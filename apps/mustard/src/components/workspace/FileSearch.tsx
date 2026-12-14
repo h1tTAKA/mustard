@@ -16,14 +16,15 @@ function Mark({ text, q }: { text: string; q: string }) {
   return <>{text.slice(0, at)}<mark className="rounded-sm bg-mustard-400/30 text-inherit dark:bg-mustard-400/25">{text.slice(at, at + q.length)}</mark>{text.slice(at + q.length)}</>;
 }
 
-export default function FileSearch({ root, files, onOpen, onClose }: { root: string; files: string[]; onOpen: (file: string, line?: number) => void; onClose: () => void }) {
+export default function FileSearch({ root, files, focus, onOpen, onClose }: { root: string; files: string[]; focus?: number; onOpen: (file: string, line?: number) => void; onClose: () => void }) {
   const t = useT();
   const [q, setQ] = useState("");
   const [res, setRes] = useState<{ q: string; hits: ContentHit[]; capped?: boolean; notGit?: boolean; error?: string } | null>(null);
   const [loading, setLoading] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
-  useEffect(() => { inputRef.current?.focus(); }, []);
-  const names = useMemo(() => nameMatches(files, q), [files, q]);
+  useEffect(() => { inputRef.current?.focus(); inputRef.current?.select(); }, [focus]);
+  const lower = useMemo(() => files.map((f) => f.toLowerCase()), [files]); // 소문자는 목록이 바뀔 때 한 번(글자마다 5만 개를 다시 바꾸지 않게, 리뷰)
+  const names = useMemo(() => nameMatches(files, q, 50, lower), [files, q, lower]);
   // 내용 — 멈춘 뒤 250ms, 앞 요청은 취소(늦게 온 옛 결과가 덮지 않게)
   useEffect(() => {
     const s = q.trim();
@@ -46,11 +47,11 @@ export default function FileSearch({ root, files, onOpen, onClose }: { root: str
   const head = "px-2 pb-0.5 pt-2 text-[10px] font-semibold uppercase tracking-wide text-zinc-400 dark:text-zinc-500";
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div className="flex h-full min-h-0 flex-col" onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); onClose(); } }}> {/* 결과 줄에 포커스가 있어도 Esc(리뷰) */}
       <div className="flex shrink-0 items-center gap-1.5 border-b border-zinc-200 px-2 py-1 dark:border-zinc-800">
         <IconSearch size={13} stroke={2} className="shrink-0 text-zinc-400" aria-hidden />
         <input ref={inputRef} value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("workspace.searchPlaceholder")} aria-label={t("workspace.search")}
-          onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); onClose(); } else if (e.key === "Enter" && names[0]) { e.preventDefault(); onOpen(names[0]); } }}
+          onKeyDown={(e) => { if (e.key === "Enter" && names[0]) { e.preventDefault(); onOpen(names[0]); } }}
           className="min-w-0 flex-1 bg-transparent py-0.5 text-[12px] text-zinc-800 outline-none placeholder:text-zinc-400 dark:text-zinc-100" />
         {loading && <IconLoader2 size={12} stroke={2} className="shrink-0 animate-spin text-zinc-400" aria-hidden />}
         <button type="button" onClick={onClose} title={t("workspace.searchClose")} aria-label={t("workspace.searchClose")}

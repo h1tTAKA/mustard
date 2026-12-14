@@ -1,17 +1,18 @@
 // #1459 파일 이름·내용 검색 — 화면·서버 공용(파일 시스템 안 씀)
 
 // 이름 — 띄어쓰기로 나눈 말이 전부 경로에 있으면(대소문자 무시). 파일 이름에 든 것을 앞에, 그다음 짧은 경로.
-export function nameMatches(files: string[], q: string, max = 50): string[] {
+// lower = 미리 소문자로 바꾼 같은 목록(있으면 다시 안 바꿈)
+export function nameMatches(files: string[], q: string, max = 50, lower?: string[]): string[] {
   const terms = q.toLowerCase().split(/\s+/).filter(Boolean);
   if (!terms.length) return [];
   const hit: { f: string; base: boolean }[] = [];
-  for (const f of files) {
-    const lf = f.toLowerCase();
+  for (let k = 0; k < files.length; k++) {
+    const f = files[k], lf = lower?.[k] ?? f.toLowerCase();
     if (!terms.every((t) => lf.includes(t))) continue;
     const base = lf.slice(lf.lastIndexOf("/") + 1);
     hit.push({ f, base: terms.some((t) => base.includes(t)) });
   }
-  hit.sort((a, b) => Number(b.base) - Number(a.base) || a.f.length - b.f.length || a.f.localeCompare(b.f));
+  hit.sort((a, b) => Number(b.base) - Number(a.base) || a.f.length - b.f.length || (a.f < b.f ? -1 : a.f > b.f ? 1 : 0)); // 가벼운 비교(localeCompare는 5만 개에 느림, 리뷰)
   return hit.slice(0, max).map((x) => x.f);
 }
 

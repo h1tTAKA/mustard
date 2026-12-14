@@ -39,7 +39,7 @@ import { TERMINAL_LINK_EVENT, type TerminalLinkDetail } from "@/components/works
 import { findRepoFile } from "@/lib/terminalLinks";
 const OPEN_ROOTS = new Map<string, number>(); // 지금 열린 레포 화면 수(#1193 터미널 링크 — 가장 깊은 레포만 처리). 같은 레포 화면이 둘이어도 하나 닫힐 때 안 지워지게 개수로(리뷰)
 // 코드/diff 멀티탭 한 건(#714) — 파일 또는 diff(커밋 diff는 hash, 워킹트리 diff는 worktree).
-type CodeTab = { kind: "file"; file: string; line?: number } | { kind: "diff"; hash?: string; file: string; worktree?: "staged" | "unstaged" | "untracked"; pr?: number }; // pr = PR 리뷰 diff(#1123)
+type CodeTab = { kind: "file"; file: string } | { kind: "diff"; hash?: string; file: string; worktree?: "staged" | "unstaged" | "untracked"; pr?: number }; // pr = PR 리뷰 diff(#1123)
 // 탭 식별 키(중복 열기 방지·활성 지정). file / diff(hash) / diff(워킹트리) 구분.
 const codeTabKey = (tb: CodeTab) => tb.kind === "file" ? `file:${tb.file}` : `diff:${tb.pr ? `pr${tb.pr}` : tb.hash ?? "wt:" + (tb.worktree ?? "")}:${tb.file}`;
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
@@ -137,6 +137,8 @@ export default function WorkspaceView({ path, active = true, agentWorking = fals
   const [collapsed, setCollapsed] = useState<Set<PanelId>>(new Set()); // 접힌 중앙 패널(내용 유지·숨김만, #758)
   const [gitOpen, setGitOpen] = useState(false);   // 좌 하단 깃 그래프 열림
   const [searchOpen, setSearchOpen] = useState(false); // #1459 파일 이름·내용 검색(트리 자리에)
+  const [searchFocus, setSearchFocus] = useState(0); // 단축키를 다시 누르면 검색 칸에 다시 포커스(리뷰)
+  const [jump, setJump] = useState<{ key: string; line: number } | null>(null); // 검색 결과 줄로 한 번 스크롤(리뷰: 탭에 남으면 바꿀 때마다 그 줄로 감)
   const [treeOpen, setTreeOpen] = useState(true);  // 파일 트리 열림(#733) — 하단 아이콘 바 토글, 기본 열림
   const [analyzeOpen, setAnalyzeOpen] = useState(false); // 좌측 "레포 분석하기" 섹션 열림(#743)
   const [graphOpen, setGraphOpen] = useState(false); // 코드그래프 raw 뷰어 모달(#842 서브5, opt-in)
@@ -463,7 +465,7 @@ export default function WorkspaceView({ path, active = true, agentWorking = fals
     if (!active || !path) return false;
     if (!leftOpen) toggleLeft();
     if (!treeOpen) toggleTree();
-    setSearchOpen(true);
+    setSearchOpen(true); setSearchFocus((n) => n + 1);
   });
   const hintSearch = useShortcutHint("files.search");
   useShortcut(["view.left", "view.right", "view.git"], (d) => {
@@ -682,15 +684,17 @@ export default function WorkspaceView({ path, active = true, agentWorking = fals
     askChat(`file:${file}`, "file", file.split("/").pop() ?? file);
     setChatOpen(true); try { localStorage.setItem("nunopi:ws-chat-open", "1"); } catch { /* ignore */ }
   };
-  function openCodeTab(tb: CodeTab) {
+  function openCodeTab(tb: CodeTab, line?: number) {
     const key = codeTabKey(tb);
-    setCodeTabs((prev) => (prev.some((x) => codeTabKey(x) === key) ? (tb.kind === "file" && tb.line ? prev.map((x) => (codeTabKey(x) === key ? tb : x)) : prev) : [...prev, tb])); // 있으면 그대로(활성만 바꿈 — 검색 줄을 주면 줄만 바꿈, #1459), 없으면 추가
+    setCodeTabs((prev) => (prev.some((x) => codeTabKey(x) === key) ? prev : [...prev, tb])); // 있으면 그대로(활성만 바꿈), 없으면 추가
+    setJump(line ? { key, line } : null); // #1459 검색 줄 — 한 번만(탭에 안 남김, 다른 탭을 열면 지움)
     setActiveCode(key);
     ensureExpanded("code");
   }
   useEffect(() => { openCodeTabRef.current = openCodeTab; }); // 링크 처리기가 최신 openCodeTab을 쓰게(#1193)
   function activateCode(key: string) {
     setActiveCode(key);
+    setJump(null);
   }
   function closeCodeTab(key: string) {
     setCodeTabs((prev) => prev.filter((x) => codeTabKey(x) !== key));
@@ -751,7 +755,7 @@ export default function WorkspaceView({ path, active = true, agentWorking = fals
         {activeTab?.kind === "diff"
           ? <DiffPane key={activeCode} root={path} hash={activeTab.hash} file={activeTab.file} worktree={activeTab.worktree} pr={activeTab.pr} providerId={providerId} providerSettings={providerSettings} />
           : activeTab?.kind === "file"
-            ? <CodePane key={activeCode} root={path} file={activeTab.file} line={activeTab.line} />
+            ? <CodePane key={jump?.key === activeCode ? `${activeCode}@${jump.line}` : activeCode} root={path} file={activeTab.file} line={jump?.key === activeCode ? jump.line : undefined} />
             : null}
       </div>
     </div>
@@ -881,7 +885,7 @@ export default function WorkspaceView({ path, active = true, agentWorking = fals
                 </button>
               )}
               {searchOpen && path ? (
-                <FileSearch key={path} root={path} files={files} onClose={() => setSearchOpen(false)} onOpen={(file, line) => openCodeTab({ kind: "file", file, ...(line ? { line } : {}) })} />
+                <FileSearch key={path} root={path} files={files} focus={searchFocus} onClose={() => setSearchOpen(false)} onOpen={(file, line) => openCodeTab({ kind: "file", file }, line)} />
               ) : treeLoading ? (
                 <div className="flex h-full items-center justify-center text-zinc-400"><IconLoader2 size={16} stroke={2} className="animate-spin" aria-hidden /></div>
               ) : files.length > 0 ? (
