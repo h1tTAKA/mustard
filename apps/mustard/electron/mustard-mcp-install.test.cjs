@@ -69,6 +69,9 @@ assert.strictEqual(dropLegacyProjectEntry(JSON.stringify({ mcpServers: { other: 
     assert.strictEqual(fs.readFileSync(real, "utf8"), '{"a":1}', "실제 파일이 바뀜");
     assert.strictEqual(fs.statSync(real).mode & 0o777, 0o600, "권한 유지");
     assert.deepStrictEqual(fs.readdirSync(d).sort(), ["link.json", "real.json"], "임시 파일 없음");
+    const dang = path.join(d, "dang.json"); fs.symlinkSync("gone.json", dang);
+    writeAtomic(dang, "{}");
+    assert.ok(fs.lstatSync(dang).isSymbolicLink() && fs.readFileSync(path.join(d, "gone.json"), "utf8") === "{}", "대상 없는 링크도 링크 유지");
   } finally { fs.rmSync(d, { recursive: true, force: true }); }
 }
 console.log("mustard-mcp-install ok");

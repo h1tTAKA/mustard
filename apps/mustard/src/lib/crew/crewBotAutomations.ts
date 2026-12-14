@@ -251,7 +251,7 @@ export function beginRun(bot: string, id: string, due: number | null, now: numbe
 export function attachChat(bot: string, id: string, runId: string, chatId: string) {
   mutate(bot, id, (a) => { const r = a.runs.find((x) => x.id === runId); if (r) r.chatId = chatId; });
 }
-const LIMIT_RE = /rate.?limit|usage limit|hit your limit|\b429\b|too many requests/i; // 넓으면 진짜 고장(디스크 quota·재시도 limit 등)도 안 세 자동화가 영영 안 멈춤(리뷰)
+const LIMIT_RE = /\brate[ _-]?limit(?:ed|s|_error)?\b|usage limit|hit your limit|\b429\b|too many requests/i; // 넓으면 진짜 고장(디스크 quota·재시도 limit 등)도 안 세 자동화가 영영 안 멈춤(리뷰)
 // 실행 끝 — 실패 연속 FAIL_STOP번이면 스스로 멈춤(결과: 멈췄는지)
 export function endRun(bot: string, id: string, runId: string, status: Exclude<RunStatus, "running" | "skipped">, now: number, detail?: { result?: string; reason?: string }): { stopped: boolean } | null {
   return mutate(bot, id, (a) => {

@@ -71,8 +71,8 @@ for (let i = 0; i < FAIL_STOP; i++) { const x = beginRun(bot, a.id, null, mon + 
   const lim = applyAutomationOp(bot, { op: "add", name: "한도", prompt: "x", when: { kind: "every", hours: 1 } } as never, mon) as { id: string };
   const id = lim?.id ?? listAutomations(bot).at(-1)!.id;
   for (let i = 0; i < FAIL_STOP + 1; i++) { const x = beginRun(bot, id, null, mon + 1000 + i)!; assert.strictEqual(endRun(bot, id, x.id, "failed", mon + 1000 + i, { reason: "You've hit your usage limit · resets 3pm" })?.stopped, false, "한도는 멈추지 않음"); }
-  for (const why of ["disk quota exceeded", "port 4290 refused", "retry limit reached"]) { const x = beginRun(bot, id, null, mon + 2000)!; endRun(bot, id, x.id, "failed", mon + 2000, { reason: why }); }
-  assert.strictEqual(listAutomations(bot).find((x) => x.id === id)?.failStreak, 3, "한도가 아닌 실패는 셈");
+  for (const why of ["disk quota exceeded", "port 4290 refused", "retry limit reached", "rate limiter misconfigured"]) { const x = beginRun(bot, id, null, mon + 2000)!; endRun(bot, id, x.id, "failed", mon + 2000, { reason: why }); }
+  assert.strictEqual(listAutomations(bot).find((x) => x.id === id)?.failStreak, 4, "한도가 아닌 실패는 셈");
   applyAutomationOp(bot, { op: "remove", id } as never, mon);
 }
 cur = listAutomations(bot)[0];
