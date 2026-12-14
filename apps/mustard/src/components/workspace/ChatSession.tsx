@@ -149,7 +149,7 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
     if (scrollOn) stick.current = true;
     setNote("");
     const r = await post("/api/chat/send", { root, id, text, images: images.map(({ base64, mime }) => ({ base64, mime })) });
-    if (!r?.ok && r?.error) setNote(r.error === "handed-off" ? t("achat.handedOff") : String(r.error));
+    if (!r?.ok && r?.error) setNote(r.error === "handed-off" ? t("achat.handedOff") : r.error === "hidden-only" ? t("achat.hiddenOnly") : String(r.error));
   }, [root, id, scrollOn, t]);
   // 일하는 중이면 대기열(⌘Enter면 바로) — 쉬게 되면 맨 앞 하나를 보냄
   const onSend = (text: string, images: Img[], immediate: boolean) => {

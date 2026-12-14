@@ -556,7 +556,7 @@ export async function sendChat(root: string, id: string, text: string, images: {
   if (!c || c.root !== root) return { ok: false, error: "unknown chat" };
   if (c.handedOff) return { ok: false, error: "handed-off" }; // 터미널에서 이어 하는 중 — 같은 기록 파일에 둘이 쓰면 꼬임
   const hid = stripHidden(text); text = hid.text;
-  if (hid.removed && !text.trim() && !images.length) return { ok: false, error: "only hidden characters" }; // 숨은 문자뿐이면 안 보냄(리뷰: 빈 글이 "(image)"로 가던 것) // #1465 사람 눈에 안 보이는 문자(밖에서 온 글에 숨은 지시) 빼기 — 채팅·Slack·봇 요청·자동화 전부 여기로
+  if (hid.removed && !text.trim() && !images.length) return { ok: false, error: "hidden-only" }; // 숨은 문자뿐이면 안 보냄(리뷰: 빈 글이 "(image)"로 가던 것) // #1465 사람 눈에 안 보이는 문자(밖에서 온 글에 숨은 지시) 빼기 — 채팅·Slack·봇 요청·자동화 전부 여기로
   const ids = images.map((im) => saveImage(im.base64, im.mime)).filter(Boolean);
   pushItem(c, { k: "user", text, ...(ids.length ? { images: ids } : {}) });
   if (hid.removed) pushItem(c, { k: "note", title: "", at: Date.now(), code: "hidden", text: String(hid.removed) });
@@ -572,9 +572,10 @@ export async function sendChat(root: string, id: string, text: string, images: {
       pre = hs.length ? { text: stripHidden(hs.map((h) => h.text).join("")).text, mark: () => hs.forEach((h) => h.mark()), release: () => hs.forEach((h) => h.release()) } : null;
     }
     await ensureAgent(c, origin);
-    const dec = c.declined?.length ? `[Mustard: the user declined ${c.declined.length === 1 ? "an action" : "actions"} and said:]\n${c.declined.join("\n")}\n\n` : ""; // #1465
+    const decN = c.declined?.length ?? 0; // 보내는 동안 새로 쌓인 거절은 남김(리뷰)
+    const dec = decN ? `[Mustard: the user declined ${c.declined.length === 1 ? "an action" : "actions"} and said:]\n${c.declined.join("\n")}\n\n` : ""; // #1465
     await (await getSnaClient()).agent.send(c.sid!, dec + (pre?.text ?? "") + (text || "(image)"), images.length ? { images: images.map((im) => ({ base64: im.base64, mimeType: im.mime })) } : undefined);
-    if (dec) { c.declined = undefined; persist(c); } // 보낸 뒤에만 지움(실패하면 다음에 다시, 리뷰)
+    if (decN) { c.declined = c.declined?.slice(decN); if (!c.declined?.length) c.declined = undefined; persist(c); } // 보낸 뒤에만 지움(실패하면 다음에 다시, 리뷰)
     pre?.mark(); // 보낸 뒤에만 "보냄" — 보내기가 실패하면 다음 메시지에 다시 실림(리뷰)
     return { ok: true };
   } catch (e) {
