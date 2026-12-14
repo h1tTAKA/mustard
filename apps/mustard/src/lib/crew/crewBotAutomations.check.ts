@@ -66,6 +66,15 @@ assert.ok(listAutomations(bot)[0].runs.at(-1)?.manual);
 
 // 연속 실패 → 스스로 멈춤, 다시 켜면 since=지금
 for (let i = 0; i < FAIL_STOP; i++) { const x = beginRun(bot, a.id, null, mon + i)!; const out = endRun(bot, a.id, x.id, "failed", mon + i, { reason: "boom" }); assert.strictEqual(out?.stopped, i === FAIL_STOP - 1); }
+// #1453 사용 한도 실패는 연속 실패로 안 셈
+{
+  const lim = applyAutomationOp(bot, { op: "add", name: "한도", prompt: "x", when: { kind: "every", hours: 1 } } as never, mon) as { id: string };
+  const id = lim?.id ?? listAutomations(bot).at(-1)!.id;
+  for (let i = 0; i < FAIL_STOP + 1; i++) { const x = beginRun(bot, id, null, mon + 1000 + i)!; assert.strictEqual(endRun(bot, id, x.id, "failed", mon + 1000 + i, { reason: "You've hit your usage limit · resets 3pm" })?.stopped, false, "한도는 멈추지 않음"); }
+  for (const why of ["disk quota exceeded", "port 4290 refused", "retry limit reached", "rate limiter misconfigured", "timed out after 429 ms"]) { const x = beginRun(bot, id, null, mon + 2000)!; endRun(bot, id, x.id, "failed", mon + 2000, { reason: why }); }
+  assert.strictEqual(listAutomations(bot).find((x) => x.id === id)?.failStreak, 5, "한도가 아닌 실패는 셈");
+  applyAutomationOp(bot, { op: "remove", id } as never, mon);
+}
 cur = listAutomations(bot)[0];
 assert.ok(!cur.enabled && cur.paused === "failing" && dueSlot(cur, L(2026, 12, 1, 9, 5)) === null, "멈추면 안 돎");
 cur = applyAutomationOp(bot, { op: "set", id: a.id, enabled: true }, L(2026, 12, 2, 12))!;

@@ -156,6 +156,7 @@ export async function launch(bot: Bot, a: Automation, due: number | null, now = 
 
 // 실행 끝 판정 — 쉬는 중이고, 보낸 글 뒤에 끝·오류·멈춤 줄이 있으면 끝. 자동화·요청(#1424) 대화 공용.
 // wait = 아직(또는 대화가 아직 안 붙음), timeout = 6시간 넘음(부르는 쪽이 멈춤), missing = 대화가 10분 넘게 없음
+const DEAD_MS = 5 * 60_000; // 쉬는데 끝 줄이 없는 채 이만큼 = 죽은 세션(시작·다시 붙기에 충분히). 쉰 때를 아직 모르면(앱이 막 떠 다시 붙는 중) 안 봄(리뷰)
 type RunEnd = { s: "wait" | "timeout" | "missing" | "quiet" } | { s: "failed"; reason: string } | { s: "done"; text: string };
 export function runEnd(home: string, chatId: string | undefined, startedAt: number, now: number): RunEnd {
   const st = chatId ? chatState(home, chatId) : null;
@@ -163,9 +164,11 @@ export function runEnd(home: string, chatId: string | undefined, startedAt: numb
   const lastUser = st.items.map((i) => i.k).lastIndexOf("user");
   const after = st.items.slice(lastUser + 1);
   const end = [...after].reverse().find((i) => i.k === "done" || i.k === "error" || i.k === "stopped");
+  if (!st.busy && !end && st.idleAt !== undefined && now - Math.max(startedAt, st.idleAt) > DEAD_MS) return { s: "failed", reason: "session ended" }; // #1453 끝 줄 없이 쉰 채 오래 = 세션이 죽음(앱 재시작 등) — 6시간 기다리지 않음
   if (st.busy || !end) return now - startedAt > WATCH_MAX_MS ? { s: "timeout" } : { s: "wait" }; // 6시간 — 감시 중단
   if (end.k !== "done") return { s: "failed", reason: end.k === "error" ? end.text : "stopped" };
-  const text = [...after].reverse().find((i): i is Extract<ChatItem, { k: "text" }> => i.k === "text")?.text.trim() ?? "";
+  const lastTool = after.map((i) => i.k).lastIndexOf("tool"); // #1453 마지막 도구 뒤의 글 전부(글이 도구 없이 여러 줄로 나뉘어도 앞부분을 잃지 않게)
+  const text = after.slice(lastTool + 1).filter((i): i is Extract<ChatItem, { k: "text" }> => i.k === "text").map((i) => i.text.trim()).filter(Boolean).join("\n\n");
   return !text || /^NO_REPLY\W*$/.test(text) ? { s: "quiet" } : { s: "done", text };
 }
 
@@ -188,7 +191,7 @@ function finish(bot: Bot, a: Automation, runId: string, chatId: string | undefin
   // Home Chat(열린 사람 대화 중 최근 것)에 노트 — 없으면(대화 전) 자동화 탭·다음 메시지 머리말로만
   const homeChat = listChats(home).filter((c) => !c.origin).sort((x, y) => y.updatedAt - x.updatedAt)[0];
   if (!homeChat) return;
-  if (status === "done" && detail.result) addNote(home, homeChat.id, { title: a.name, text: detail.result.slice(0, 2000), at: now });
+  if (status === "done" && detail.result) addNote(home, homeChat.id, { title: a.name, text: detail.result.length > 2000 ? `${detail.result.slice(0, 2000)}\n…(+${detail.result.length - 2000} chars cut)` : detail.result, at: now }); // #1453 말없이 잘리지 않게
   if (status === "failed") addNote(home, homeChat.id, { title: a.name, text: detail.reason ?? "failed", at: now, tone: "warn" });
   if (out.stopped) addNote(home, homeChat.id, { title: a.name, text: "", at: now, tone: "warn", code: "paused" }); // 문구는 화면이 i18n으로
 }

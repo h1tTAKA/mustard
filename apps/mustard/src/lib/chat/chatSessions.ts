@@ -46,6 +46,7 @@ interface Chat {
   model?: string; effort?: number; mode: ChatMode; archived?: boolean;
   sid?: string; cc?: string; token: string; tl: Timeline; // cc = Claude CLI 대화 id(init 이벤트) — 재시작 뒤 --resume
   bg?: number;
+  idleAt?: number; // #1453 마지막으로 쉬게 된 때(읽은 때 포함) — 끝 줄 없이 오래 쉬면 세션이 죽은 것(자동화·요청이 6시간 막히지 않게)
   replaying?: number; // #1358(겹친 구독이 서로의 표시를 지우지 않게 숫자) 다시 붙어 지난 이벤트를 받는 중 — 그 작업은 캐치업 백필(CLI 기록)이 해설하므로 실시간 해설은 건너뜀(두 번 해설 방지)
   cur?: number; // #1358 마지막으로 접은 SNA 이벤트 번호(cursor) — 앱이 꺼진 동안 쌓인 것을 다시 열 때 이 뒤부터 받아 채움
   stopping?: boolean; // 멈춤을 눌렀음 — 실측: 끊기면 interrupted 대신 error("Unknown error")가 옴 → 멈춤으로 표시
@@ -110,7 +111,7 @@ function load(root: string) {
       if (!ID_RE.test(j.id) || g.chats.has(j.id)) continue;
       // #1358 앱이 꺼진 동안 기다리던 권한 카드는 뺌 — 에이전트가 아직 기다리면 다시 물어 새 카드가 뜸(Claude 훅 재시도·Codex 대기 권한), 끝났으면 의미 없음
       const items = (Array.isArray(j.items) ? j.items : []).filter((it: ChatItem) => !(it.k === "perm" && it.state === "pending"));
-      g.chats.set(j.id, { id: j.id, root, cwd: j.cwd || root, provider: asProvider(j.provider), model: typeof j.model === "string" ? j.model : undefined, effort: typeof j.effort === "number" ? j.effort : undefined, mode: asMode(j.mode), archived: !!j.archived, title: String(j.title ?? ""), createdAt: Number(j.createdAt) || 0, updatedAt: Number(j.updatedAt) || Number(j.createdAt) || 0, sid: j.sid, cc: typeof j.cc === "string" ? j.cc : undefined, cur: Number.isInteger(j.cur) ? j.cur : undefined, token: typeof j.token === "string" && /^[a-f0-9-]{36}$/.test(j.token) ? j.token : randomUUID() /* #1358 앱이 꺼진 동안 살아 있던 claude의 훅이 같은 토큰으로 들어옴 — 매번 새로 만들면 "unknown chat"으로 전부 거부 */, pending: new Map(), handedOff: !!j.handedOff, ...(j.origin === "automation" || j.origin === "look" || j.origin === "repo" || j.origin === "request" || j.origin === "slack" ? { origin: j.origin as ChatOrigin } : {}), tl: { items, streaming: "", busy: false } });
+      g.chats.set(j.id, { id: j.id, root, cwd: j.cwd || root, provider: asProvider(j.provider), model: typeof j.model === "string" ? j.model : undefined, effort: typeof j.effort === "number" ? j.effort : undefined, mode: asMode(j.mode), archived: !!j.archived, title: String(j.title ?? ""), createdAt: Number(j.createdAt) || 0, updatedAt: Number(j.updatedAt) || Number(j.createdAt) || 0, sid: j.sid, cc: typeof j.cc === "string" ? j.cc : undefined, cur: Number.isInteger(j.cur) ? j.cur : undefined, token: typeof j.token === "string" && /^[a-f0-9-]{36}$/.test(j.token) ? j.token : randomUUID() /* #1358 앱이 꺼진 동안 살아 있던 claude의 훅이 같은 토큰으로 들어옴 — 매번 새로 만들면 "unknown chat"으로 전부 거부 */, pending: new Map(), handedOff: !!j.handedOff, ...(j.origin === "automation" || j.origin === "look" || j.origin === "repo" || j.origin === "request" || j.origin === "slack" ? { origin: j.origin as ChatOrigin } : {}), tl: { items, streaming: "", busy: false }, ...(j.sid ? {} : { idleAt: Date.now() }) }); // 세션이 있던 채팅은 다시 붙어 본 뒤에 쉰 때를 정함(SNA가 늦게 떠도 살아 있는 실행을 죽었다고 하지 않게, 리뷰)
       if (j.sid) g.bySid.set(j.sid, j.id);
     } catch { /* 깨진 파일은 건너뜀 */ }
   }
@@ -131,7 +132,7 @@ export function subscribe(root: string, id: string, f: (p: ChatPush) => void): (
 function pushItem(c: Chat, item: ChatItem) { c.tl.items.push(item); const i = c.tl.items.length - 1; emit(c.id, { type: "item", i, item }); return i; }
 function setItem(c: Chat, i: number, item: ChatItem) { c.tl.items[i] = item; emit(c.id, { type: "item", i, item }); }
 function denyAll(c: Chat) { for (const done of [...c.pending.values()]) done(false); }
-function setBusy(c: Chat, busy: boolean) { c.bg = (c.bg ?? 0) + 1; if (c.tl.busy !== busy) { c.tl.busy = busy; emit(c.id, { type: "busy", busy }); } } // bg = 바쁨을 정한 횟수(다시 붙을 때 그 사이 누가 정했는지 보려고)
+function setBusy(c: Chat, busy: boolean) { c.bg = (c.bg ?? 0) + 1; if (c.tl.busy !== busy) { c.tl.busy = busy; if (!busy) c.idleAt = Date.now(); emit(c.id, { type: "busy", busy }); } } // bg = 바쁨을 정한 횟수(다시 붙을 때 그 사이 누가 정했는지 보려고)
 
 // ── 목록·만들기·닫기 ────────────────────────────────────────────────
 // Claude 최신 모델 — SNA 고정 목록은 옛 버전(Opus 4.7 등)이라 앞에 직접 둠(실측 11-14: CLI 2.1.325에서 이 id로 실행됨, opus 별칭 = claude-opus-5-5).
@@ -243,10 +244,10 @@ export async function closeChat(root: string, id: string): Promise<boolean> {
   return true;
 }
 // #1406 자동화 실행기용 — 대화 상태(바쁨·항목)와 Home Chat 노트 넣기
-export function chatState(root: string, id: string): { busy: boolean; items: ChatItem[] } | null {
+export function chatState(root: string, id: string): { busy: boolean; items: ChatItem[]; idleAt?: number } | null {
   load(root);
   const c = g.chats.get(id);
-  return c && c.root === root ? { busy: c.tl.busy, items: c.tl.items } : null;
+  return c && c.root === root ? { busy: c.tl.busy, items: c.tl.items, idleAt: c.idleAt } : null;
 }
 export function addNote(root: string, id: string, note: Omit<Extract<ChatItem, { k: "note" }>, "k">): boolean {
   load(root);
@@ -387,7 +388,7 @@ async function wireOnce() {
     if ((!c.replaying || !BACKFILLED.has(c.provider)) && !isBotHome(c.root)) observeChat(c.id, c.cwd, AGENT_ID[c.provider], ev); // 캐치업 실시간 해설(터미널과 같은 narrate). 다시 붙어 받은 지난 이벤트는 백필이 CLI 기록을 읽는 AI만 건너뜀(리뷰)
     for (const i of r.changed) emit(c.id, { type: "item", i, item: c.tl.items[i] });
     if (r.delta) emit(c.id, { type: "delta", streaming: c.tl.streaming });
-    if (wasBusy !== c.tl.busy) emit(c.id, { type: "busy", busy: c.tl.busy });
+    if (wasBusy !== c.tl.busy) { if (!c.tl.busy) c.idleAt = Date.now(); emit(c.id, { type: "busy", busy: c.tl.busy }); }
     if (r.changed.length) persist(c);
   });
   // Codex(SNA 승인 흐름) — 정책으로 바로 답하거나 채팅 카드로 사람에게
@@ -430,11 +431,12 @@ async function reattach(root: string) {
   for (const c of mine) {
     const sid = c.sid!;
     const st = await sna.agent.getStatus(sid).catch(() => null);
-    if (!st?.alive) continue; // 꺼진 세션 — 다음 보내기 때 이어 시작(ensureAgent)
+    if (!st?.alive) { c.idleAt ??= Date.now(); continue; } // 꺼진 세션 — 다음 보내기 때 이어 시작(ensureAgent)
     if (!g.subscribed.has(sid)) { g.subscribed.add(sid); c.replaying = (c.replaying ?? 0) + 1; await sna.agent.subscribe(sid, sinceOf(c, st.eventCount)).catch(() => { g.subscribed.delete(sid); }).finally(() => { c.replaying = (c.replaying ?? 1) - 1; }); } // 지난 이벤트는 구독 응답 전에 옴
     const g0 = c.bg ?? 0, cur0 = c.cur;
     const now = await sna.agent.getStatus(sid).catch(() => null); // 바쁨은 구독(지난 이벤트 접기)이 끝난 뒤 상태로
     if (now && !c.starting && (c.bg ?? 0) === g0 && c.cur === cur0) setBusy(c, now.agentStatus === "busy"); // 묻는 사이 이벤트·보내기로 바뀌었으면 그쪽이 최신(옛 값으로 덮지 않게, 리뷰)
+    if (!c.tl.busy) c.idleAt ??= Date.now();
     persist(c);
     // Codex 등(SNA 승인 흐름): 앱이 닫힌 동안 들어와 SNA가 붙잡고 있는 권한 요청 → 카드로 되살림(Claude는 훅이 다시 물어 옴)
     if (c.provider !== "claude-code" && !c.pending.size) {
@@ -445,6 +447,8 @@ async function reattach(root: string) {
   }
 }
 
+const unattended = (c: Chat) => c.origin === "automation" || c.origin === "request";
+const UNATTENDED_REASON = "No one is watching this run, so actions that need approval are refused. Do what you can without it, and say in your answer what you needed and why.";
 // 정책 → 허용이면 바로, 아니면 채팅에 카드(최대 10분, 넘으면 거절). 채팅은 사람이 직접 모는 자리라 Crew의 '사람만'(push 등)도 묻기로.
 function ask(c: Chat, tool: string, input: Record<string, unknown>): Promise<boolean> {
   // #1406 자동화 실행 대화(지켜보는 사람 없음, 외부 글을 읽음)는 자동화를 만들·바꾸·돌리지 못함 — 지시문 문구만으론 못 믿음(리뷰)
@@ -455,6 +459,7 @@ function ask(c: Chat, tool: string, input: Record<string, unknown>): Promise<boo
   if (c.origin === "slack") return Promise.resolve(slackAllowed(tool, input, c.root)); // #1434 Slack 요청 = 봇 폴더 읽기·할 일 목록만(답이 Slack에 올라감, 리뷰) // #1414 둘러보기 = 읽기만(묻지도 않음 — 지켜보는 사람 없음)
   if (c.mode === "full") return Promise.resolve(true); // 전부 허용 모드
   if (decide(tool, input, c.cwd, readPerms()) === "allow") return Promise.resolve(true);
+  if (unattended(c)) return Promise.resolve(false); // #1453 자동화·요청 대화는 지켜보는 사람이 없어 카드가 10분 매달렸다 거절됨 → 바로 거절(이유는 훅 답으로 — 결과에 적게)
   const permId = randomUUID();
   const i = pushItem(c, { k: "perm", id: permId, tool, input: JSON.stringify(input).slice(0, 2000), state: "pending" });
   persist(c);
@@ -481,7 +486,7 @@ export function answerPermission(root: string, id: string, permId: string, allow
 export async function hookDecision(id: string, token: string, tool: string, input: Record<string, unknown>): Promise<{ decision: "allow" | "deny"; reason?: string }> {
   const c = g.chats.get(id) ?? findChat(id); // #1358 앱이 다시 뜬 직후엔 그 레포 채팅을 아직 안 읽었을 수 있음(읽기는 레포를 열 때) — 훅이 먼저 오면 찾아 읽음
   if (!c || c.token !== token) return { decision: "deny", reason: "unknown chat" };
-  return (await ask(c, tool, input)) ? { decision: "allow" } : { decision: "deny", reason: "The user denied this action" };
+  return (await ask(c, tool, input)) ? { decision: "allow" } : { decision: "deny", reason: unattended(c) ? UNATTENDED_REASON : "The user denied this action" };
 }
 
 // 채팅 id로 저장 파일을 찾아 그 레포 채팅을 읽음(훅이 화면보다 먼저 올 때)

@@ -7,7 +7,7 @@ import { botsDir, listBots, type Bot } from "./crewBots.ts";
 import { isSecret } from "./crewBotTidy.ts";
 
 export type OutItem = { id: string; channel: string; thread: string; text: string; at: number; tries: number };
-const OUT_KEEP = 200, TRIES_MAX = 3, TEXT_MAX = 4000;
+const OUT_KEEP = 200, TRIES_MAX = 3, PART_MAX = 3900, PARTS_MAX = 10; // #1453 긴 답은 여러 메시지로(한 메시지 4000자에서 말없이 잘리던 것)
 const cfgFile = () => join(botsDir(), ".slack.json"), outFile = () => join(botsDir(), ".slack-outbox.json");
 const readJson = <T,>(f: string, empty: T): T => { try { return existsSync(f) ? (JSON.parse(readFileSync(f, "utf8")) as T) : empty; } catch { return empty; } };
 const writeJson = (f: string, v: unknown) => { mkdirSync(botsDir(), { recursive: true }); writeFileSync(`${f}.tmp`, JSON.stringify(v, null, 1)); renameSync(`${f}.tmp`, f); };
@@ -33,12 +33,27 @@ export function pickBot(text: string, bots: Pick<Bot, "id" | "name">[], def: str
   return def ? { bot: def, text: t } : null;
 }
 
+// 긴 글 → PART_MAX 이하 조각(줄바꿈에서, 없으면 그 자리), PARTS_MAX개 넘으면 끝에 잘렸다고 적음
+export function splitParts(text: string): string[] {
+  const out: string[] = [];
+  let rest = text;
+  while (rest.length > PART_MAX && out.length < PARTS_MAX) {
+    const nl = rest.lastIndexOf("\n", PART_MAX);
+    let at = nl > PART_MAX / 2 ? nl : PART_MAX;
+    if (at === PART_MAX && /[\uD800-\uDBFF]/.test(rest[at - 1])) at--; // 이모지 반쪽(서로게이트)으로 자르지 않게(리뷰)
+    out.push(rest.slice(0, at)); rest = rest.slice(at).replace(/^\n/, "");
+  }
+  if (out.length < PARTS_MAX) out.push(rest);
+  else if (rest) out[out.length - 1] += `\n…(+${rest.length} chars cut)`;
+  return out.filter((p, i) => p || i === 0);
+}
 // 보낼 함
 export function queueOut(channel: string, thread: string, text: string, now = Date.now()) {
   const box = readJson<{ items: OutItem[] }>(outFile(), { items: [] });
   // 공개 채널일 수 있음 — 비밀처럼 보이는 줄은 빼고 길이 상한(리뷰)
-  const clean = text.split("\n").map((l) => (isSecret(l) ? "[removed: looked like a secret]" : l)).join("\n").slice(0, TEXT_MAX);
-  box.items = [...box.items, { id: randomUUID().slice(0, 8), channel, thread, text: clean, at: now, tries: 0 }].slice(-OUT_KEEP);
+  const clean = text.split("\n").map((l) => (isSecret(l) ? "[removed: looked like a secret]" : l)).join("\n");
+  const parts = splitParts(clean);
+  box.items = [...box.items, ...parts.map((p) => ({ id: randomUUID().slice(0, 8), channel, thread, text: p, at: now, tries: 0 }))].slice(-OUT_KEEP);
   writeJson(outFile(), box);
 }
 export function pendingOut(): OutItem[] { return readJson<{ items: OutItem[] }>(outFile(), { items: [] }).items.slice(0, 20); }

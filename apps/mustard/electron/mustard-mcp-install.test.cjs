@@ -47,4 +47,31 @@ assert.ok(JSON.parse(mergeJsonConfig("", "mcp", { type: "local" })).mcp.mustard,
 const proj = JSON.stringify({ mcpServers: { "mustard-katchup": { command: "node" }, other: { command: "x" } } });
 assert.deepStrictEqual(JSON.parse(dropLegacyProjectEntry(proj)).mcpServers, { other: { command: "x" } });
 assert.strictEqual(dropLegacyProjectEntry(JSON.stringify({ mcpServers: { other: {} } })), null, "우리 항목 없으면 안 씀");
+// #1453 BOM 붙은 설정도 읽고, 쓸 때 BOM 유지
+{
+  const bom = "\uFEFF" + JSON.stringify({ mcpServers: { other: {} } });
+  const out = mergeJsonConfig(bom, "mcpServers", { command: "x" });
+  assert.ok(out && out.startsWith("\uFEFF") && JSON.parse(out.slice(1)).mcpServers.mustard, "BOM 설정에 넣기");
+  assert.ok(claudeHasSame("\uFEFF" + cj({ command: want.command, args: want.args, env: { ELECTRON_RUN_AS_NODE: "1" } }), want), "BOM .claude.json");
+  const legacy = dropLegacyProjectEntry("\uFEFF" + JSON.stringify({ mcpServers: { "mustard-katchup": {}, a: {} } }));
+  assert.ok(legacy && legacy.startsWith("\uFEFF") && !legacy.includes("katchup"));
+}
+// #1453 링크된 설정은 링크를 살리고 실제 파일을 바꿈, 임시 파일 안 남김
+{
+  const fs = require("node:fs"), os = require("node:os"), path = require("node:path");
+  const { writeAtomic } = require("./mustard-mcp-install.cjs");
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), "mcpw-"));
+  try {
+    const real = path.join(d, "real.json"), link = path.join(d, "link.json");
+    fs.writeFileSync(real, "{}", { mode: 0o600 }); fs.symlinkSync(real, link);
+    writeAtomic(link, '{"a":1}');
+    assert.ok(fs.lstatSync(link).isSymbolicLink(), "링크 유지");
+    assert.strictEqual(fs.readFileSync(real, "utf8"), '{"a":1}', "실제 파일이 바뀜");
+    assert.strictEqual(fs.statSync(real).mode & 0o777, 0o600, "권한 유지");
+    assert.deepStrictEqual(fs.readdirSync(d).sort(), ["link.json", "real.json"], "임시 파일 없음");
+    const dang = path.join(d, "dang.json"); fs.symlinkSync("gone.json", dang);
+    writeAtomic(dang, "{}");
+    assert.ok(fs.lstatSync(dang).isSymbolicLink() && fs.readFileSync(path.join(d, "gone.json"), "utf8") === "{}", "대상 없는 링크도 링크 유지");
+  } finally { fs.rmSync(d, { recursive: true, force: true }); }
+}
 console.log("mustard-mcp-install ok");

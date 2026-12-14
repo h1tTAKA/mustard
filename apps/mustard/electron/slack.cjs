@@ -98,11 +98,12 @@ function createSlack({ tokens, appBase, uiToken, fetch = globalThis.fetch, WS = 
       for (const ev of waiting.splice(0)) await handle(ev).catch((e) => log("slack handle", e)); // 기다리던 것 먼저
       let items;
       try { ({ items } = await next("GET", "/api/crew/bots/slack?out=1")); } catch { return; }
-      const failed = [];
+      const failed = [], held = new Set(); // #1453 긴 답은 여러 조각 — 한 조각이 실패하면 같은 스레드 뒤 조각은 이번엔 안 보냄(순서 지키기, 리뷰)
       for (const it of items || []) {
         if (posted.has(it.id)) continue;
+        if (held.has(`${it.channel}/${it.thread}`)) continue;
         try { await slack("chat.postMessage", t.bot, { channel: it.channel, thread_ts: it.thread, text: esc(it.text).slice(0, 39_000) }); posted.add(it.id); }
-        catch (e) { failed.push(it.id); log("slack post", e); }
+        catch (e) { failed.push(it.id); held.add(`${it.channel}/${it.thread}`); log("slack post", e); }
       }
       if (posted.size || failed.length) {
         const ids = [...posted];

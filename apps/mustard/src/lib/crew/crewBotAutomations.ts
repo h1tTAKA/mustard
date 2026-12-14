@@ -251,6 +251,7 @@ export function beginRun(bot: string, id: string, due: number | null, now: numbe
 export function attachChat(bot: string, id: string, runId: string, chatId: string) {
   mutate(bot, id, (a) => { const r = a.runs.find((x) => x.id === runId); if (r) r.chatId = chatId; });
 }
+const LIMIT_RE = /\brate[ _-]?limit(?:ed|s|_error)?\b|usage limit|hit your limit|\b(?:http|status|error|code)[ :=]*429\b|too many requests/i; // 넓으면 진짜 고장(디스크 quota·재시도 limit 등)도 안 세 자동화가 영영 안 멈춤(리뷰)
 // 실행 끝 — 실패 연속 FAIL_STOP번이면 스스로 멈춤(결과: 멈췄는지)
 export function endRun(bot: string, id: string, runId: string, status: Exclude<RunStatus, "running" | "skipped">, now: number, detail?: { result?: string; reason?: string }): { stopped: boolean } | null {
   return mutate(bot, id, (a) => {
@@ -259,7 +260,7 @@ export function endRun(bot: string, id: string, runId: string, status: Exclude<R
     r.status = status; r.endedAt = now;
     if (detail?.result) r.result = detail.result.slice(0, RESULT_MAX);
     if (detail?.reason) r.reason = detail.reason.slice(0, 400);
-    a.failStreak = status === "failed" ? a.failStreak + 1 : 0;
+    if (!(status === "failed" && LIMIT_RE.test(detail?.reason ?? ""))) a.failStreak = status === "failed" ? a.failStreak + 1 : 0; // #1453 사용 한도는 고장 아님 — 연속 실패로 안 셈(한도 동안 5번 돌면 자동화가 꺼지던 것)
     if (a.failStreak >= FAIL_STOP && a.enabled) { a.enabled = false; a.paused = "failing"; return { stopped: true }; }
     return { stopped: false };
   });
