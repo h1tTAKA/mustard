@@ -87,7 +87,21 @@ function chordOf(input, isMac) {
 
 function wireGuest(guest) {
   // 팝업(target=_blank·window.open) — 새 창 대신 같은 webview에서 이동.
-  guest.setWindowOpenHandler(({ url }) => { if (isAllowedUrl(url)) void guest.loadURL(url); return { action: "deny" }; });
+  // 예외(#1449): 창 기능(width 등)을 준 window.open(disposition "new-window")은 OAuth 로그인 같은 진짜 팝업 —
+  // 같은 webview에 열면 원래 페이지가 사라져 팝업이 window.opener로 결과를 못 돌려줌 → 작은 창으로 열어 opener를 지킴(같은 세션).
+  // 참고 제품은 클릭 여부·opener 유무로 가름 — 우리는 창 기능 유무로 단순화(기능 없이 연 opener 팝업은 여전히 같은 webview, 한계).
+  guest.setWindowOpenHandler(({ url, features, disposition }) => {
+    if (!isAllowedUrl(url)) return { action: "deny" };
+    if (features && disposition === "new-window") return { action: "allow", overrideBrowserWindowOptions: { autoHideMenuBar: true, webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true } } };
+    void guest.loadURL(url);
+    return { action: "deny" };
+  });
+  guest.on("did-create-window", (win) => { // 팝업 창도 같은 이동 제한, 그 안의 팝업은 그 창 안에서
+    const wc = win.webContents;
+    wc.setWindowOpenHandler(({ url }) => { if (isAllowedUrl(url)) void wc.loadURL(url); return { action: "deny" }; });
+    wc.on("will-navigate", (e, url) => { if (!isAllowedUrl(url)) e.preventDefault(); });
+    wc.on("will-redirect", (e, url) => { if (!isAllowedUrl(url)) e.preventDefault(); });
+  });
   guest.on("will-navigate", (e, url) => { if (!isAllowedUrl(url)) e.preventDefault(); });
   guest.on("will-redirect", (e, url) => { if (!isAllowedUrl(url)) e.preventDefault(); });
   const ses = guest.session;
