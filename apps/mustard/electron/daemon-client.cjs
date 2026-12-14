@@ -14,7 +14,8 @@ function createDaemonClient(opts) {
   let token = "";
   let spawning = false;
   const ensured = new Map(); // id → {resolve} 대기 중 ensure
-  let daemonInfo = null;     // #1036 마지막 listed의 {version, pid} — 옛 데몬은 version 없음
+  let daemonInfo = null;     // #1036 마지막 listed의 {version, host, pid} — 옛 데몬은 version 없음, #1479 전 데몬은 host 없음(0)
+  const reloadWaiters = [];  // #1479 reload 응답 대기
   const listWaiters = [];    // list 응답 대기 resolver 큐(FIFO). listed 페이로드는 현재 상태 스냅샷이라 상관 어긋나도 데이터는 유효(#764).
 
   // 기존 데몬 메타(토큰) 로드 or 새 토큰 생성.
@@ -30,7 +31,8 @@ function createDaemonClient(opts) {
     let m; try { m = JSON.parse(line); } catch { return; }
     if (m.t === "ready") { ready = true; return; }
     if (m.t === "ensured") { const w = ensured.get(m.id); if (w) { ensured.delete(m.id); w({ ok: m.ok, buffer: m.buffer, reason: m.reason }); } return; }
-    if (m.t === "listed") { daemonInfo = { version: Number(m.version) || 0, pid: Number(m.pid) || 0 }; const w = listWaiters.shift(); if (w) w(Array.isArray(m.sessions) ? m.sessions : []); return; }
+    if (m.t === "listed") { daemonInfo = { version: Number(m.version) || 0, host: Number(m.host) || 0, pid: Number(m.pid) || 0 }; const w = listWaiters.shift(); if (w) w(Array.isArray(m.sessions) ? m.sessions : []); return; }
+    if (m.t === "reloaded") { if (daemonInfo) daemonInfo.version = Number(m.version) || daemonInfo.version; const w = reloadWaiters.shift(); if (w) w({ ok: !!m.ok, version: Number(m.version) || 0, reason: m.reason }); return; }
     if (m.t === "data") { onData && onData(m.id, m.data); return; }
     if (m.t === "exit") { onExit && onExit(m.id); return; }
   }
@@ -101,6 +103,16 @@ function createDaemonClient(opts) {
         try { socket.write(JSON.stringify({ t: "list" }) + "\n"); }
         catch { const i = listWaiters.indexOf(resolve); if (i >= 0) listWaiters.splice(i, 1); resolve(fail); return; }
         setTimeout(() => { const i = listWaiters.indexOf(resolve); if (i >= 0) { listWaiters.splice(i, 1); resolve(fail); } }, 1200); // 낡은 데몬(list 미지원)에 오래 매달리지 않게(#764)
+      });
+    },
+    // #1479 로직만 다시 읽기(터미널 유지). 옛 데몬은 모르는 메시지라 답이 없음 → 시간 초과 = 실패.
+    async reload() {
+      if (!(await ensureConnected())) return { ok: false, reason: "daemon unavailable" };
+      return await new Promise((resolve) => {
+        reloadWaiters.push(resolve);
+        try { socket.write(JSON.stringify({ t: "reload" }) + "\n"); }
+        catch { const i = reloadWaiters.indexOf(resolve); if (i >= 0) reloadWaiters.splice(i, 1); resolve({ ok: false, reason: "write failed" }); return; }
+        setTimeout(() => { const i = reloadWaiters.indexOf(resolve); if (i >= 0) { reloadWaiters.splice(i, 1); resolve({ ok: false, reason: "reload timeout" }); } }, 3000);
       });
     },
     input({ id, data }) { if (socket && ready) { try { socket.write(JSON.stringify({ t: "input", id, data }) + "\n"); } catch { /* ignore */ } } },

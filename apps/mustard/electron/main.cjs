@@ -1898,16 +1898,25 @@ function sessionTitleFor(id, proc, screen) {
 }
 // #1036 옛 터미널 데몬 감지 + 재시작 — 데몬은 앱 재시작에도 살아남아 옛 코드(훅 env 없음 등)로 계속 돎.
 // 재시작 = 데몬 종료 후 앱 재실행(새 데몬 스폰). 열린 터미널이 전부 꺼지므로 유저가 버튼으로 결정.
+// #1479 로직만 바뀐 거면 daemonStatus가 먼저 다시 읽기로 해결(안내 안 뜸) — 안내는 껍데기가 바뀌었거나 다시 읽기 실패일 때만.
 // 패키지 앱: electron-builder가 extraResources로 뺀 파일은 app/electron/에서 빠짐(데몬용 resources/electron/에만) → 거기서 읽음.
-const { DAEMON_VERSION } = require(app.isPackaged ? join(process.resourcesPath, "electron", "daemon-version.cjs") : "./daemon-version.cjs");
+const { DAEMON_VERSION, HOST_VERSION = 0 } = require(app.isPackaged ? join(process.resourcesPath, "electron", "daemon-version.cjs") : "./daemon-version.cjs");
 async function daemonStatus() {
   const sessions = await termClient.list().catch(() => []);
   const info = termClient.info?.() || null;
   if (!info) return { outdated: false, sessions: sessions.length }; // 연결 못 함 — 판단 보류
   let pid = info.pid;
   if (!pid && sessions.length) { const pmap = await ppidMap(); pid = pmap.get(Number(sessions[0].pid)) || 0; } // 옛 데몬은 pid를 안 줌 → 셸의 부모
+  // #1479 껍데기는 그대로고 로직만 옛것이면 다시 읽기(터미널 유지) — 앱 실행마다 한 번만 시도, 실패면 지금처럼 안내
+  if (info.version < DAEMON_VERSION && HOST_VERSION && (info.host || 0) >= HOST_VERSION && !daemonReloadTried) {
+    daemonReloadTried = true;
+    const r = await termClient.reload();
+    if (r.ok && r.version >= DAEMON_VERSION) return { outdated: false, version: r.version, pid, sessions: sessions.length };
+    console.warn("[term-daemon] 다시 읽기 실패:", r.reason || `version ${r.version}`);
+  }
   return { outdated: info.version < DAEMON_VERSION, version: info.version, pid, sessions: sessions.length };
 }
+let daemonReloadTried = false;
 ipcMain.handle("daemon:status", async () => { const s = await daemonStatus(); return { outdated: s.outdated, sessions: s.sessions }; });
 // 데몬 pid 확인 — 셸의 부모 추측은 pid 재사용 등으로 틀릴 수 있어, 실제로 terminal-daemon 프로세스인지 확인(#1036 리뷰).
 async function isDaemonPid(pid) {
