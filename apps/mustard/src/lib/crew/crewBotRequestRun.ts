@@ -2,7 +2,9 @@
 // 끝 → 기록 + 받는 봇 Home Chat 노트 + (봇이 보냈으면) 보낸 봇 Home Chat 노트. 봇들은 주인 다음 메시지 머리말로 받음(crewBotRequests).
 // status는 실행 없음 — 보내자마자 받는 봇 Home Chat 노트.
 import { addNote, asProvider, closeChat, createChat, listChats, sendChat, stopChat } from "@/lib/chat/chatSessions";
-import { botHome, listBots, type Bot } from "./crewBots";
+import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { botHome, botsDir, listBots, type Bot } from "./crewBots";
 import { attachRequestChat, endRequest, listRequests, sendRequest, type Request } from "./crewBotRequests";
 import { runEnd } from "./crewBotScheduler";
 import { appendReply } from "./crewBotGroups";
@@ -42,23 +44,27 @@ export async function sendAndStart(o: Parameters<typeof sendRequest>[0], now = D
 }
 
 // #1475 Slack 스레드 — 같은 스레드에서 그 봇 요청이 돌고 있으면 다음 질문은 줄 세움(돌던 대화에 끼우면 끝 판정·답 고르기가 꼬임, 리뷰).
-// 앞 요청이 끝나면(finish) 앞 문답을 실어 차례로 새 요청. 한계: 줄은 메모리 — 앱을 다시 켜면 사라짐(스레드에 안내 한 줄은 이미 감).
+// 앞 요청이 끝나면(finish) 앞 문답을 실어 차례로 새 요청. 줄은 봇 폴더 묶음의 .slack-waiting.json — 앱을 다시 켜도 "뒤에 답함" 약속이 지켜지게(리뷰).
 type Waiting = { bot: string; channel: string; thread: string; user: string; text: string };
-const waitingSlack: Waiting[] = [];
+const waitFile = () => join(botsDir(), ".slack-waiting.json");
+const readWaiting = (): Waiting[] => { try { const v = existsSync(waitFile()) ? JSON.parse(readFileSync(waitFile(), "utf8")) : []; return Array.isArray(v) ? v : []; } catch { return []; } };
+const writeWaiting = (w: Waiting[]) => { const f = waitFile(); writeFileSync(`${f}.tmp`, JSON.stringify(w)); renameSync(`${f}.tmp`, f); };
 const sameThread = (r: Request, channel: string, thread: string) => "slack" in r.from && r.from.channel === channel && r.from.thread === thread;
 export function slackBusy(bot: string, channel: string, thread: string): boolean {
   return listRequests(bot).some((x) => x.status === "running" && sameThread(x, channel, thread));
 }
 export function slackQueue(w: Waiting): boolean {
-  if (waitingSlack.filter((x) => x.bot === w.bot && x.channel === w.channel && x.thread === w.thread).length >= 5) return false; // 스레드마다 5개까지
-  waitingSlack.push(w); return true;
+  const all = readWaiting();
+  if (all.filter((x) => x.bot === w.bot && x.channel === w.channel && x.thread === w.thread).length >= 5 || all.length >= 200) return false; // 스레드마다 5개, 전부 200개까지
+  writeWaiting([...all, w]); return true;
 }
 function slackNext(bot: string, channel: string, thread: string) {
-  const k = waitingSlack.findIndex((x) => x.bot === bot && x.channel === channel && x.thread === thread);
+  const all = readWaiting(), k = all.findIndex((x) => x.bot === bot && x.channel === channel && x.thread === thread);
   if (k < 0) return;
-  const w = waitingSlack.splice(k, 1)[0];
+  const w = all.splice(k, 1)[0];
+  try { writeWaiting(all); } catch { return; } // 못 지우면 안 보냄(같은 질문이 두 번 가지 않게)
   void sendAndStart({ to: w.bot, from: { slack: { key: `${w.channel}/${w.user}`, name: `Slack ${w.user}`, channel: w.channel, thread: w.thread } }, kind: "question", text: w.text }, Date.now(), slackEarlier(w.bot, w.channel, w.thread))
-    .catch((e) => queueOut(w.channel, w.thread, `(couldn't answer: ${String((e as Error)?.message ?? e).slice(0, 300)})`));
+    .catch((e) => { queueOut(w.channel, w.thread, `(couldn't answer: ${String((e as Error)?.message ?? e).slice(0, 300)})`); slackNext(bot, channel, thread); }); // 시작 못 하면 다음 줄로(남은 줄이 멈추지 않게, 리뷰)
 }
 export function slackEarlier(bot: string, channel: string, thread: string): { q: string; a: string }[] {
   return listRequests(bot).filter((x) => x.status === "done" && sameThread(x, channel, thread))
