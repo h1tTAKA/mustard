@@ -27,7 +27,7 @@ export function useBotActivity(fast: boolean, t: T) {
       if (busy) return; // 읽는 중이면 끝나고 잡히는 다음 타이머에 맡김(타이머 사슬이 둘이 되지 않게, 리뷰)
       busy = true;
       try {
-        const j = await fetch("/api/crew/bots/activity").then((r) => r.json());
+        const j = await fetch("/api/crew/bots/activity", { signal: AbortSignal.timeout(10_000) }).then((r) => r.json());
         if (stop || !j?.ok) return;
         const next = j.act as Record<string, BotAct>, before = prev.current, { t: tr, looking: here, muted: off } = live.current;
         if (before) for (const [id, a] of Object.entries(next)) { // 처음 읽은 건 알림 안 함(앱을 켤 때 몰려 오지 않게)
