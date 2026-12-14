@@ -1,6 +1,6 @@
 // provider-usage Claude 점검 — node electron/provider-usage.test.cjs (가짜 fetch·토큰, 실제 계정 안 부름)
 const assert = require("node:assert");
-const { _claude } = require("./provider-usage.cjs");
+const { _claude, _codex } = require("./provider-usage.cjs");
 
 (async () => {
   let t = 1_000_000, calls = [], replies = [];
@@ -108,5 +108,39 @@ const { _claude } = require("./provider-usage.cjs");
   assert.match(_claude.kcService("/x"), /^Claude Code-credentials-[0-9a-f]{8}$/);
   assert.strictEqual(_claude.kcService("/caf\u00e9"), _claude.kcService("/cafe\u0301"));
   assert.notStrictEqual(_claude.kcService("/x"), _claude.kcService("/y"));
+
+  // ── Codex(#1447)
+  let auth = { token: "T", accountId: null }, cr = [], ccalls = 0;
+  _codex.setDeps({ now: () => t, auth: async () => auth, fetchJson: async () => { ccalls++; return cr.shift(); } });
+  const cw = (p, s) => ({ data: { rate_limit: { primary_window: p, secondary_window: s } } });
+  // 창 길이 없으면 primary=세션, secondary=주간(둘 다 주간으로 가서 덮이지 않게)
+  cr = [cw({ used_percent: 10 }, { used_percent: 20 })];
+  r = await _codex.fetchCodexUsage();
+  assert.ok(r.session.usedPercent === 10 && r.session.windowMinutes === 300 && r.weekly.usedPercent === 20 && r.weekly.windowMinutes === 10080, JSON.stringify(r));
+  // 길이로 판정(±1분), 순서 바뀌어도
+  cr = [cw({ used_percent: 1, limit_window_seconds: 604800 }, { used_percent: 2, limit_window_seconds: 18060 })];
+  r = await _codex.fetchCodexUsage();
+  assert.ok(r.weekly.usedPercent === 1 && r.session.usedPercent === 2 && r.session.windowMinutes === 301);
+  // 주간만(team)
+  cr = [cw({ used_percent: 5, limit_window_seconds: 604800 }, null)];
+  r = await _codex.fetchCodexUsage();
+  assert.ok(!r.session && r.weekly.usedPercent === 5);
+  // 창 없으면 좌석별 월 한도(남은 %)
+  cr = [{ data: { rate_limit: {}, spend_control: { individual_limit: { remaining_percent: 30, reset_at: 2e9 } } } }];
+  r = await _codex.fetchCodexUsage();
+  assert.ok(r.monthly.usedPercent === 70 && r.monthly.resetsAt === 2e12, JSON.stringify(r));
+  // 401 = 낡은 토큰("한 번 돌리면 갱신"), 옛 값 없음
+  cr = [cw({ used_percent: 9 }, null), { error: "http-401" }];
+  await _codex.fetchCodexUsage(); r = await _codex.fetchCodexUsage();
+  assert.deepStrictEqual([r.status, r.needsRefresh, r.code, r.session], ["error", true, "stale-token", undefined]);
+  // 429 = 잠시 전 값 + 쉬는 동안 안 물음
+  cr = [cw({ used_percent: 40 }, null), { error: "http-429", retryAfter: 100 }];
+  await _codex.fetchCodexUsage(); r = await _codex.fetchCodexUsage();
+  assert.ok(r.stale && r.code === "http-429" && r.session.usedPercent === 40);
+  ccalls = 0; t += 50_000; r = await _codex.fetchCodexUsage();
+  assert.ok(r.code === "cooling" && ccalls === 0);
+  // 로그아웃(auth 없음)이면 옛 값 지움
+  auth = null; r = await _codex.fetchCodexUsage();
+  assert.ok(r.status === "unavailable" && !r.stale);
   console.log("provider-usage ok");
 })().catch((e) => { console.error(e); process.exit(1); });
