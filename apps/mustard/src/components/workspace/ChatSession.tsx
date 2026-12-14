@@ -182,7 +182,9 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
   }, [busy, paused, queue, items, sendNow]);
   const stop = () => { if (queue.length) setPaused(true); flushing.current = false; void post("/api/chat/stop", { root, id }); };
   const [whyAt, setWhyAt] = useState({ perm: "", text: "" }); // #1465 거절 이유(선택) — 카드마다(다음 카드에 옛 글이 남지 않게)
-  const answerAsk = (permId: string, allow: boolean, why?: string, answers?: Answers) => { void post("/api/chat/answer", { root, id, permId, allow, ...(why ? { why } : {}), ...(answers ? { answers } : {}) }); }; // #1469 질문·계획 카드
+  const answerAsk = (permId: string, allow: boolean, why?: string, answers?: Answers, plan = false) => { // #1469 질문·계획 카드
+    void post("/api/chat/answer", { root, id, permId, allow, ...(why ? { why } : {}), ...(answers ? { answers } : {}) }).then((r) => { if (r?.ok && plan && allow && meta.mode === "plan") onMeta({ mode: "default" }); }); // 서버가 바꾼 모드를 칩에도(리뷰)
+  };
   const answer = (permId: string, allow: boolean, withWhy = false) => { const w = withWhy && whyAt.perm === permId ? whyAt.text.trim() : ""; void post("/api/chat/answer", { root, id, permId, allow, ...(!allow && w ? { why: w } : {}) }); setWhyAt({ perm: "", text: "" }); }; // Esc는 이유 없이(리뷰)
   const setOptions = async (o: Partial<Pick<Meta, "provider" | "model" | "effort" | "mode">>) => {
     const r = await post("/api/chat/sessions", { root, op: "options", id, ...o, ...("effort" in o && o.effort === undefined ? { effort: null } : {}) });
@@ -416,7 +418,7 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
           </div>
         )}
         {/* 권한 묻기 — 입력 카드 자리에 카드로(답하면 타임라인엔 한 줄 기록). Esc = 거절 */}
-        {pendingPerm?.kind ? <ChatAskCard key={pendingPerm.id} kind={pendingPerm.kind} input={pendingPerm.input} onAnswer={(allow, why, answers) => answerAsk(pendingPerm.id, allow, why, answers)} />
+        {pendingPerm?.kind ? <ChatAskCard key={pendingPerm.id} kind={pendingPerm.kind} input={pendingPerm.input} onAnswer={(allow, why, answers) => answerAsk(pendingPerm.id, allow, why, answers, pendingPerm.kind === "plan")} />
         : pendingPerm ? (
           <div className="rounded-lg border border-black/[.11] bg-white px-4 py-3 shadow-xs dark:border-white/[.09] dark:bg-white/[.04]" tabIndex={-1}
             onKeyDown={(e) => { if (e.key === "Escape") answer(pendingPerm.id, false); }}>

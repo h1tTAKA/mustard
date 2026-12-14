@@ -459,6 +459,8 @@ function ask(c: Chat, tool: string, input: Record<string, unknown>): Promise<boo
 // #1469 Claude가 묻는 질문·계획 승인 — 정책·전부 허용 모드로 넘기지 않고 늘 사람에게(답·승인이 곧 결과)
 const askKind = (c: Chat, tool: string): "question" | "plan" | undefined => (c.provider !== "claude-code" ? undefined : tool === "AskUserQuestion" ? "question" : tool === "ExitPlanMode" ? "plan" : undefined);
 // ok + 사람이 적은 거절 이유(#1465) + 질문 답(#1469)
+// 카드용 입력 — 질문은 읽어 낸 질문만, 계획은 계획 글만(상한 4만 자) 담은 온전한 JSON
+const askInput = (kind: "question" | "plan", input: Record<string, unknown>) => JSON.stringify(kind === "question" ? { questions: parseQuestions(input) } : { plan: String(input.plan ?? "").slice(0, 40_000) });
 type AskResult = { ok: boolean; why?: string; answers?: Answers };
 function askWhy(c: Chat, tool: string, input: Record<string, unknown>): Promise<AskResult> {
   const res0 = (ok: boolean) => Promise.resolve({ ok });
@@ -467,15 +469,15 @@ function askWhy(c: Chat, tool: string, input: Record<string, unknown>): Promise<
   // 한계: Claude 훅·권한 요청을 거치는 도구만. 권한을 안 묻고 MCP를 부르는 AI는 지시문만 지킴.
   if ((c.origin === "automation" || c.origin === "request") && /(bot_automation_(add|set|remove|run)|bot_offer)$/.test(tool)) return res0(false); // #1426 새 봇 제안도(주인이 안 보는 대화) // #1424 요청 대화도(남이 쓴 글로 움직임)
   if (isBotHome(c.root) && !mcpAllowed(tool, readMcp(basename(c.root)))) return res0(false); // #1440 봇별 MCP 허용 목록 — 전부 허용 모드보다 먼저, 묻지 않고 거절
+  if (kind === "question" && (unattended(c) || c.origin === "look" || c.origin === "slack")) return res0(false); // 답할 사람 없음 — 이유(스스로 정하고 적으라)는 훅 답으로
+  if (kind === "plan" && (unattended(c) || c.origin === "look" || c.origin === "slack")) return res0(true); // 지켜보는 사람 없는 대화는 계획 모드로 안 돎 — 예전처럼 통과
   if (c.origin === "look") return res0(readOnlyAllowed(tool, input)); // #1414 둘러보기 = 읽기만(묻지도 않음 — 지켜보는 사람 없음)
   if (c.origin === "slack") return res0(slackAllowed(tool, input, c.root)); // #1434 Slack 요청 = 봇 폴더 읽기·할 일 목록만(답이 Slack에 올라감, 리뷰) // #1414 둘러보기 = 읽기만(묻지도 않음 — 지켜보는 사람 없음)
-  if (kind === "question" && unattended(c)) return res0(false); // 답할 사람 없음 — 이유(스스로 정하고 적으라)는 훅 답으로
-  if (kind === "plan" && unattended(c)) return res0(true); // 지켜보는 사람 없는 대화는 계획 모드로 안 돎 — 예전처럼 통과
   if (!kind && c.mode === "full") return res0(true); // 전부 허용 모드
   if (!kind && decide(tool, input, c.cwd, readPerms()) === "allow") return res0(true);
   if (unattended(c)) return res0(false); // #1453 자동화·요청 대화는 지켜보는 사람이 없어 카드가 10분 매달렸다 거절됨 → 바로 거절(이유는 훅 답으로 — 결과에 적게)
   const permId = randomUUID();
-  const i = pushItem(c, { k: "perm", id: permId, tool, input: JSON.stringify(input).slice(0, kind ? 40_000 : 2000), state: "pending", ...(kind ? { kind } : {}) }); // 질문·계획은 카드에 통째로 보여야 함
+  const i = pushItem(c, { k: "perm", id: permId, tool, input: kind ? askInput(kind, input) : JSON.stringify(input).slice(0, 2000), state: "pending", ...(kind ? { kind } : {}) }); // 질문·계획은 카드에 통째로 — 잘라도 읽히는 JSON으로(리뷰)
   persist(c);
   const qs = kind === "question" ? parseQuestions(input) : [];
   return new Promise<AskResult>((res) => {
@@ -487,7 +489,11 @@ function askWhy(c: Chat, tool: string, input: Record<string, unknown>): Promise<
       const ok = kind === "question" ? !!answers : ok0; // 답 없는 '답하기'는 건너뛰기와 같음(빈 답으로 도구가 돌지 않게)
       const it = c.tl.items[i];
       if (it?.k === "perm" && it.id === permId) { setItem(c, i, { ...it, state: ok ? "allowed" : "denied", ...(!ok && why ? { why } : {}), ...(answers ? { answers } : {}) }); persist(c); }
-      if (ok && kind === "plan" && c.mode === "plan") { c.mode = "default"; persist(c, true); } // 계획 승인 = CLI가 계획 모드를 나감 → 다음 시작도 기본 모드
+      if (ok && kind === "plan" && c.mode === "plan") { // 계획 승인 = 기본 모드로(다음 시작도), SNA 쪽 모드도 맞춤(리뷰)
+        c.mode = "default"; persist(c, true);
+        const sid = c.sid;
+        if (sid) void getSnaClient().then((sna) => sna.agent.setPermissionMode(sid, permModeOf(c))).catch(() => {});
+      }
       if (!ok && why && c.provider !== "claude-code") { (c.declined ??= []).push(`${tool}: ${why}`); persist(c); } // 다른 AI는 다음 메시지 앞에
       res({ ok, ...(!ok && why ? { why } : {}), ...(answers ? { answers } : {}) });
     };
