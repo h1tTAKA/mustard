@@ -32,6 +32,7 @@ function today(now: number, zone?: string): Wall | null {
 // 한도 줄이면 리셋 시각(모르면 null), 한도 줄이 아니면 undefined. 이미 지났거나 8일 넘게 남은 값은 버림(잘못 읽은 것)
 export function limitResetAt(text: string, now: number): number | null | undefined {
   const s = text.trim();
+  if (s.length > 300 || s.includes("\n\n")) return undefined; // 한도 줄은 짧은 한 덩어리 — 긴 답 앞머리에 인용된 줄로 오인하지 않게(리뷰)
   const ok = (at: number | null | undefined) => (at && at > now - DAY && at < now + 8 * DAY ? at : null);
   const legacy = LEGACY.exec(s)?.[1];
   if (legacy) return ok(Number(legacy) * 1000);
@@ -50,7 +51,8 @@ export function limitResetAt(text: string, now: number): number | null | undefin
   }
   const m = MONTHS.indexOf(mon.toLowerCase());
   if (m < 0) return null;
-  return ok(epoch({ y: year ? Number(year) : t.y, m, d: Number(day), h, mi }, z));
+  const at = epoch({ y: year ? Number(year) : t.y, m, d: Number(day), h, mi }, z);
+  return ok(!year && at !== null && at < now - DAY ? epoch({ y: t.y + 1, m, d: Number(day), h, mi }, z) : at); // 12월에 본 "Jan 3"은 내년(리뷰)
 }
 
 // 이어갈 때 보내는 말 — 같은 모델로(옛 한도 줄을 한 모델 한도로 읽고 모델을 바꾸거나 멈추지 않게)

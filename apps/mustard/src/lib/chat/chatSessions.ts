@@ -593,11 +593,8 @@ function limitCut(c: Chat) {
     const it = items[k];
     if (it.k === "note" && it.code === "cont") return; // 이미 걸어 둠
     if (it.k !== "text" && it.k !== "error") continue;
-    const at = limitResetAt(it.text, now);
-    if (!at) continue; // 한도 줄이 아니거나 시각 모름 — 손으로
-    pushItem(c, { k: "note", title: "", at: now, code: "cont", text: String(at) });
-    persist(c);
-    armCont(c);
+    const at = limitResetAt(it.text, now); // 턴의 마지막 글 하나만 봄(앞 글에 인용된 줄로 오인하지 않게, 리뷰)
+    if (at) { pushItem(c, { k: "note", title: "", at: now, code: "cont", text: String(at) }); persist(c); armCont(c); }
     return;
   }
 }
@@ -605,7 +602,8 @@ function armCont(c: Chat) {
   const m = (g.cont ??= new Map());
   clearTimeout(m.get(c.id)); m.delete(c.id);
   const a = activeCont(c);
-  if (!a || Date.now() - a.at > DAY) return;
+  if (!a) return;
+  if (Date.now() - a.at > DAY) { offCont(c, a); return; } // 너무 지남 — 손으로(카드가 계속 기다린다고 하지 않게, 리뷰)
   m.set(c.id, setTimeout(() => void fireCont(c.id), Math.min(Math.max(1000, a.at + 60_000 - Date.now()), 2 ** 31 - 1)));
 }
 async function fireCont(id: string) {
@@ -615,15 +613,19 @@ async function fireCont(id: string) {
   if (!c || !a || c.archived || c.handedOff || c.tl.busy) return;
   setItem(c, a.i, { ...(c.tl.items[a.i] as Extract<ChatItem, { k: "note" }>), text: `${a.at}:sent` });
   persist(c);
-  await sendChat(c.root, c.id, CONTINUE_MESSAGE, [], "");
+  const r = await sendChat(c.root, c.id, CONTINUE_MESSAGE, [], "");
+  if (!r.ok) { const n = c.tl.items[a.i]; if (n?.k === "note" && n.code === "cont") { setItem(c, a.i, { ...n, text: `${a.at}:off` }); persist(c); } } // 못 보냈으면 보냈다고 하지 않음(리뷰)
+}
+function offCont(c: Chat, a: { i: number; at: number }) {
+  setItem(c, a.i, { ...(c.tl.items[a.i] as Extract<ChatItem, { k: "note" }>), text: `${a.at}:off` });
+  persist(c);
 }
 export function cancelCont(root: string, id: string): boolean {
   const c = g.chats.get(id);
   const a = c?.root === root ? activeCont(c) : null;
   if (!c || !a) return false;
   clearTimeout(g.cont?.get(id)); g.cont?.delete(id);
-  setItem(c, a.i, { ...(c.tl.items[a.i] as Extract<ChatItem, { k: "note" }>), text: `${a.at}:off` });
-  persist(c);
+  offCont(c, a);
   return true;
 }
 
