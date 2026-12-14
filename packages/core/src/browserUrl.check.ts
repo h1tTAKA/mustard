@@ -17,4 +17,12 @@ assert.strictEqual(b("x", "nope"), "https://www.google.com/search?q=x", "모르�
 assert.strictEqual(b("x", "constructor"), "https://www.google.com/search?q=x", "Object 기본 키도 google");
 assert.strictEqual(b("example.com", "bing"), "https://example.com/", "URL은 그대로");
 for (const bad of ["", "javascript:alert(1)", "file:///etc/passwd", "data:text/html,x"]) assert.strictEqual(b(bad, "google"), null, bad);
+// #1449 사설 IPv4 = http, 공용·443 = https, 2~3마디 숫자 = 검색
+assert.strictEqual(n("192.168.0.10:3000"), "http://192.168.0.10:3000/");
+assert.strictEqual(n("100.100.1.1"), "http://100.100.1.1/");
+assert.strictEqual(n("8.8.8.8"), "https://8.8.8.8/");
+assert.strictEqual(n("192.168.0.1:443"), "https://192.168.0.1/");
+assert.strictEqual(n("2.5"), null);
+assert.strictEqual(b("2.5", "google"), "https://www.google.com/search?q=2.5");
+assert.strictEqual(n("127.1"), "http://127.0.0.1/");
 console.log("browser url ok");
