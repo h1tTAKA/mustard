@@ -10,6 +10,8 @@ import { IconX, IconChevronRight, IconChevronDown, IconChevronUp, IconShieldQues
 import { useT, Markdown, useSetting, CHATKEYS, CHAT_DEFAULTS } from "@mustard/core";
 import type { ChatItem } from "@/lib/chat/chatTimeline";
 import { editDiffOf, type EditDiff } from "@/lib/chat/editDiff";
+import ChatAskCard from "@/components/workspace/ChatAskCard";
+import type { Answers } from "@/lib/chat/askQuestion";
 import ChatComposer, { P, post, type AppCommand, type Img, type Meta, type PROVIDERS } from "@/components/workspace/ChatComposer";
 
 function toolSummary(input?: string): string {
@@ -180,6 +182,7 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
   }, [busy, paused, queue, items, sendNow]);
   const stop = () => { if (queue.length) setPaused(true); flushing.current = false; void post("/api/chat/stop", { root, id }); };
   const [whyAt, setWhyAt] = useState({ perm: "", text: "" }); // #1465 거절 이유(선택) — 카드마다(다음 카드에 옛 글이 남지 않게)
+  const answerAsk = (permId: string, allow: boolean, why?: string, answers?: Answers) => { void post("/api/chat/answer", { root, id, permId, allow, ...(why ? { why } : {}), ...(answers ? { answers } : {}) }); }; // #1469 질문·계획 카드
   const answer = (permId: string, allow: boolean, withWhy = false) => { const w = withWhy && whyAt.perm === permId ? whyAt.text.trim() : ""; void post("/api/chat/answer", { root, id, permId, allow, ...(!allow && w ? { why: w } : {}) }); setWhyAt({ perm: "", text: "" }); }; // Esc는 이유 없이(리뷰)
   const setOptions = async (o: Partial<Pick<Meta, "provider" | "model" | "effort" | "mode">>) => {
     const r = await post("/api/chat/sessions", { root, op: "options", id, ...o, ...("effort" in o && o.effort === undefined ? { effort: null } : {}) });
@@ -297,8 +300,9 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
       case "perm": return it.state === "pending" ? null : ( // 묻는 카드는 입력 카드 자리에, 답한 뒤엔 한 줄 기록만
         <div key={i} className="flex min-h-[26px] items-center gap-2 text-[13px] text-zinc-500 dark:text-zinc-400">
           <IconShieldQuestion size={16} stroke={1.6} className="shrink-0" aria-hidden />
-          <span className="shrink-0">{t(it.state === "allowed" ? "achat.allowed" : "achat.denied")}</span>
-          <span className="min-w-0 truncate font-mono text-[12px] text-zinc-400 dark:text-zinc-500">{it.tool} {toolSummary(it.input)}</span>
+          <span className="shrink-0">{t(it.kind === "question" ? (it.state === "allowed" ? "achat.askDone" : "achat.askSkipped") : it.kind === "plan" ? (it.state === "allowed" ? "achat.planOkDone" : "achat.planKept") : it.state === "allowed" ? "achat.allowed" : "achat.denied")}</span>
+          {it.kind === "question" ? it.answers && <span className="min-w-0 truncate text-[12px] text-zinc-500 dark:text-zinc-400" title={Object.entries(it.answers).map(([q, a]) => `${q} → ${[a].flat().join(", ")}`).join("\n")}>{Object.values(it.answers).map((a) => [a].flat().join(", ")).join(" · ")}</span>
+            : !it.kind && <span className="min-w-0 truncate font-mono text-[12px] text-zinc-400 dark:text-zinc-500">{it.tool} {toolSummary(it.input)}</span>}
           {it.why && <span className="min-w-0 shrink truncate text-[12px] text-zinc-500 dark:text-zinc-400" title={it.why}>“{it.why}”</span>}
         </div>);
       case "done": return (
@@ -412,7 +416,8 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
           </div>
         )}
         {/* 권한 묻기 — 입력 카드 자리에 카드로(답하면 타임라인엔 한 줄 기록). Esc = 거절 */}
-        {pendingPerm ? (
+        {pendingPerm?.kind ? <ChatAskCard key={pendingPerm.id} kind={pendingPerm.kind} input={pendingPerm.input} onAnswer={(allow, why, answers) => answerAsk(pendingPerm.id, allow, why, answers)} />
+        : pendingPerm ? (
           <div className="rounded-lg border border-black/[.11] bg-white px-4 py-3 shadow-xs dark:border-white/[.09] dark:bg-white/[.04]" tabIndex={-1}
             onKeyDown={(e) => { if (e.key === "Escape") answer(pendingPerm.id, false); }}>
             <div className="flex items-center gap-2 text-sm font-medium text-zinc-800 dark:text-zinc-100"><IconShieldQuestion size={16} stroke={1.6} className="text-mustard-600 dark:text-mustard-400" aria-hidden />{t("achat.permAsk", { tool: pendingPerm.tool })}</div>
