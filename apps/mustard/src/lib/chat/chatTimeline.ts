@@ -7,7 +7,7 @@ export type ChatItem =
   | { k: "user"; text: string; images?: string[] }
   | { k: "text"; text: string }
   | { k: "tool"; id: string; name: string; input?: string; result?: string; error?: boolean; images?: string[] }
-  | { k: "perm"; id: string; tool: string; input: string; state: "pending" | "allowed" | "denied"; why?: string } // why = 거절하며 적은 이유(#1465)
+  | { k: "perm"; id: string; tool: string; input: string; state: "pending" | "allowed" | "denied"; why?: string; kind?: "question" | "plan"; answers?: Record<string, string | string[]> } // why = 거절하며 적은 이유(#1465) · kind = AI가 묻는 질문·계획 승인(#1469), answers = 고른 답
   | { k: "done"; inTok?: number; outTok?: number; cost?: number; ms?: number; ctx?: number; win?: number } // ctx = 이번 턴 입력 전체(캐시 포함), win = 컨텍스트 창
   | { k: "error"; text: string }
   | { k: "stopped" }
