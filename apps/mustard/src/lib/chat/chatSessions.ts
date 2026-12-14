@@ -52,6 +52,7 @@ interface Chat {
   cur?: number; // #1358 마지막으로 접은 SNA 이벤트 번호(cursor) — 앱이 꺼진 동안 쌓인 것을 다시 열 때 이 뒤부터 받아 채움
   stopping?: boolean; // 멈춤을 눌렀음 — 실측: 끊기면 interrupted 대신 error("Unknown error")가 옴 → 멈춤으로 표시
   pending: Map<string, (ok: boolean, why?: string) => void>; // 사람 답을 기다리는 권한 카드(permId별 — 병렬 도구가 둘 다 물어도 각자 카드)
+  declinedSending?: string[]; // 보내는 중인 거절 이유 — 보내기가 끝나기 전 앱이 꺼져도 디스크엔 남게(리뷰)
   declined?: string[]; // #1465 Claude 말고 다른 AI — 거절 이유를 다음 메시지 앞에 실음(권한 답에 이유를 못 실음)
   handedOff?: boolean; // 터미널로 넘김 — 같은 대화를 두 프로세스가 쓰지 않게 채팅에서 보내기 막음
   starting?: Promise<void>; // 에이전트 띄우는 중(겹친 보내기가 세션을 또 만들지 않게)
@@ -93,7 +94,7 @@ function persist(c: Chat, now = false) {
     const d = rootDir(c.root); mkdirSync(d, { recursive: true });
     const f = join(d, `${c.id}.json`);
     try { rmSync(`${f}.tmp`, { force: true }); } catch { /* 넘김 — 아래 chmod가 막음 */ } // 옛 빌드가 남긴 .tmp(0644)에 이어 쓰지 않게 — 새로 만들어야 0600이 붙음(리뷰)
-    writeFileSync(`${f}.tmp`, JSON.stringify({ id: c.id, root: c.root, cwd: c.cwd, provider: c.provider, model: c.model, effort: c.effort, mode: c.mode, archived: c.archived, title: c.title, createdAt: c.createdAt, updatedAt: c.updatedAt, sid: c.sid, cc: c.cc, cur: c.cur, token: c.token, handedOff: c.handedOff, ...(c.origin ? { origin: c.origin } : {}), ...(c.declined?.length ? { declined: c.declined } : {}), items: c.tl.items }), { mode: 0o600 });
+    writeFileSync(`${f}.tmp`, JSON.stringify({ id: c.id, root: c.root, cwd: c.cwd, provider: c.provider, model: c.model, effort: c.effort, mode: c.mode, archived: c.archived, title: c.title, createdAt: c.createdAt, updatedAt: c.updatedAt, sid: c.sid, cc: c.cc, cur: c.cur, token: c.token, handedOff: c.handedOff, ...(c.origin ? { origin: c.origin } : {}), ...(c.declinedSending?.length || c.declined?.length ? { declined: [...(c.declinedSending ?? []), ...(c.declined ?? [])] } : {}), items: c.tl.items }), { mode: 0o600 });
     renameSync(`${f}.tmp`, f);
     try { chmodSync(f, 0o600); } catch { /* ignore */ } // 옛 빌드가 남긴 .tmp를 이어 받았어도 0600(토큰이 들어 있음, 리뷰)
   };
@@ -566,7 +567,7 @@ export async function sendChat(root: string, id: string, text: string, images: {
   setBusy(c, true);
   persist(c, true);
   let pre: ReturnType<typeof takeResultHeader> = null;
-  const taken = c.declined ?? []; c.declined = undefined; // #1465 거절 이유는 기다리기 전에 꺼냄 — 겹친 보내기가 같은 이유를 두 번 싣지 않게(리뷰). 실패하면 되돌림
+  const taken = c.declined ?? []; c.declined = undefined; if (taken.length) c.declinedSending = taken; // #1465 거절 이유는 기다리기 전에 꺼냄 — 겹친 보내기가 같은 이유를 두 번 싣지 않게(리뷰). 실패하면 되돌림
   try {
     if (isBotHome(c.root) && !c.origin) { // try 안 — 어디서 실패해도 catch가 release(리뷰). #1424 봇끼리 요청·알림도 같이
       const hs = [takeResultHeader(c.root), takeRequestHeader(c.root)].filter((h) => h !== null); // 자동화 결과·다른 봇 요청도 밖에서 온 글 — 숨은 문자 뺌(리뷰 #1465)
@@ -575,12 +576,12 @@ export async function sendChat(root: string, id: string, text: string, images: {
     await ensureAgent(c, origin);
     const dec = taken.length ? `[Mustard: the user declined ${taken.length === 1 ? "an action" : "actions"} and said:]\n${taken.join("\n")}\n\n` : ""; // #1465
     await (await getSnaClient()).agent.send(c.sid!, dec + (pre?.text ?? "") + (text || "(image)"), images.length ? { images: images.map((im) => ({ base64: im.base64, mimeType: im.mime })) } : undefined);
-    if (taken.length) persist(c);
+    if (taken.length) { c.declinedSending = undefined; persist(c); }
     pre?.mark(); // 보낸 뒤에만 "보냄" — 보내기가 실패하면 다음 메시지에 다시 실림(리뷰)
     return { ok: true };
   } catch (e) {
     pre?.release();
-    if (taken.length) c.declined = [...taken, ...(c.declined ?? [])]; // 못 보냈으면 다음에 다시
+    if (taken.length) { c.declinedSending = undefined; c.declined = [...taken, ...(c.declined ?? [])]; } // 못 보냈으면 다음에 다시
     const why = String((e as Error)?.message ?? e).slice(0, 400);
     pushItem(c, { k: "error", text: why }); setBusy(c, false); persist(c);
     return { ok: false, error: why };
