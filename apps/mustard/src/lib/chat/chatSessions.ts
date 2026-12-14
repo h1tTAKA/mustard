@@ -16,6 +16,7 @@ import { defaultSnaModel } from "@mustard/nunopi/server";
 import { decide, fromAgentRequest } from "@/lib/crew/crewPolicy";
 import { readPerms } from "@/lib/crew/crewPermStore";
 import { HOOK_SRC } from "@/lib/crew/crewRunner";
+import { limitResetAt, CONTINUE_MESSAGE } from "./usageLimit";
 import { applyEvent, itemsFromClaudeTranscript, takeCursor, type ChatItem, type Timeline } from "./chatTimeline";
 import { projectDirFor } from "@/lib/subagents";
 import { observeChat } from "./chatNarrate";
@@ -59,7 +60,7 @@ interface Chat {
   starting?: Promise<void>; // 에이전트 띄우는 중(겹친 보내기가 세션을 또 만들지 않게)
   origin?: ChatOrigin; // #1406 봇 자동화가 만든 실행 대화 — Home Chat 고르기에서 빠지고, 결과 머리말·첫 실행 규칙을 안 붙임
 }
-type G = { chats: Map<string, Chat>; bySid: Map<string, string>; subs: Map<string, Set<(p: ChatPush) => void>>; loaded: Set<string>; flush: Map<string, ReturnType<typeof setTimeout>>; subscribed: Set<string>; wired: boolean; wiring?: Promise<void> };
+type G = { chats: Map<string, Chat>; bySid: Map<string, string>; subs: Map<string, Set<(p: ChatPush) => void>>; loaded: Set<string>; flush: Map<string, ReturnType<typeof setTimeout>>; subscribed: Set<string>; wired: boolean; wiring?: Promise<void>; cont?: Map<string, ReturnType<typeof setTimeout>> };
 const g = ((globalThis as unknown as { __mustardChat?: G }).__mustardChat ??= { chats: new Map(), bySid: new Map(), subs: new Map(), loaded: new Set(), flush: new Map(), subscribed: new Set(), wired: false } as G);
 
 const sha = (s: string) => createHash("sha256").update(s).digest("hex").slice(0, 32);
@@ -120,6 +121,7 @@ function load(root: string) {
       if (j.sid) g.bySid.set(j.sid, j.id);
     } catch { /* 깨진 파일은 건너뜀 */ }
   }
+  for (const c of g.chats.values()) if (c.root === root) armCont(c); // #1467 앱이 꺼진 동안 기다리던 이어가기
   void reattach(root).catch(() => {}); // #1358 앱이 꺼진 동안에도 돈 채팅 — 살아 있는 세션에 바로 붙어 빈 구간 채우기
 }
 
@@ -394,6 +396,7 @@ async function wireOnce() {
     for (const i of r.changed) emit(c.id, { type: "item", i, item: c.tl.items[i] });
     if (r.delta) emit(c.id, { type: "delta", streaming: c.tl.streaming });
     if (wasBusy !== c.tl.busy) { if (!c.tl.busy) c.idleAt = Date.now(); emit(c.id, { type: "busy", busy: c.tl.busy }); }
+    if (wasBusy && !c.tl.busy && !c.origin) limitCut(c); // #1467 사람이 모는 채팅만(봇 실행 대화는 자동화가 다시 돌림)
     if (r.changed.length) persist(c);
   });
   // Codex(SNA 승인 흐름) — 정책으로 바로 답하거나 채팅 카드로 사람에게
@@ -618,6 +621,60 @@ export async function sendChat(root: string, id: string, text: string, images: {
     pushItem(c, { k: "error", text: why }); setBusy(c, false); persist(c);
     return { ok: false, error: why };
   }
+}
+
+// ── #1467 사용 한도가 풀리면 이어가기 ─────────────────────────────────
+// 턴이 한도 줄로 끝나면 노트(code cont, text = 리셋 시각)를 남기고 그 시각 1분 뒤 같은 대화에 이어서 하라고 보냄.
+// 노트 글 = "시각"(기다림) · "시각:off"(사람이 안 함) · "시각:sent"(보냄). 그 뒤 사람이 뭘 보냈으면 기다림 끝.
+// 한계: 레포를 열어 채팅을 읽어야 시계가 다시 걸림(앱을 다시 켠 뒤). 하루 넘게 지난 건 손으로.
+const DAY = 86_400_000;
+function activeCont(c: Chat): { i: number; at: number } | null {
+  const items = c.tl.items, u = items.findLastIndex((it) => it.k === "user");
+  const i = items.findLastIndex((it) => it.k === "note" && it.code === "cont");
+  if (i < 0 || i < u) return null;
+  const it = items[i] as Extract<ChatItem, { k: "note" }>;
+  return /^\d+$/.test(it.text) ? { i, at: Number(it.text) } : null;
+}
+function limitCut(c: Chat) {
+  const items = c.tl.items, u = items.findLastIndex((it) => it.k === "user"), now = Date.now();
+  for (let k = items.length - 1; k > u; k--) {
+    const it = items[k];
+    if (it.k === "note" && it.code === "cont") return; // 이미 걸어 둠
+    if (it.k !== "text" && it.k !== "error") continue;
+    const at = limitResetAt(it.text, now); // 턴의 마지막 글 하나만 봄(앞 글에 인용된 줄로 오인하지 않게, 리뷰)
+    if (at) { pushItem(c, { k: "note", title: "", at: now, code: "cont", text: String(at) }); persist(c); armCont(c); }
+    return;
+  }
+}
+function armCont(c: Chat) {
+  const m = (g.cont ??= new Map());
+  clearTimeout(m.get(c.id)); m.delete(c.id);
+  const a = activeCont(c);
+  if (!a) return;
+  if (Date.now() - a.at > DAY) { offCont(c, a); return; } // 너무 지남 — 손으로(카드가 계속 기다린다고 하지 않게, 리뷰)
+  m.set(c.id, setTimeout(() => void fireCont(c.id), Math.min(Math.max(1000, a.at + 60_000 - Date.now()), 2 ** 31 - 1)));
+}
+async function fireCont(id: string) {
+  g.cont?.delete(id);
+  const c = g.chats.get(id);
+  const a = c ? activeCont(c) : null;
+  if (!c || !a || c.archived || c.handedOff || c.tl.busy) return;
+  setItem(c, a.i, { ...(c.tl.items[a.i] as Extract<ChatItem, { k: "note" }>), text: `${a.at}:sent` });
+  persist(c);
+  const r = await sendChat(c.root, c.id, CONTINUE_MESSAGE, [], "").catch(() => ({ ok: false })); // 저장 실패 등으로 던져도 카드는 '안 함'으로(리뷰)
+  if (!r.ok) { const n = c.tl.items[a.i]; if (n?.k === "note" && n.code === "cont") { setItem(c, a.i, { ...n, text: `${a.at}:off` }); persist(c); } } // 못 보냈으면 보냈다고 하지 않음(리뷰)
+}
+function offCont(c: Chat, a: { i: number; at: number }) {
+  setItem(c, a.i, { ...(c.tl.items[a.i] as Extract<ChatItem, { k: "note" }>), text: `${a.at}:off` });
+  persist(c);
+}
+export function cancelCont(root: string, id: string): boolean {
+  const c = g.chats.get(id);
+  const a = c?.root === root ? activeCont(c) : null;
+  if (!c || !a) return false;
+  clearTimeout(g.cont?.get(id)); g.cont?.delete(id);
+  offCont(c, a);
+  return true;
 }
 
 export async function stopChat(root: string, id: string): Promise<boolean> {
