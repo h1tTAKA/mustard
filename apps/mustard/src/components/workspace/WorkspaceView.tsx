@@ -2,12 +2,13 @@
 // 워크스페이스 모드(#647) — 누노피 안에서 화면전환 없이 에이전트 코딩+즉시 학습.
 // 골격(커밋1): 4존 셸 [파일트리 | 터미널 | 코드 | 챗]. 각 존은 후속 커밋서 채움(트리·코드·챗·pty터미널).
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
-import { IconRefresh, IconFolderOpen, IconFiles, IconFileCode, IconFileText, IconLoader2, IconGitBranch, IconGitCommit, IconX, IconLayoutSidebarRightCollapse, IconLayoutSidebarRightExpand, IconLayoutSidebarLeftCollapse, IconLayoutSidebarLeftExpand, IconSettings, IconSitemap, IconTerminal2, IconBrandGithub, IconMessageCircle, IconActivity, IconWorld, IconLayoutKanban, IconMessageChatbot } from "@tabler/icons-react";
+import { IconSearch, IconRefresh, IconFolderOpen, IconFiles, IconFileCode, IconFileText, IconLoader2, IconGitBranch, IconGitCommit, IconX, IconLayoutSidebarRightCollapse, IconLayoutSidebarRightExpand, IconLayoutSidebarLeftCollapse, IconLayoutSidebarLeftExpand, IconSettings, IconSitemap, IconTerminal2, IconBrandGithub, IconMessageCircle, IconActivity, IconWorld, IconLayoutKanban, IconMessageChatbot } from "@tabler/icons-react";
 import { isNunopiEnabled } from "@/lib/product";
 import { NunopiGlyph } from "@/components/brand/ModeSwapToggle";
 import { useShortcut, useShortcutHint, withShortcutHint, useT, useLocale, useToast, getSetting, useSetting, WKEYS, WORKSPACE_DEFAULTS, CUKEYS, CATCHUP_DEFAULTS, GKEYS, ARCHKEYS, withModel, BROWSER_KEYS, BROWSER_DEFAULTS, EKEYS, EDITOR_DEFAULTS } from "@mustard/core";
 import { useFullscreen } from "@mustard/nunopi";
 import FileTree from "@/components/workspace/FileTree";
+import FileSearch from "@/components/workspace/FileSearch";
 import { POLL_MS, pollPlan, sameFiles, sameStatus, treeDue } from "@/lib/repoRefresh";
 import CodePane from "@/components/workspace/CodePane";
 import WorkspaceChat, { type ChatFocus } from "@/components/workspace/WorkspaceChat";
@@ -38,7 +39,7 @@ import { TERMINAL_LINK_EVENT, type TerminalLinkDetail } from "@/components/works
 import { findRepoFile } from "@/lib/terminalLinks";
 const OPEN_ROOTS = new Map<string, number>(); // 지금 열린 레포 화면 수(#1193 터미널 링크 — 가장 깊은 레포만 처리). 같은 레포 화면이 둘이어도 하나 닫힐 때 안 지워지게 개수로(리뷰)
 // 코드/diff 멀티탭 한 건(#714) — 파일 또는 diff(커밋 diff는 hash, 워킹트리 diff는 worktree).
-type CodeTab = { kind: "file"; file: string } | { kind: "diff"; hash?: string; file: string; worktree?: "staged" | "unstaged" | "untracked"; pr?: number }; // pr = PR 리뷰 diff(#1123)
+type CodeTab = { kind: "file"; file: string; line?: number } | { kind: "diff"; hash?: string; file: string; worktree?: "staged" | "unstaged" | "untracked"; pr?: number }; // pr = PR 리뷰 diff(#1123)
 // 탭 식별 키(중복 열기 방지·활성 지정). file / diff(hash) / diff(워킹트리) 구분.
 const codeTabKey = (tb: CodeTab) => tb.kind === "file" ? `file:${tb.file}` : `diff:${tb.pr ? `pr${tb.pr}` : tb.hash ?? "wt:" + (tb.worktree ?? "")}:${tb.file}`;
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
@@ -135,6 +136,7 @@ export default function WorkspaceView({ path, active = true, agentWorking = fals
   const [leftOpen, setLeftOpen] = useState(true);  // 좌측 사이드바(폴더/아키텍처/깃/문서트리) 펼침(#758)
   const [collapsed, setCollapsed] = useState<Set<PanelId>>(new Set()); // 접힌 중앙 패널(내용 유지·숨김만, #758)
   const [gitOpen, setGitOpen] = useState(false);   // 좌 하단 깃 그래프 열림
+  const [searchOpen, setSearchOpen] = useState(false); // #1459 파일 이름·내용 검색(트리 자리에)
   const [treeOpen, setTreeOpen] = useState(true);  // 파일 트리 열림(#733) — 하단 아이콘 바 토글, 기본 열림
   const [analyzeOpen, setAnalyzeOpen] = useState(false); // 좌측 "레포 분석하기" 섹션 열림(#743)
   const [graphOpen, setGraphOpen] = useState(false); // 코드그래프 raw 뷰어 모달(#842 서브5, opt-in)
@@ -456,6 +458,14 @@ export default function WorkspaceView({ path, active = true, agentWorking = fals
   // #1027 패널 단축키 — 보이는 레포만. git은 접힌 사이드바면 사이드바부터 열고 git 섹션 표시.
   // #1029 기존 툴팁 끝에 단축키 병기(aria-label은 그대로)
   const hintLeft = useShortcutHint("view.left"), hintRight = useShortcutHint("view.right"), hintGit = useShortcutHint("view.git");
+  // #1459 파일 검색 — 사이드바·트리가 닫혀 있으면 열고 검색 칸
+  useShortcut(["files.search"], () => {
+    if (!active || !path) return false;
+    if (!leftOpen) toggleLeft();
+    if (!treeOpen) toggleTree();
+    setSearchOpen(true);
+  });
+  const hintSearch = useShortcutHint("files.search");
   useShortcut(["view.left", "view.right", "view.git"], (d) => {
     if (!active) return false;
     if (d.id === "view.left") toggleLeft();
@@ -674,7 +684,7 @@ export default function WorkspaceView({ path, active = true, agentWorking = fals
   };
   function openCodeTab(tb: CodeTab) {
     const key = codeTabKey(tb);
-    setCodeTabs((prev) => (prev.some((x) => codeTabKey(x) === key) ? prev : [...prev, tb])); // 있으면 그대로(활성만 바꿈), 없으면 추가
+    setCodeTabs((prev) => (prev.some((x) => codeTabKey(x) === key) ? (tb.kind === "file" && tb.line ? prev.map((x) => (codeTabKey(x) === key ? tb : x)) : prev) : [...prev, tb])); // 있으면 그대로(활성만 바꿈 — 검색 줄을 주면 줄만 바꿈, #1459), 없으면 추가
     setActiveCode(key);
     ensureExpanded("code");
   }
@@ -741,7 +751,7 @@ export default function WorkspaceView({ path, active = true, agentWorking = fals
         {activeTab?.kind === "diff"
           ? <DiffPane key={activeCode} root={path} hash={activeTab.hash} file={activeTab.file} worktree={activeTab.worktree} pr={activeTab.pr} providerId={providerId} providerSettings={providerSettings} />
           : activeTab?.kind === "file"
-            ? <CodePane key={activeCode} root={path} file={activeTab.file} />
+            ? <CodePane key={activeCode} root={path} file={activeTab.file} line={activeTab.line} />
             : null}
       </div>
     </div>
@@ -858,13 +868,21 @@ export default function WorkspaceView({ path, active = true, agentWorking = fals
           {treeOpen && (
             <div className="group/tree relative min-h-0 flex-1 overflow-hidden">
               {/* #1225 수동 새로고침 — 마우스 올릴 때(파일 감시가 멈춰도 바로 다시 읽기) */}
-              {path && !treeLoading && (
+              {path && !treeLoading && !searchOpen && ( // #1459 검색 — 새로고침 옆, 같은 모양
+                <button type="button" onClick={() => setSearchOpen(true)} aria-label={t("workspace.search")} title={withShortcutHint(t("workspace.search"), hintSearch)}
+                  className="pointer-events-none absolute right-8 top-1 z-10 rounded-md bg-white p-1 text-zinc-400 opacity-0 shadow-sm transition group-hover/tree:pointer-events-auto focus-visible:pointer-events-auto dark:bg-zinc-900 [@media(hover:none)]:pointer-events-auto hover:bg-zinc-100 hover:text-zinc-700 focus-visible:opacity-100 group-hover/tree:opacity-100 dark:hover:bg-zinc-800 dark:hover:text-zinc-200 [@media(hover:none)]:opacity-100">
+                  <IconSearch size={13} stroke={2} aria-hidden />
+                </button>
+              )}
+              {path && !treeLoading && !searchOpen && (
                 <button type="button" onClick={() => { void loadGitStatus(path); setTreeNonce((n) => n + 1); }} aria-label={t("workspace.treeRefresh")} title={t("workspace.treeRefresh")}
                   className="pointer-events-none absolute right-1.5 top-1 z-10 rounded-md bg-white p-1 text-zinc-400 opacity-0 shadow-sm transition group-hover/tree:pointer-events-auto focus-visible:pointer-events-auto dark:bg-zinc-900 [@media(hover:none)]:pointer-events-auto hover:bg-zinc-100 hover:text-zinc-700 focus-visible:opacity-100 group-hover/tree:opacity-100 dark:hover:bg-zinc-800 dark:hover:text-zinc-200 [@media(hover:none)]:opacity-100">
                   <IconRefresh size={13} stroke={2} aria-hidden />
                 </button>
               )}
-              {treeLoading ? (
+              {searchOpen && path ? (
+                <FileSearch key={path} root={path} files={files} onClose={() => setSearchOpen(false)} onOpen={(file, line) => openCodeTab({ kind: "file", file, ...(line ? { line } : {}) })} />
+              ) : treeLoading ? (
                 <div className="flex h-full items-center justify-center text-zinc-400"><IconLoader2 size={16} stroke={2} className="animate-spin" aria-hidden /></div>
               ) : files.length > 0 ? (
                 <FileTree key={path} files={files} status={fileStatus} selected={treeSelected} reveal={treeReveal} storageKey={path ? `nunopi:ws:${path}:tree-open` : undefined} onSelect={(id) => openCodeTab({ kind: "file", file: id })} />
