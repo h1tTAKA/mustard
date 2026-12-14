@@ -125,12 +125,11 @@ const FILE_TOOL = /^(Edit|Write|MultiEdit|apply_patch)$/i;
 // 입력은 화면용으로 잘려 있을 수 있어 JSON으로 안 읽고 글에서 찾음(경로는 맨 앞쪽).
 export function touchedOwn(items: ChatItem[], root: string, cwd: string, f: string): boolean {
   const want = join(resolve(root), f);
-  const paths = (raw: string) => [
-    ...[...raw.matchAll(/"file_path"\s*:\s*"((?:[^"\\]|\\.)*)"/g)].map((m) => { try { return JSON.parse(`"${m[1]}"`) as string; } catch { return ""; } }),
-    ...[...raw.matchAll(/\*\*\* (?:Update|Add|Delete) File: ([^\n\\"]+)/g)].map((m) => m[1].trim()),
-  ];
+  const paths = (name: string, raw: string) => /^apply_patch$/i.test(name) // 패치 머리줄은 패치 도구에서만(쓴 글 속 예시 줄은 아님, 리뷰)
+    ? [...raw.matchAll(/\*\*\* (?:Update|Add|Delete) File: ([^\n\\"]+)/g)].map((m) => m[1].trim())
+    : [...raw.matchAll(/"file_path"\s*:\s*"((?:[^"\\]|\\.)*)"/g)].map((m) => { try { return JSON.parse(`"${m[1]}"`) as string; } catch { return ""; } });
   const last = items.findLastIndex((it) => it.k === "user");
-  return items.slice(last + 1).some((it) => it.k === "tool" && FILE_TOOL.test(it.name) && !!it.input && paths(it.input).some((x) => !!x && resolve(cwd, x) === want));
+  return items.slice(last + 1).some((it) => it.k === "tool" && FILE_TOOL.test(it.name) && !!it.input && paths(it.name, it.input).some((x) => !!x && resolve(cwd, x) === want));
 }
 
 // 막 만든 봇의 기억 = 만들 때 쓴 빈 틀 그대로
