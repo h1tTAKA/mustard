@@ -19,7 +19,7 @@ const start = lines.findIndex((l) => /^extraResources:/.test(l));
 const end = lines.findIndex((l, i) => i > start && /^[A-Za-z]/.test(l));
 const extra = lines.slice(start + 1, end < 0 ? undefined : end).filter((l) => !/^\s*#/.test(l)).map((l) => l.replace(/\s+#.*$/, "").trim());
 assert.ok(start >= 0, "extraResources 있음");
-for (const f of ["terminal-daemon.cjs", "terminal-daemon-logic.cjs", "daemon-version.cjs", "terminal-env.cjs", "term-buffer.cjs"]) assert.ok(extra.includes(`- from: electron/${f}`), `extraResources에 ${f}`);
+for (const f of ["terminal-daemon.cjs", "terminal-daemon-logic.cjs", "daemon-version.cjs", "terminal-env.cjs", "term-buffer.cjs"]) { const i = extra.indexOf(`- from: electron/${f}`); assert.ok(i >= 0 && extra[i + 1] === `to: electron/${f}`, `extraResources에 ${f} → electron/${f}`); }
 
 let ptyOk = true;
 try { require("node-pty"); } catch { ptyOk = false; }
