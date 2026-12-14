@@ -113,7 +113,8 @@ function BrowserPage({ repo, url, initialDevtools, visible, ports, onUrlChange, 
   const openFind = useCallback(() => { setFind((f) => f ?? { q: "", at: 0, n: 0 }); requestAnimationFrame(() => { findRef.current?.focus(); findRef.current?.select(); }); }, []);
   const closeFind = useCallback(() => { setFind(null); try { viewRef.current?.stopFindInPage("clearSelection"); } catch { /* 아직 안 붙음 */ } viewRef.current?.focus(); }, []);
   const findReq = useRef(0); // 마지막 찾기 번호 — 늦게 온 옛 결과가 n/N을 덮지 않게(리뷰)
-  const findGo = (q: string, back = false, next = true) => { try { if (q) findReq.current = viewRef.current?.findInPage(q, { forward: !back, findNext: next }) ?? 0; else { findReq.current = 0; viewRef.current?.stopFindInPage("clearSelection"); } } catch { /* 아직 안 붙음 — 페이지가 뜨면(domTick) 다시 찾음 */ } };
+  // fresh = 새 찾기(글이 바뀜·새 페이지) — Electron findNext는 "새 세션 시작"이라 이름과 반대(#1463)
+  const findGo = (q: string, back = false, fresh = false) => { try { if (q) findReq.current = viewRef.current?.findInPage(q, { forward: !back, findNext: fresh }) ?? 0; else { findReq.current = 0; viewRef.current?.stopFindInPage("clearSelection"); } } catch { /* 아직 안 붙음 — 페이지가 뜨면(domTick) 다시 찾음 */ } };
   const pickGen = useRef(0); // 선택 회차 — 페이지 이동 뒤 늦게 끝난 옛 선택이 상태를 덮지 않게
   const editingRef = useRef(false); // 주소창 입력 중엔 페이지 이동으로 덮어쓰지 않음
   useEffect(() => { editingRef.current = editing; }, [editing]);
@@ -155,7 +156,7 @@ function BrowserPage({ repo, url, initialDevtools, visible, ports, onUrlChange, 
     const off = window.nunopiDesktop?.browser?.onFind?.(({ id }) => { const wv = viewRef.current; try { if (visible && wv && wv.getWebContentsId() === id) openFind(); } catch { /* 아직 안 붙음 */ } });
     return () => off?.();
   }, [visible, openFind]);
-  useEffect(() => { if (find?.q) findGo(find.q, false, false); }, [domTick]); // eslint-disable-line react-hooks/exhaustive-deps -- 새 페이지가 뜨면 같은 글로 다시 찾음
+  useEffect(() => { if (find?.q) findGo(find.q, false, true); }, [domTick]); // eslint-disable-line react-hooks/exhaustive-deps -- 새 페이지가 뜨면 같은 글로 다시 찾음
   // 페이지+개발자도구 영역 폭으로 배치 결정 — 방향만 CSS로 바꿔 webview를 옮기지 않음(옮기면 페이지가 죽음).
   useEffect(() => {
     const el = areaRef.current;
@@ -355,7 +356,7 @@ function BrowserPage({ repo, url, initialDevtools, visible, ports, onUrlChange, 
             <div className="absolute right-2 top-2 z-10 flex items-center gap-1 rounded-md border border-zinc-200 bg-white py-0.5 pl-2 pr-0.5 shadow-md dark:border-zinc-700 dark:bg-zinc-900">
               <IconSearch size={12} stroke={2} className="shrink-0 text-zinc-400" aria-hidden />
               <input ref={findRef} value={find.q} placeholder={t("browser.findPlaceholder")} aria-label={t("browser.find")}
-                onChange={(e) => { const q = e.target.value; setFind({ q, at: 0, n: 0 }); findGo(q, false, false); }}
+                onChange={(e) => { const q = e.target.value; setFind({ q, at: 0, n: 0 }); findGo(q, false, true); }}
                 onKeyDown={(e) => {
                   if (e.key === "Escape") { e.preventDefault(); closeFind(); }
                   else if (e.key === "Enter" || ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "g")) { e.preventDefault(); findGo(find.q, e.shiftKey); }

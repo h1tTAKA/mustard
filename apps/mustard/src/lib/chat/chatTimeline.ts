@@ -17,7 +17,8 @@ export type ChatItem =
 export interface Timeline { items: ChatItem[]; streaming: string; busy: boolean; flushed?: number }
 export type SaveImage = (base64: string, mime: string) => string; // 저장하고 이미지 id(파일명)를 돌려줌
 
-const INPUT_MAX = 2000, RESULT_MAX = 4000;
+const INPUT_MAX = 2000, RESULT_MAX = 4000, EDIT_INPUT_MAX = 20_000; // #1461 파일 수정 도구는 diff로 보여 주려고 입력을 더 길게(잘리면 JSON이 깨져 글로 보임)
+const inputMax = (name: string) => (/^(Edit|Write|MultiEdit|apply_patch)$/i.test(name) ? EDIT_INPUT_MAX : INPUT_MAX);
 const str = (v: unknown) => (typeof v === "string" ? v : "");
 const cut = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s);
 
@@ -71,10 +72,11 @@ export function applyEvent(t: Timeline, ev: Record<string, unknown>, save: SaveI
     }
     case "tool_use": {
       const id = str(data.id), at = id ? toolAt(id) : -1;
-      if (data.update && at >= 0) { const it = t.items[at] as Extract<ChatItem, { k: "tool" }>; t.items[at] = { ...it, input: cut(JSON.stringify(data.input ?? {}), INPUT_MAX) }; return { changed: [at] }; }
+      if (data.update && at >= 0) { const it = t.items[at] as Extract<ChatItem, { k: "tool" }>; t.items[at] = { ...it, input: cut(JSON.stringify(data.input ?? {}), inputMax(it.name)) }; return { changed: [at] }; }
       if (at >= 0) return { changed: [] };
       const ch = flush();
-      return { changed: [...ch, push({ k: "tool", id, name: str(data.toolName) || msg || "tool", ...(data.input ? { input: cut(JSON.stringify(data.input), INPUT_MAX) } : {}) })], delta: ch.length > 0 };
+      const name = str(data.toolName) || msg || "tool";
+      return { changed: [...ch, push({ k: "tool", id, name, ...(data.input ? { input: cut(JSON.stringify(data.input), inputMax(name)) } : {}) })], delta: ch.length > 0 };
     }
     case "tool_result": {
       const at = toolAt(str(data.toolUseId));

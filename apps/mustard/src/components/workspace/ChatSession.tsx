@@ -9,6 +9,7 @@ import BotOfferCard from "@/components/bots/BotOfferCard";
 import { IconX, IconChevronRight, IconChevronDown, IconChevronUp, IconShieldQuestion, IconAlertTriangle, IconCopy, IconRefresh, IconPencil, IconCheck, IconSend, IconMessageCircle, IconTerminal2, IconFileText, IconPencilCode, IconWorld, IconTool, IconServer, IconFolder, IconGitBranch, IconArrowForwardUp, IconClockPlay } from "@tabler/icons-react";
 import { useT, Markdown, useSetting, CHATKEYS, CHAT_DEFAULTS } from "@mustard/core";
 import type { ChatItem } from "@/lib/chat/chatTimeline";
+import { editDiffOf, type EditDiff } from "@/lib/chat/editDiff";
 import ChatComposer, { P, post, type AppCommand, type Img, type Meta, type PROVIDERS } from "@/components/workspace/ChatComposer";
 
 function toolSummary(input?: string): string {
@@ -28,6 +29,18 @@ const kindOf = (name: string): Kind =>
 const imgUrl = (name: string) => `/api/chat/image?name=${encodeURIComponent(name)}`;
 const COL = "mx-auto w-full max-w-[46rem] px-3 sm:px-4";
 const KIND_ICON = { run: IconTerminal2, edit: IconPencilCode, read: IconFileText, web: IconWorld, other: IconTool };
+// #1461 수정 diff — 줄마다 +/− 색, "@" 줄은 건너뛴 자리·파일 머리
+function DiffLines({ d }: { d: EditDiff }) {
+  return (
+    <div className="nunopi-scroll max-h-72 overflow-auto bg-black/[.02] py-1 dark:bg-white/[.02]">
+      {d.lines.map((l, k) => (
+        <div key={k} className={`flex whitespace-pre px-2 ${l.t === "+" ? "bg-emerald-500/[.10] text-emerald-800 dark:text-emerald-300" : l.t === "-" ? "bg-red-500/[.10] text-red-800 dark:text-red-300" : l.t === "@" ? "text-zinc-400 dark:text-zinc-500" : ""}`}>
+          <span className="w-4 shrink-0 select-none text-zinc-400">{l.t === "@" ? "" : l.t}</span><span>{l.s || " "}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
 type ToolItem = Extract<ChatItem, { k: "tool" }>;
 type Row = { k: "item"; i: number } | { k: "tools"; ids: number[] } | { k: "fold"; key: string; ms?: number; tools: number };
 type Queued = { id: number; text: string; images: Img[] };
@@ -213,6 +226,7 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
   const iconBtn = "flex size-7 items-center justify-center rounded-lg text-zinc-400 transition hover:bg-black/[.05] hover:text-zinc-700 dark:text-zinc-500 dark:hover:bg-white/[.08] dark:hover:text-zinc-200";
   const toolRow = (it: ToolItem, key: string) => {
     const on = open.has(key), sum = toolSummary(it.input), running = it.result === undefined && busy;
+    const diff = kindOf(it.name) === "edit" ? editDiffOf(it.name, it.input) : null; // #1461
     return (
       <div key={key} className="flex flex-col">
         <button type="button" onClick={() => toggle(key)} aria-expanded={on}
@@ -220,12 +234,13 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
           {(() => { const I = KIND_ICON[kindOf(it.name)]; return <I size={16} stroke={1.6} className="shrink-0" aria-hidden />; })()}
           <span className={`shrink-0 ${running ? "mustard-shimmer" : ""}`}>{it.name}</span>
           {sum && <span className={`min-w-0 truncate font-mono text-[12px] text-zinc-400 dark:text-zinc-500 ${running ? "mustard-shimmer" : ""}`}>{sum}</span>}
+          {diff && (diff.add > 0 || diff.del > 0) && <span className="shrink-0 font-mono text-[11px] tabular-nums"><span className="text-emerald-600 dark:text-emerald-400">+{diff.add}</span> <span className="text-red-500 dark:text-red-400">−{diff.del}</span>{diff.all && <span className="text-zinc-400"> · {t("achat.replaceAll")}</span>}</span>}
           {it.error && <span className="shrink-0 rounded-full bg-red-500/10 px-1.5 text-[11px] text-red-600 dark:text-red-400">{t("achat.failed")}</span>}
           <IconChevronRight size={12} stroke={2} className={`shrink-0 transition ${on ? "rotate-90 opacity-100" : "opacity-0 group-hover/row:opacity-100"}`} aria-hidden />
         </button>
         {on && (
           <div className="mb-1 ml-6 mt-1 flex max-h-64 flex-col overflow-hidden rounded-lg border border-black/[.08] font-mono text-[12px] leading-[18px] text-zinc-600 dark:border-white/[.08] dark:text-zinc-300">
-            {it.input && <pre className="nunopi-scroll max-h-40 overflow-auto whitespace-pre-wrap break-all bg-black/[.03] px-3 py-2 dark:bg-white/[.03]">{kindOf(it.name) === "run" && sum ? `$ ${sum}` : it.input}</pre>}
+            {diff ? <DiffLines d={diff} /> : it.input && <pre className="nunopi-scroll max-h-40 overflow-auto whitespace-pre-wrap break-all bg-black/[.03] px-3 py-2 dark:bg-white/[.03]">{kindOf(it.name) === "run" && sum ? `$ ${sum}` : it.input}</pre>}
             {it.result !== undefined && <pre className={`nunopi-scroll max-h-[400px] overflow-auto whitespace-pre-wrap break-all border-t border-black/[.08] px-3 py-2 dark:border-white/[.08] ${it.error ? "text-red-600 dark:text-red-400" : ""}`}>{it.result || "—"}</pre>}
           </div>
         )}
