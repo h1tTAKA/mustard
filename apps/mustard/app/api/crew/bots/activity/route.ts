@@ -19,7 +19,7 @@ export async function GET(): Promise<Response> {
       try { needs = listItems(b.id).filter((i) => i.status === "needs-you").length; } catch { /* 못 읽음 — 다음에 다시 읽혀도 '늘었다'로 알리지 않게 -1 */ }
       act[b.id] = {
         busy: chats.some((c) => c.busy),
-        ask: chats.some((c) => c.busy && chatState(home, c.id)?.items.some((it) => it.k === "perm" && it.state === "pending")), // 기다리는 카드는 일하는 중에만 — 쉬는 대화는 안 훑음
+        ask: chats.some((c) => chatState(home, c.id)?.items.some((it) => it.k === "perm" && it.state === "pending")), // 일하는 중 표시와 따로 봄(권한 대기를 쉬는 것으로 볼 수 있어, 리뷰)
         needs,
         at: Math.max(0, ...chats.filter((c) => !c.origin).map((c) => c.updatedAt)),
         ...(b.name ? { name: b.name } : {}), ...(b.builtin ? { builtin: true } : {}),

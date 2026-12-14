@@ -40,7 +40,7 @@ export default function BotInfo({ bot, onDelete, onEdit, onExport, muted, onMute
           <div className="text-[11.5px] text-zinc-400 dark:text-zinc-500">{t("bots.info.created", { when: fmtDateTime(new Date(bot.createdAt).toISOString()) })}</div>
         </div>
         {onMute && ( // #1470 봇별 알림 끄기 — 옆 설정 버튼과 같은 모양
-          <button type="button" onClick={onMute} title={t(muted ? "bots.notify.unmute" : "bots.notify.mute")} aria-label={t("bots.notify.mute")} aria-pressed={!!muted}
+          <button type="button" onClick={onMute} title={t("bots.notify.mute")} aria-label={t("bots.notify.mute")} aria-pressed={!!muted}
             className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-800 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-200">
             {muted ? <IconBellOff size={15} stroke={2} aria-hidden /> : <IconBell size={15} stroke={2} aria-hidden />}
           </button>

@@ -22,8 +22,10 @@ export function useBotActivity(fast: boolean, t: T) {
   const kick = useRef<() => void>(() => {});
 
   useEffect(() => {
-    let stop = false, timer: ReturnType<typeof setTimeout> | undefined;
+    let stop = false, busy = false, timer: ReturnType<typeof setTimeout> | undefined;
     const tick = async () => {
+      if (busy) return; // 읽는 중이면 끝나고 잡히는 다음 타이머에 맡김(타이머 사슬이 둘이 되지 않게, 리뷰)
+      busy = true;
       try {
         const j = await fetch("/api/crew/bots/activity").then((r) => r.json());
         if (stop || !j?.ok) return;
@@ -43,7 +45,7 @@ export function useBotActivity(fast: boolean, t: T) {
         const same = before && JSON.stringify(before) === JSON.stringify(next);
         prev.current = next;
         if (!same) setAct(next); // 안 바뀌면 다시 그리지 않음(워크스페이스 맨 위라 비쌈, 리뷰)
-      } catch { /* 다음에 다시 */ } finally { if (!stop) timer = setTimeout(tick, live.current.fast ? 4_000 : 15_000); }
+      } catch { /* 다음에 다시 */ } finally { busy = false; clearTimeout(timer); if (!stop) timer = setTimeout(tick, live.current.fast ? 4_000 : 15_000); }
     };
     kick.current = () => { if (stop) return; clearTimeout(timer); void tick(); };
     void tick();
