@@ -3,6 +3,12 @@
 export type AskQ = { question: string; header?: string; options: { label: string; description?: string }[]; multiSelect: boolean };
 export type Answers = Record<string, string | string[]>;
 
+export const ASK_MAX = { questions: 6, options: 8 };
+// 상한을 넘는 질문 — 잘라 보여 주지 않고 줄여 다시 묻게(잘린 걸 모른 채 답하지 않게, 리뷰)
+export function askTooBig(input: unknown): boolean {
+  const qs = (input as { questions?: unknown })?.questions;
+  return Array.isArray(qs) && (qs.length > ASK_MAX.questions || qs.some((q) => Array.isArray(q?.options) && q.options.length > ASK_MAX.options));
+}
 const str = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max) : "");
 
 export function parseQuestions(input: unknown): AskQ[] {
@@ -10,10 +16,10 @@ export function parseQuestions(input: unknown): AskQ[] {
   if (typeof o === "string") { try { o = JSON.parse(o); } catch { return []; } }
   const qs = (o as { questions?: unknown })?.questions;
   if (!Array.isArray(qs)) return [];
-  return qs.slice(0, 6).flatMap((q) => { // 상한: 질문 6·선택지 8·글 1000/설명 500 — 저장 크기 묶음(리뷰, CLI 질문은 보통 4·4)
+  return qs.slice(0, ASK_MAX.questions).flatMap((q) => { // 상한: 질문 6·선택지 8·글 1000/설명 500 — 저장 크기 묶음(최악 약 60KB, 리뷰). 넘으면 askTooBig으로 먼저 돌려보냄
     const question = str(q?.question, 1000).trim();
     if (!question) return [];
-    const options = (Array.isArray(q?.options) ? q.options : []).slice(0, 8).flatMap((x: unknown) => {
+    const options = (Array.isArray(q?.options) ? q.options : []).slice(0, ASK_MAX.options).flatMap((x: unknown) => {
       const label = str((x as { label?: unknown })?.label, 500).trim();
       return label ? [{ label, ...(str((x as { description?: unknown })?.description, 500) ? { description: str((x as { description?: unknown }).description, 500) } : {}) }] : [];
     });
