@@ -37,4 +37,18 @@ setDefaultZoom(1.3); assert.strictEqual(nextZoom(2, 0), 1, "목록 밖 = 100%");
 // #1209 브라우저 ID — 앱·Electron 토큰만 빠짐
 assert.strictEqual(cleanUserAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Mustard/0.1.0 Chrome/140.0.0.0 Electron/43.0.0 Safari/537.36"),
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36");
+// #1457 웹뷰에서 ⌘F → 호스트에 browser:find(그 웹뷰 id), 페이지엔 안 감
+{
+  const { forwardAppKeys, setAppChords } = require("./browser-guest.cjs");
+  let onInput; const sent = [];
+  const guest = { id: 42, on: (ev, f) => { if (ev === "before-input-event") onInput = f; }, getZoomFactor: () => 1, setZoomFactor: () => {} };
+  const host = { id: 7, isDestroyed: () => false, send: (ch, v) => sent.push([ch, v]) };
+  forwardAppKeys(guest, () => host, true);
+  let stopped = false;
+  onInput({ preventDefault: () => { stopped = true; } }, { type: "keyDown", code: "KeyF", meta: process.platform === "darwin", control: process.platform !== "darwin" });
+  assert.ok(stopped && sent.length === 1 && sent[0][0] === "browser:find" && sent[0][1].id === 42, JSON.stringify(sent));
+  setAppChords(7, ["Mod+F"]); sent.length = 0; // 유저가 ⌘F를 앱 단축키로 쓰면 그게 먼저
+  onInput({ preventDefault() {} }, { type: "keyDown", code: "KeyF", meta: process.platform === "darwin", control: process.platform !== "darwin" });
+  assert.strictEqual(sent[0]?.[0], "browser:key");
+}
 console.log("browser-guest chord ok");

@@ -211,6 +211,7 @@ interface NunopiDesktopApi {
     onOpenGrant(cb: (p: { reqId: string; repo: string; url: string }) => void): () => void;
     capture(guestId: number, rect: { x: number; y: number; w: number; h: number }): Promise<{ ok: boolean; path?: string }>;
     onKey(cb: (k: { code: string; key: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey: boolean }) => void): () => void;
+    onFind?(cb: (v: { id: number }) => void): () => void; // #1457 웹뷰 안 ⌘F(그 웹뷰의 webContents id)
   };
   daemon?: {
     status(): Promise<{ outdated: boolean; sessions: number }>;

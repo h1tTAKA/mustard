@@ -128,7 +128,11 @@ function forwardAppKeys(contents, hostOf, zoom = false) {
     if (zoom && chord && chord in ZOOM_CHORDS) { e.preventDefault(); contents.setZoomFactor(nextZoom(contents.getZoomFactor(), ZOOM_CHORDS[chord])); return; } // 페이지 줌(웹뷰만)
     const host = hostOf();
     if (!host || host.isDestroyed()) return;
-    if (!chord || !appChordsByHost.get(host.id)?.has(chord)) return;
+    if (!chord) return;
+    if (!appChordsByHost.get(host.id)?.has(chord)) { // 앱 단축키가 아니면 — ⌘F만 그 웹뷰의 찾기 줄로(#1457, 유저가 ⌘F를 앱 단축키로 바꿨으면 그쪽이 먼저, 리뷰)
+      if (zoom && chord === "Mod+F") { e.preventDefault(); host.send("browser:find", { id: contents.id }); }
+      return;
+    }
     e.preventDefault();
     host.send("browser:key", { code: input.code, key: input.key, metaKey: !!input.meta, ctrlKey: !!input.control, altKey: !!input.alt, shiftKey: !!input.shift });
   });
