@@ -312,7 +312,7 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
         <div key={i} className={`flex flex-col gap-1 rounded-lg border px-3 py-2 ${it.tone === "warn" ? "border-amber-500/30 bg-amber-500/[.06]" : "border-black/[.08] bg-zinc-50 dark:border-white/[.08] dark:bg-white/[.03]"}`}>
           <div className="flex min-w-0 items-center gap-1.5 text-[12px] text-zinc-500 dark:text-zinc-400">
             {it.code?.startsWith("req") ? <IconArrowForwardUp size={14} stroke={1.8} className={`shrink-0 ${it.tone === "warn" ? "text-amber-500" : ""}`} aria-hidden /> : <IconClockPlay size={14} stroke={1.8} className={`shrink-0 ${it.tone === "warn" ? "text-amber-500" : ""}`} aria-hidden />}
-            <span className="min-w-0 truncate font-medium text-zinc-700 dark:text-zinc-200">{it.code === "permBusy" ? t("achat.permBusyTitle") : it.code === "hidden" ? t("achat.hiddenTitle") : it.code === "tidy" || it.code === "tidyOff" ? t("bots.tidy.title") : it.code === "look" || it.code === "lookOff" ? t("bots.look.title") : it.code === "reqIn" ? t("bots.req.in", { name: it.title }) : it.code === "reqOut" ? t("bots.req.out", { name: it.title }) : it.code === "reqStatus" ? t("bots.req.status", { name: it.title }) : it.title}</span>
+            <span className="min-w-0 truncate font-medium text-zinc-700 dark:text-zinc-200">{it.code === "permBusy" ? t("achat.permBusyTitle") : it.code === "cont" ? t("achat.contTitle") : it.code === "hidden" ? t("achat.hiddenTitle") : it.code === "tidy" || it.code === "tidyOff" ? t("bots.tidy.title") : it.code === "look" || it.code === "lookOff" ? t("bots.look.title") : it.code === "reqIn" ? t("bots.req.in", { name: it.title }) : it.code === "reqOut" ? t("bots.req.out", { name: it.title }) : it.code === "reqStatus" ? t("bots.req.status", { name: it.title }) : it.title}</span>
             <span className="shrink-0 tabular-nums">· {new Date(it.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span>
           </div>
           {it.code === "paused" ? <p className="text-[12.5px] text-zinc-600 dark:text-zinc-300">{t("bots.auto.pausedNote")}</p>
@@ -321,10 +321,17 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
             : it.code === "look" ? <p className="text-[12.5px] text-zinc-600 dark:text-zinc-300">{t("bots.look.note", { n: it.text })}</p>
             : it.code === "lookOff" ? <p className="text-[12.5px] text-zinc-600 dark:text-zinc-300">{t("bots.look.offNote", { why: it.text })}</p>
             : it.code === "permBusy" ? <p className="text-[12.5px] text-zinc-600 dark:text-zinc-300">{t("achat.permBusy", { tool: it.text })}</p>
+            : it.code === "cont" ? (() => { // #1467 사용 한도 뒤 이어가기 — 기다림이면 [안 함]
+              const [at, st] = it.text.split(":"), when = new Date(Number(at)).toLocaleString([], { month: "numeric", day: "numeric", hour: "numeric", minute: "2-digit" });
+              const waiting = !st && !(items ?? []).slice(i + 1).some((x) => x.k === "user");
+              return <div className="flex flex-wrap items-center gap-x-2 text-[12.5px] text-zinc-600 dark:text-zinc-300">
+                <span>{t(st === "off" ? "achat.contOff" : st === "sent" ? "achat.contSent" : waiting ? "achat.contAt" : "achat.contOff", { t: when })}</span>
+                {waiting && <button type="button" onClick={() => void post("/api/chat/sessions", { root, op: "cont-off", id })} className="rounded-md px-1.5 py-0.5 font-medium text-mustard-700 hover:bg-mustard-500/10 dark:text-mustard-300">{t("achat.contCancel")}</button>}
+              </div>; })()
             : it.code === "hidden" ? <p className="text-[12.5px] text-zinc-600 dark:text-zinc-300">{t("achat.hidden", { n: it.text })}</p>
             : it.code === "reqOut" && !it.text && it.tone !== "warn" ? <p className="text-[12.5px] text-zinc-600 dark:text-zinc-300">{t("bots.req.quiet")}</p>
             : it.text && <div className="max-h-60 overflow-y-auto text-[13px] leading-relaxed text-zinc-700 [overflow-wrap:anywhere] dark:text-zinc-200">{it.tone === "warn" ? <span className="whitespace-pre-wrap">{t("bots.auto.failedNote", { why: it.text })}</span> : <Markdown>{it.text}</Markdown>}</div>}
-          {it.tone !== "warn" && it.code !== "tidy" && it.code !== "look" && it.code !== "permBusy" && it.code !== "hidden" && <p className="text-[11px] text-zinc-400 dark:text-zinc-500">{t("bots.auto.noteHint")}</p>}
+          {it.tone !== "warn" && it.code !== "tidy" && it.code !== "look" && it.code !== "permBusy" && it.code !== "cont" && it.code !== "hidden" && <p className="text-[11px] text-zinc-400 dark:text-zinc-500">{t("bots.auto.noteHint")}</p>}
         </div>);
       case "stopped": return <div key={i} className="text-[12.5px] text-zinc-400 dark:text-zinc-500">{t("achat.stopped")}</div>;
       case "bg": return <div key={i} className="truncate text-[12.5px] text-zinc-400 dark:text-zinc-500">{t(it.state === "failed" ? "achat.bgFailed" : it.state === "stopped" ? "achat.bgStopped" : "achat.bgDone")}{it.text && ` · ${it.text}`}</div>;
