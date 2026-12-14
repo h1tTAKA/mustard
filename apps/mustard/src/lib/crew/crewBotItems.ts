@@ -43,6 +43,17 @@ const push = (it: BotItem, a: ItemActivity) => {
 
 export function listItems(bot: string): BotItem[] { ensureBot(bot); return read(bot).items; }
 
+// #1477 오래 기다리는 할 일 — 기다림 시작 = 마지막 waiting 상태 기록(활동이 잘려 없으면 만든 때 = 더 이르게 잡힘)
+export const WAITING_LONG_MS = 3 * 24 * 60 * 60 * 1000;
+export function waitingSince(it: BotItem): number {
+  for (let i = it.activity.length - 1; i >= 0; i--) { const a = it.activity[i]; if (a.kind === "status" && a.status === "waiting") return a.at; }
+  return it.createdAt;
+}
+// seen = 이미 알린 기다림(번호 → 시작 시각). 같은 기다림엔 한 번, 다시 waiting이 되면 새로.
+export function waitingDue(items: BotItem[], seen: Record<string, number>, now: number): BotItem[] {
+  return items.filter((it) => it.status === "waiting" && now - waitingSince(it) >= WAITING_LONG_MS && seen[it.n] !== waitingSince(it));
+}
+
 export type ItemOp =
   | { op: "add"; title: string; doneMeans?: string; text?: string }
   | { op: "set"; n: number; status?: ItemStatus; title?: string; doneMeans?: string; text?: string } // text = 상태 바꾸는 이유(활동에 같이)

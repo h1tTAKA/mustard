@@ -8,7 +8,7 @@ import { runEnd } from "./crewBotScheduler";
 import { appendReply } from "./crewBotGroups";
 import { queueOut } from "./crewBotSlack";
 
-const homeChatOf = (bot: string) => listChats(botHome(bot)).filter((c) => !c.origin).sort((x, y) => y.updatedAt - x.updatedAt)[0]; // 자동화 노트와 같은 고르기
+export const homeChatOf = (bot: string) => listChats(botHome(bot)).filter((c) => !c.origin).sort((x, y) => y.updatedAt - x.updatedAt)[0]; // 자동화 노트와 같은 고르기
 function note(bot: string, n: Parameters<typeof addNote>[2]) { const h = homeChatOf(bot); if (h) addNote(botHome(bot), h.id, n); } // Home Chat 전이면 머리말로만
 
 // 보내기 + 시작 — 라우트가 부름. 대화를 만들어 붙이면 바로 돌려줌(AI 시작은 느릴 수 있어 MCP 20초 제한에 안 걸리게 뒤에서, 리뷰).
