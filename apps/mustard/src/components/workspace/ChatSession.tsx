@@ -31,6 +31,18 @@ const KIND_ICON = { run: IconTerminal2, edit: IconPencilCode, read: IconFileText
 type ToolItem = Extract<ChatItem, { k: "tool" }>;
 type Row = { k: "item"; i: number } | { k: "tools"; ids: number[] } | { k: "fold"; key: string; ms?: number; tools: number };
 type Queued = { id: number; text: string; images: Img[] };
+// 채팅별로 잠시 들고 있는 것(#1451) — 탭을 바꾸면 이 화면이 지워졌다 다시 그려져 안의 상태(대기열·쓰던 글·스크롤)가 말없이 사라지던 것.
+// 메모리만(앱을 끄면 사라짐 — 지금과 같음). paused = 멈춤을 눌러 대기열을 붙잡은 상태.
+type Stash = { queue: Queued[]; paused: boolean; text: string; images: Img[]; scroll: number | null };
+const stashes = new Map<string, Stash>();
+const stashOf = (id: string): Stash => stashes.get(id) ?? { queue: [], paused: false, text: "", images: [], scroll: null };
+const dropped = new Set<string>(); // 닫거나 지운 채팅 — 그 뒤 떠날 때 뒷정리(스크롤 적기)가 다시 만들지 않게(리뷰)
+export const dropStash = (id: string) => { stashes.delete(id); dropped.add(id); }; // 탭을 닫거나 지우면(리뷰)
+const stash = (id: string, p: Partial<Stash>) => {
+  if (dropped.has(id)) return; // 들고 있을 게 없으면 지움(닫은 채팅이 쌓이지 않게, 리뷰)
+  const n = { ...stashOf(id), ...p };
+  if (!n.queue.length && !n.text && !n.images.length && n.scroll == null) stashes.delete(id); else stashes.set(id, n);
+};
 const secs = (ms: number) => (ms < 60_000 ? `${Math.max(1, Math.round(ms / 1000))}s` : `${Math.floor(ms / 60_000)}m ${Math.round((ms % 60_000) / 1000)}s`);
 
 // 화면 줄 만들기 — 턴(내 말부터 다음 내 말 전까지)마다, 끝난 옛 턴은 접고, 연달은 도구는 묶음
@@ -81,7 +93,11 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
   const [now, setNow] = useState(0);
   const [open, setOpen] = useState<Set<string>>(new Set());
   const [atBottom, setAtBottom] = useState(true);
-  const [queue, setQueue] = useState<Queued[]>([]);
+  useEffect(() => { dropped.delete(id); }, [id]); // 기록에서 다시 연 채팅은 다시 보관(맨 앞 효과라 아래 보관보다 먼저)
+  const [queue, setQueue] = useState<Queued[]>(() => stashOf(meta.id).queue);
+  const [paused, setPaused] = useState(() => stashOf(meta.id).paused); // 멈춤 뒤 대기열 붙잡음(#1451)
+  useEffect(() => { stash(id, { queue, paused: paused && queue.length > 0 }); }, [id, queue, paused]);
+  useEffect(() => { if (paused && !queue.length) setPaused(false); }, [paused, queue.length]); // eslint-disable-line react-hooks/set-state-in-effect -- 비면 붙잡기도 풂(다음에 쌓인 건 보통처럼)
   const [draft, setDraft] = useState<string | undefined>(undefined);
   useEffect(() => { if (prefill) { setDraft(prefill.text); onPrefillTaken?.(); } }, [prefill?.seq]); // eslint-disable-line react-hooks/exhaustive-deps, react-hooks/set-state-in-effect -- seq가 바뀔 때만 한 번
   const [note, setNote] = useState("");
@@ -92,7 +108,11 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
   const scrollRef = useRef<HTMLDivElement>(null);
   const findRef = useRef<HTMLInputElement>(null);
   const stick = useRef(true);
-  const qid = useRef(0);
+  const qid = useRef(Math.max(0, ...stashOf(meta.id).queue.map((q) => q.id)));
+  // 스크롤 위치 — 맨 아래가 아니었으면 떠날 때 기억하고, 돌아와 처음 그릴 때 되돌림(#1451)
+  const restored = useRef(false);
+  const scrollTop = useRef(0); // 스크롤할 때마다 적어 둠 — 화면이 떼어진 뒤엔 scrollTop이 0이라 떠날 때 못 읽음(리뷰)
+  useEffect(() => () => { stash(id, { scroll: stick.current ? null : scrollTop.current }); }, [id]);
   const onMetaRef = useRef(onMeta);
   useEffect(() => { onMetaRef.current = onMeta; });
 
@@ -114,6 +134,12 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
     return () => es.close();
   }, [root, id]);
   useEffect(() => { if (!busy) return; const iv = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(iv); }, [busy]);
+  useEffect(() => {
+    if (items === null || restored.current) return;
+    restored.current = true;
+    const at = stashOf(id).scroll;
+    if (at != null) { stick.current = false; setAtBottom(false); requestAnimationFrame(() => { if (scrollRef.current) scrollRef.current.scrollTop = at; }); } // eslint-disable-line react-hooks/set-state-in-effect -- 처음 그릴 때 한 번
+  }, [items, id]);
   useEffect(() => { const el = scrollRef.current; if (el && stick.current && !find) el.scrollTop = el.scrollHeight; }, [items, streaming, busy, find]);
   const toBottom = () => { const el = scrollRef.current; if (el) { stick.current = true; el.scrollTo({ top: el.scrollHeight, behavior: "smooth" }); } };
 
@@ -133,13 +159,13 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
   const flushing = useRef(false); // 대기열에서 하나 보냄 → 일 시작(busy)이 올 때까지 다음 것은 기다림(리뷰: 둘이 한 턴에 붙던 문제)
   useEffect(() => { if (busy) flushing.current = false; }, [busy]);
   useEffect(() => {
-    if (busy || flushing.current || !queue.length || items === null) return;
+    if (busy || paused || flushing.current || !queue.length || items === null) return; // 멈춘 뒤엔 붙잡음(#1451 — 방향이 틀려 멈췄는데 다음 지시가 바로 나가던 것)
     const [head, ...rest] = queue;
     flushing.current = true;
     setQueue(rest); // 쉬게 되면 대기열 맨 앞을 보냄
     void sendNow(head.text, head.images).then(() => { setTimeout(() => { flushing.current = false; }, 15_000); }); // busy가 끝내 안 오면(보내기 실패) 15초 뒤 풀림
-  }, [busy, queue, items, sendNow]);
-  const stop = () => void post("/api/chat/stop", { root, id });
+  }, [busy, paused, queue, items, sendNow]);
+  const stop = () => { if (queue.length) setPaused(true); flushing.current = false; void post("/api/chat/stop", { root, id }); };
   const answer = (permId: string, allow: boolean) => void post("/api/chat/answer", { root, id, permId, allow });
   const setOptions = async (o: Partial<Pick<Meta, "provider" | "model" | "effort" | "mode">>) => {
     const r = await post("/api/chat/sessions", { root, op: "options", id, ...o, ...("effort" in o && o.effort === undefined ? { effort: null } : {}) });
@@ -269,7 +295,7 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
         <div key={i} className={`flex flex-col gap-1 rounded-lg border px-3 py-2 ${it.tone === "warn" ? "border-amber-500/30 bg-amber-500/[.06]" : "border-black/[.08] bg-zinc-50 dark:border-white/[.08] dark:bg-white/[.03]"}`}>
           <div className="flex min-w-0 items-center gap-1.5 text-[12px] text-zinc-500 dark:text-zinc-400">
             {it.code?.startsWith("req") ? <IconArrowForwardUp size={14} stroke={1.8} className={`shrink-0 ${it.tone === "warn" ? "text-amber-500" : ""}`} aria-hidden /> : <IconClockPlay size={14} stroke={1.8} className={`shrink-0 ${it.tone === "warn" ? "text-amber-500" : ""}`} aria-hidden />}
-            <span className="min-w-0 truncate font-medium text-zinc-700 dark:text-zinc-200">{it.code === "tidy" || it.code === "tidyOff" ? t("bots.tidy.title") : it.code === "look" || it.code === "lookOff" ? t("bots.look.title") : it.code === "reqIn" ? t("bots.req.in", { name: it.title }) : it.code === "reqOut" ? t("bots.req.out", { name: it.title }) : it.code === "reqStatus" ? t("bots.req.status", { name: it.title }) : it.title}</span>
+            <span className="min-w-0 truncate font-medium text-zinc-700 dark:text-zinc-200">{it.code === "permBusy" ? t("achat.permBusyTitle") : it.code === "tidy" || it.code === "tidyOff" ? t("bots.tidy.title") : it.code === "look" || it.code === "lookOff" ? t("bots.look.title") : it.code === "reqIn" ? t("bots.req.in", { name: it.title }) : it.code === "reqOut" ? t("bots.req.out", { name: it.title }) : it.code === "reqStatus" ? t("bots.req.status", { name: it.title }) : it.title}</span>
             <span className="shrink-0 tabular-nums">· {new Date(it.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span>
           </div>
           {it.code === "paused" ? <p className="text-[12.5px] text-zinc-600 dark:text-zinc-300">{t("bots.auto.pausedNote")}</p>
@@ -277,9 +303,10 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
             : it.code === "tidyOff" ? <p className="text-[12.5px] text-zinc-600 dark:text-zinc-300">{t("bots.tidy.offNote", { why: it.text })}</p>
             : it.code === "look" ? <p className="text-[12.5px] text-zinc-600 dark:text-zinc-300">{t("bots.look.note", { n: it.text })}</p>
             : it.code === "lookOff" ? <p className="text-[12.5px] text-zinc-600 dark:text-zinc-300">{t("bots.look.offNote", { why: it.text })}</p>
+            : it.code === "permBusy" ? <p className="text-[12.5px] text-zinc-600 dark:text-zinc-300">{t("achat.permBusy", { tool: it.text })}</p>
             : it.code === "reqOut" && !it.text && it.tone !== "warn" ? <p className="text-[12.5px] text-zinc-600 dark:text-zinc-300">{t("bots.req.quiet")}</p>
             : it.text && <div className="max-h-60 overflow-y-auto text-[13px] leading-relaxed text-zinc-700 [overflow-wrap:anywhere] dark:text-zinc-200">{it.tone === "warn" ? <span className="whitespace-pre-wrap">{t("bots.auto.failedNote", { why: it.text })}</span> : <Markdown>{it.text}</Markdown>}</div>}
-          {it.tone !== "warn" && it.code !== "tidy" && it.code !== "look" && <p className="text-[11px] text-zinc-400 dark:text-zinc-500">{t("bots.auto.noteHint")}</p>}
+          {it.tone !== "warn" && it.code !== "tidy" && it.code !== "look" && it.code !== "permBusy" && <p className="text-[11px] text-zinc-400 dark:text-zinc-500">{t("bots.auto.noteHint")}</p>}
         </div>);
       case "stopped": return <div key={i} className="text-[12.5px] text-zinc-400 dark:text-zinc-500">{t("achat.stopped")}</div>;
       case "bg": return <div key={i} className="truncate text-[12.5px] text-zinc-400 dark:text-zinc-500">{t(it.state === "failed" ? "achat.bgFailed" : it.state === "stopped" ? "achat.bgStopped" : "achat.bgDone")}{it.text && ` · ${it.text}`}</div>;
@@ -287,7 +314,7 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
   };
 
   const composer = (
-    <ChatComposer root={root} meta={meta} providers={providers} busy={busy} history={history} ctx={ctx}
+    <ChatComposer root={root} meta={meta} providers={providers} busy={busy} history={history} ctx={ctx} initialText={stashOf(id).text} initialImages={stashOf(id).images} onText={(text, images) => stash(id, { text, images })}
       onSend={onSend} onStop={stop} onOptions={(o) => void setOptions(o)} onAppCommand={appCommand} draft={draft} onDraftTaken={() => setDraft(undefined)} />
   );
 
@@ -306,7 +333,7 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
           <button type="button" className={iconBtn} aria-label={t("achat.close")} onClick={() => setFind(null)}><IconX size={14} /></button>
         </div>
       )}
-      <div ref={scrollRef} onScroll={(e) => { const el = e.currentTarget; const b = el.scrollHeight - el.scrollTop - el.clientHeight < 40; stick.current = b; setAtBottom(b); }}
+      <div ref={scrollRef} onScroll={(e) => { const el = e.currentTarget; const b = el.scrollHeight - el.scrollTop - el.clientHeight < 40; stick.current = b; scrollTop.current = el.scrollTop; setAtBottom(b); }}
         className="nunopi-scroll min-h-0 flex-1 overflow-y-auto">
         {empty ? (
           // 빈 채팅 — 입력 카드는 늘 아래, 가운데엔 아이콘 원 + 제목 + 부제
@@ -342,7 +369,8 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
         {queue.length > 0 && (
           <div className="mb-2 divide-y divide-black/[.06] overflow-hidden rounded-lg border border-black/[.09] bg-white text-[13px] dark:divide-white/[.06] dark:border-white/[.09] dark:bg-white/[.03]">
             <div className="flex items-center px-3 py-1.5 text-xs text-zinc-500 dark:text-zinc-400">
-              <span className="mr-auto">{t("achat.queuedN", { n: queue.length })}</span>
+              <span className="mr-auto">{paused ? t("achat.queuePaused", { n: queue.length }) : t("achat.queuedN", { n: queue.length })}</span>
+              {paused && <button type="button" onClick={() => { flushing.current = false; setPaused(false); }} className="rounded px-1.5 py-0.5 font-medium text-mustard-700 hover:bg-mustard-500/10 dark:text-mustard-300">{t("achat.queueResume")}</button>}
               <button type="button" onClick={() => setQueue([])} className="rounded px-1.5 py-0.5 hover:bg-black/[.05] hover:text-zinc-800 dark:hover:bg-white/[.08] dark:hover:text-zinc-200">{t("achat.clearQueue")}</button>
             </div>
             {queue.map((q) => (

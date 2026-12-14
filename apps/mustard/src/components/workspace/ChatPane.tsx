@@ -8,7 +8,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { IconPlus, IconX, IconLoader2, IconHistory, IconSearch, IconTrash, IconTerminal2, IconDownload } from "@tabler/icons-react";
 import { useT, useConfirm, agentEnabled, getSetting, CHATKEYS, CHAT_DEFAULTS } from "@mustard/core";
 import { AgentLogo } from "@/components/workspace/AgentLogo";
-import ChatSession from "@/components/workspace/ChatSession";
+import ChatSession, { dropStash } from "@/components/workspace/ChatSession";
 import { P, PROVIDERS, post, type AppCommand, type Meta, type Provider } from "@/components/workspace/ChatComposer";
 import { CHAT_FOCUS_EVENT } from "@/lib/browser/sendTarget";
 
@@ -69,6 +69,7 @@ export default function ChatPane({ cwd, modeToggle, initial }: { cwd: string; mo
   const close = async (id: string) => {
     setMenu(null);
     await post("/api/chat/sessions", { root: cwd, op: "close", id }); // 보관 — 기록 패널에 남음
+    dropStash(id);
     setChats((p) => (p ?? []).filter((x) => x.id !== id));
   };
   const patch = (id: string, m: Partial<Meta>) => setChats((p) => (p ?? []).map((x) => (x.id === id ? { ...x, ...m, count: Math.max(x.count, m.count ?? 0) } : x)));
@@ -176,6 +177,7 @@ function HistoryPanel({ root, openIds, onOpen, onClose, onImported, onDeleted, c
   const del = async (c: Meta) => {
     if (!(await confirmDelete())) return;
     await post("/api/chat/sessions", { root, op: "delete", id: c.id });
+    dropStash(c.id);
     setChats((p) => (p ?? []).filter((x) => x.id !== c.id)); onDeleted(c.id);
   };
   const imp = async (cc: string) => {
