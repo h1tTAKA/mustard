@@ -1,6 +1,7 @@
 import { existsSync, statSync } from "node:fs";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { pausedOp } from "@/lib/repo/gitPausedOp";
 
 // 워크스페이스 워킹트리 변경 파일(#660) — 커밋 전 변경(staged/unstaged/untracked) 목록 + ± 라인.
 // git status --porcelain -z(파싱 안정·파일명 안전) + git diff --numstat(±) 병합. 서버 전용.
@@ -50,7 +51,8 @@ export async function POST(request: Request): Promise<Response> {
       const ns = unstaged.get(p) ?? staged.get(p) ?? { added: 0, deleted: 0 };
       files.push({ path: p, index, work, added: ns.added, deleted: ns.deleted });
     }
-    return Response.json({ ok: true, isGit: true, files });
+    const gitDir = (await pexecFile("git", ["rev-parse", "--absolute-git-dir"], opts).catch(() => ({ stdout: "" }))).stdout.trim();
+    return Response.json({ ok: true, isGit: true, files, op: gitDir ? pausedOp(gitDir) : null }); // #1455 멈춘 rebase·merge 등
   } catch {
     // 비-git 폴더 등 — 저장소 아님(앱 에러 아님).
     return Response.json({ ok: true, isGit: false, files: [] });
