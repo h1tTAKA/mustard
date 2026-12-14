@@ -1423,6 +1423,7 @@ ipcMain.handle("repo:pickFolder", async (_e, opts) => {
 // ── 터미널 — pty를 detached 데몬(terminal-daemon.cjs)이 소유(#682). 앱 종료에도 세션(프로세스) 생존.
 // 메인은 데몬에 소켓 프록시만. terminal:* IPC 계약(ensure/input/resize/kill/data/exit)은 그대로.
 const PTY_BUFFER_MAX = 200_000; // 재생용 스크롤백 상한(문자)
+const { trimBuffer } = require("./term-buffer.cjs"); // #1449
 const broadcast = (channel, payload) => { for (const w of BrowserWindow.getAllWindows()) { try { w.webContents.send(channel, payload); } catch { /* ignore */ } } };
 
 // 데몬 스크립트 경로 — 패키지는 extraResources(커밋 4), dev는 electron 폴더.
@@ -1724,7 +1725,7 @@ const termClient = createDaemonClient({
   spawnEnvExtra: { ELECTRON_RUN_AS_NODE: "1", NUNOPI_TERM_LOG: join(app.getPath("userData"), "terminal-daemon.log"), NUNOPI_TERM_SHELL: process.env.SHELL || (process.platform === "win32" ? "powershell.exe" : "/bin/bash") },
   onData: (id, data) => {
     let b = (liveBuffers.get(id) || "") + data;
-    if (b.length > PTY_BUFFER_MAX) b = b.slice(-PTY_BUFFER_MAX);
+    if (b.length > PTY_BUFFER_MAX) b = trimBuffer(b, PTY_BUFFER_MAX); // #1449 시퀀스 경계에서(데몬과 같게)
     liveBuffers.set(id, b);
     // #970 세션 제목 라이브 추적 — 데이터에 OSC 타이틀(ESC]0;/]2;) 있을 때만 최근 tail 스캔(핫패스 보호).
     // 제목이 emit되는 순간 잡아 lastTaskById에 저장 → 유휴에도 유지, 셸 복귀 시 리셋(이전 세션 누출 방지).
@@ -1757,7 +1758,7 @@ const termClient = createDaemonClient({
 
 function persistBuffers() {
   const out = { ...savedBuffers }; // 아직 재접속 안 한 id의 저장분 보존
-  for (const [id, b] of liveBuffers) out[id] = b.slice(-PTY_BUFFER_MAX);
+  for (const [id, b] of liveBuffers) out[id] = trimBuffer(b, PTY_BUFFER_MAX);
   try { mkdirSync(app.getPath("userData"), { recursive: true }); writeFileSync(bufFile(), JSON.stringify(out)); } catch { /* ignore */ }
 }
 // #1211 저장된 스크롤백 지우기 — 데몬에 세션이 없는 탭(닫혔거나 끝난 세션)의 저장 화면만. 살아 있는 세션 것은 그대로.
@@ -1849,7 +1850,10 @@ ipcMain.handle("terminal:launchAgent", async (_e, { id, agent, dark, permission,
   return { ok: true };
 });
 ipcMain.on("terminal:resize", (_e, { id, cols, rows }) => termClient.resize({ id, cols, rows }));
-ipcMain.on("terminal:clear", (_e, { id }) => termClient.clear({ id })); // #1449 ⌘K — 데몬 재생 버퍼도 비움
+ipcMain.on("terminal:clear", (_e, { id }) => { // #1449 ⌘K — 데몬·앱 재생 버퍼와 디스크 저장분도 비움(앱 재시작 뒤 되살아나지 않게, 리뷰)
+  termClient.clear({ id });
+  if (typeof id === "string") { liveBuffers.set(id, ""); delete savedBuffers[id]; }
+});
 // 세션 끄기 — 설정에서 끌 때는 데몬에 보낸 경우에만 main 상태 정리(연결이 없으면 pty가 살아 있는데 상태만 잊는 일 없게, #1211 리뷰)
 function killSession(id, force = false) { if (!termClient.kill({ id }) && !force) return false; liveBuffers.delete(id); delete savedBuffers[id]; cwdById.delete(id); lastScreen.delete(id); updateAwake(); agentSticky.delete(id); launchRegistry.delete(id); inputBuf.delete(id); ensuredIds.delete(id); narrPending.delete(id); lastNarr.delete(id); narrInFlight.delete(id); narrSeeded.delete(id); narrOverflow.delete(id); narrWorkingAt.delete(id); lastDiffHash.delete(id); lastTaskById.delete(id); lastTitleRawById.delete(id); envSecrets.delete(id); workSeenAt.delete(id); return true; }
 ipcMain.on("terminal:kill", (_e, { id }) => { killSession(id, true); }); // 탭 닫기 = 데몬이 없어도 앱 쪽 기록은 정리(예전 동작) // 탭 닫기 시 데몬 pty·저장분·상태·실행기록 정리

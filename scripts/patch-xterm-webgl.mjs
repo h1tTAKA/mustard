@@ -16,21 +16,26 @@ export function patch(src) {
   return src.replace(RE, "$1.trim()");
 }
 
+// 못 찾은 파일 수를 돌려줌 — postinstall은 경고만, 패키징(--strict)은 실패(버전이 바뀌어 글자 깨짐이 몰래 돌아오지 않게, 리뷰)
 export function run(lib) {
+  let missed = 0;
   for (const f of ["addon-webgl.js", "addon-webgl.mjs"]) {
     const p = join(lib, f);
     if (!existsSync(p)) continue;
     const src = readFileSync(p, "utf8");
     const out = patch(src);
-    if (out === null) { console.warn(`[patch-xterm-webgl] 고칠 자리를 못 찾음: ${p} — addon-webgl 버전이 바뀌었으면 이 패치를 확인`); continue; }
+    if (out === null) { missed++; console.warn(`[patch-xterm-webgl] 고칠 자리를 못 찾음: ${p} — addon-webgl 버전이 바뀌었으면 이 패치를 확인`); continue; }
     if (out !== src) writeFileSync(p, out);
   }
+  return missed;
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const root = dirname(dirname(fileURLToPath(import.meta.url)));
+  let missed = 0;
   for (const d of [join(root, "apps", "mustard"), root]) { // 워크스페이스 설치는 보통 루트로 올라감
     const lib = join(d, "node_modules", "@xterm", "addon-webgl", "lib");
-    if (existsSync(lib)) run(lib);
+    if (existsSync(lib)) missed += run(lib);
   }
+  if (missed && process.argv.includes("--strict")) process.exit(1);
 }
