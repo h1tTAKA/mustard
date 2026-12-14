@@ -176,6 +176,7 @@ interface NunopiDesktopApi {
     input(payload: { id: string; data: string }): void;
     shellInput?(payload: { id: string; cwd: string; data: string }): Promise<{ ok: true; id: string } | { ok: false; reason: "bad-args" | "error" | "no-terminal" | "busy" | "multiline" }>; // #1194
     resize(payload: { id: string; cols: number; rows: number }): void;
+    clear?(payload: { id: string }): void; // #1449 ⌘K — 데몬 재생 버퍼 비움
     kill(payload: { id: string }): void;
     // 세션 목록(#764) — 레포탭 호버 카드용. process=foreground 프로세스명(claude/codex/zsh…), cwd=spawn 디렉터리.
     // agent(#803)=실행 중 에이전트 id | null(버퍼 파싱 우선 → node 래퍼 CLI도 감지). 탭 자동 이름·아이콘용.

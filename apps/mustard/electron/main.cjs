@@ -1849,6 +1849,7 @@ ipcMain.handle("terminal:launchAgent", async (_e, { id, agent, dark, permission,
   return { ok: true };
 });
 ipcMain.on("terminal:resize", (_e, { id, cols, rows }) => termClient.resize({ id, cols, rows }));
+ipcMain.on("terminal:clear", (_e, { id }) => termClient.clear({ id })); // #1449 ⌘K — 데몬 재생 버퍼도 비움
 // 세션 끄기 — 설정에서 끌 때는 데몬에 보낸 경우에만 main 상태 정리(연결이 없으면 pty가 살아 있는데 상태만 잊는 일 없게, #1211 리뷰)
 function killSession(id, force = false) { if (!termClient.kill({ id }) && !force) return false; liveBuffers.delete(id); delete savedBuffers[id]; cwdById.delete(id); lastScreen.delete(id); updateAwake(); agentSticky.delete(id); launchRegistry.delete(id); inputBuf.delete(id); ensuredIds.delete(id); narrPending.delete(id); lastNarr.delete(id); narrInFlight.delete(id); narrSeeded.delete(id); narrOverflow.delete(id); narrWorkingAt.delete(id); lastDiffHash.delete(id); lastTaskById.delete(id); lastTitleRawById.delete(id); envSecrets.delete(id); workSeenAt.delete(id); return true; }
 ipcMain.on("terminal:kill", (_e, { id }) => { killSession(id, true); }); // 탭 닫기 = 데몬이 없어도 앱 쪽 기록은 정리(예전 동작) // 탭 닫기 시 데몬 pty·저장분·상태·실행기록 정리

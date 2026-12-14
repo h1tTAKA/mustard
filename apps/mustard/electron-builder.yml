@@ -35,6 +35,8 @@ extraResources:
     to: electron/terminal-daemon.cjs
   - from: electron/terminal-env.cjs      # #1226 데몬이 require — 빠지면 색 능력 env가 빠짐(데몬은 뜸, diff 줄 배경 안 보임)
     to: electron/terminal-env.cjs
+  - from: electron/term-buffer.cjs      # #1449 데몬이 require — 빠지면 예전처럼 글자 수로만 자름(데몬은 뜸)
+    to: electron/term-buffer.cjs
   - from: electron/daemon-version.cjs   # #1036 데몬이 require — 빠지면 새 데몬이 켜자마자 죽음(실측)
     to: electron/daemon-version.cjs
   # #1358 채팅 AI 서버(SNA) 데몬 껍데기 — 터미널 데몬처럼 RUN_AS_NODE로 떼어 띄움(앱을 닫아도 채팅 작업 계속)

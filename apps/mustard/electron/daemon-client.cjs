@@ -105,6 +105,7 @@ function createDaemonClient(opts) {
     },
     input({ id, data }) { if (socket && ready) { try { socket.write(JSON.stringify({ t: "input", id, data }) + "\n"); } catch { /* ignore */ } } },
     resize({ id, cols, rows }) { if (socket && ready) { try { socket.write(JSON.stringify({ t: "resize", id, cols, rows }) + "\n"); } catch { /* ignore */ } } },
+    clear({ id }) { if (socket && ready) { try { socket.write(JSON.stringify({ t: "clear", id }) + "\n"); } catch { /* ignore */ } } }, // #1449 ⌘K — 옛 데몬은 모르는 메시지라 무시
     kill({ id }) { if (socket && ready) { try { socket.write(JSON.stringify({ t: "kill", id }) + "\n"); return true; } catch { /* ignore */ } } return false; }, // #1211 보냈는지(데몬 연결 없으면 false)
   };
 }

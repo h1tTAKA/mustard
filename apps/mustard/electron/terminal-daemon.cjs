@@ -1,7 +1,7 @@
 // 터미널 pty 데몬(#682) — node-pty를 소유하는 독립 프로세스. electron과 분리돼 앱 종료에도 생존.
 // electron이 fork(detached,unref)로 스폰, 유닉스 소켓(토큰 인증)으로 통신. 재실행 시 재접속해 live reattach.
 // 프로토콜: 개행 구분 JSON. 클라 → { t, ... }, 데몬 → { t, ... }.
-//   attach(id?) 인증 → ok. ensure{id,cwd,cols,rows} → ensured{id,ok,buffer}. input{id,data} / resize{id,cols,rows} / kill{id}.
+//   attach(id?) 인증 → ok. ensure{id,cwd,cols,rows} → ensured{id,ok,buffer}. input{id,data} / resize{id,cols,rows} / clear{id}(재생 버퍼 비움) / kill{id}.
 //   list → listed{sessions:[{id,cwd,process,pid}]}(#764). 데몬 push: data{id,data} / exit{id}.
 const net = require("node:net");
 // 버전 파일이 옆에 없어도(패키징 누락 등) 데몬은 떠야 함 — 못 읽으면 0(= 앱이 "옛 데몬"으로 보고 안내만).
@@ -24,6 +24,9 @@ let pty;
 try { pty = require("node-pty"); } catch (e) { console.error("[term-daemon] node-pty 없음:", e && e.message); process.exit(1); }
 
 const PTY_BUFFER_MAX = 200_000;
+// #1449 재생 버퍼 자르기(시퀀스 경계) — 파일이 빠져도 데몬은 떠야 함(못 읽으면 예전처럼 뒤만 자름)
+let trimBuffer = (b, max = PTY_BUFFER_MAX) => b.slice(-max);
+try { ({ trimBuffer } = require("./term-buffer.cjs")); } catch { /* 예전 방식 */ }
 const ptys = new Map();        // id → { proc, buffer, cwd }
 const clients = new Set();     // 인증된 소켓들
 let idleTimer = null;
@@ -72,7 +75,7 @@ function ensure({ id, cwd, cols, rows, dark, shell: wantShell, shellArgs }) {
     s = { proc, buffer: "", cwd };
     proc.onData((data) => {
       s.buffer += data;
-      if (s.buffer.length > PTY_BUFFER_MAX) s.buffer = s.buffer.slice(-PTY_BUFFER_MAX);
+      if (s.buffer.length > PTY_BUFFER_MAX) s.buffer = trimBuffer(s.buffer);
       broadcast({ t: "data", id, data });
     });
     proc.onExit(() => { ptys.delete(id); broadcast({ t: "exit", id }); scheduleIdleReap(); });
@@ -105,6 +108,7 @@ const server = net.createServer((sock) => {
       if (m.t === "ensure") send(sock, { t: "ensured", ...ensure(m) });
       else if (m.t === "input") { const s = ptys.get(m.id); if (s) { try { s.proc.write(m.data); } catch { /* ignore */ } } }
       else if (m.t === "resize") { const s = ptys.get(m.id); if (s && m.cols > 0 && m.rows > 0) { try { s.proc.resize(m.cols, m.rows); } catch { /* ignore */ } } }
+      else if (m.t === "clear") { const s = ptys.get(m.id); if (s) s.buffer = ""; } // #1449 ⌘K — 다시 붙을 때 지운 내용이 되살아나지 않게
       else if (m.t === "kill") { const s = ptys.get(m.id); if (s) { try { s.proc.kill(); } catch { /* ignore */ } ptys.delete(m.id); } scheduleIdleReap(); }
       else if (m.t === "list") { // 세션 목록(#764) — 레포탭 호버 카드 + 탭 에이전트 검출(#803/#836).
         const sessions = [];
