@@ -1,7 +1,7 @@
 // #1470 봇 활동 훅 — 몇 초마다 /api/crew/bots/activity. 상태 점·정렬 재료 + 알림(봇이 나를 부름·답을 마침).
 // 워크스페이스 맨 위에서 늘 돌림(봇 화면을 한 번도 안 열어도 알림). 봇 화면이 보일 땐 4초, 아니면 15초.
 // 안 읽음 = 주인 대화가 마지막으로 본 뒤 바뀜(본 때는 이 기기 localStorage). 알림 끄기도 봇마다 localStorage.
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { BotAct } from "@/app/api/crew/bots/activity/route";
 
 export type { BotAct };
@@ -19,6 +19,7 @@ export function useBotActivity(fast: boolean, t: T) {
   const prev = useRef<Record<string, BotAct> | null>(null);
   const live = useRef({ fast, t, looking, muted });
   useEffect(() => { live.current = { fast, t, looking, muted }; }); // 타이머가 옛 값을 잡지 않게
+  const kick = useRef<() => void>(() => {});
 
   useEffect(() => {
     let stop = false, timer: ReturnType<typeof setTimeout> | undefined;
@@ -31,21 +32,24 @@ export function useBotActivity(fast: boolean, t: T) {
           const p = before[id];
           if (!p || off[id]) continue;
           const title = a.name || (a.builtin ? tr(`crew.role.${id}`) : id);
-          if ((a.ask && !p.ask) || a.needs > p.needs) void window.nunopiDesktop?.notify({ title, body: tr("bots.notify.needs"), suppressWhileFocused: here === id });
+          if ((a.ask && !p.ask) || (p.needs >= 0 && a.needs > p.needs)) void window.nunopiDesktop?.notify({ title, body: tr("bots.notify.needs"), suppressWhileFocused: here === id });
           else if (p.busy && !a.busy && a.at > p.at) void window.nunopiDesktop?.notify({ title, body: tr("bots.notify.done"), suppressWhileFocused: here === id });
         }
-        if (!before) setSeen((s) => { // 처음 본 봇은 지금까지를 읽은 것으로(설치 직후 전부 '안 읽음'이 되지 않게)
+        setSeen((s) => { // 처음 본 봇(앱 켤 때·가져오기·설치)은 지금까지를 읽은 것으로 — 전부 '안 읽음'이 되지 않게(리뷰)
           const miss = Object.entries(next).filter(([id]) => s[id] === undefined);
           if (!miss.length) return s;
           const n = { ...s, ...Object.fromEntries(miss.map(([id, a]) => [id, a.at])) }; writeMap(SEEN_KEY, n); return n;
         });
+        const same = before && JSON.stringify(before) === JSON.stringify(next);
         prev.current = next;
-        setAct(next);
+        if (!same) setAct(next); // 안 바뀌면 다시 그리지 않음(워크스페이스 맨 위라 비쌈, 리뷰)
       } catch { /* 다음에 다시 */ } finally { if (!stop) timer = setTimeout(tick, live.current.fast ? 4_000 : 15_000); }
     };
+    kick.current = () => { if (stop) return; clearTimeout(timer); void tick(); };
     void tick();
     return () => { stop = true; clearTimeout(timer); };
   }, []);
+  useEffect(() => { if (fast) kick.current(); }, [fast]); // 봇 화면을 열면 15초를 기다리지 않고 바로(리뷰)
   // 보고 있는 봇은 읽음으로(새 답도 바로)
   const at = looking ? act[looking]?.at : undefined;
   useEffect(() => {
@@ -54,7 +58,7 @@ export function useBotActivity(fast: boolean, t: T) {
   }, [looking, at, seen]);
   const toggleMute = useCallback((id: string) => setMuted((m) => { const n = { ...m }; if (n[id]) delete n[id]; else n[id] = true; writeMap(MUTE_KEY, n); return n; }), []);
   const unread = useCallback((id: string) => { const a = act[id]; return !!a && a.at > (seen[id] ?? 0) && looking !== id; }, [act, seen, looking]);
-  return { act, unread, muted, toggleMute, look: setLooking };
+  return useMemo(() => ({ act, unread, muted, toggleMute, look: setLooking }), [act, unread, muted, toggleMute]); // 같은 값이면 같은 객체 — 목록 정렬 메모가 매번 안 깨지게(리뷰)
 }
 
 // 줄 상태 — 나 필요 > 안 읽음 > 일하는 중 > 조용

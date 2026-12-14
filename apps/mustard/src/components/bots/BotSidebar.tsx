@@ -104,7 +104,7 @@ export default function BotSidebar({ activity, bots, error, selected, onSelect, 
                     <span className="block truncate text-[12px] text-zinc-500 dark:text-zinc-400">{desc}</span>
                   </span>
                   {tier === "idle" ? <span className="shrink-0 self-start pt-0.5 text-[11px] text-zinc-400 dark:text-zinc-500">{relTime(new Date(b.createdAt).toISOString())}</span>
-                    : <span title={t(`bots.tier.${tier}`)} aria-label={t(`bots.tier.${tier}`)} className={`size-2 shrink-0 rounded-full ${tier === "needs" ? "bg-amber-500" : tier === "unread" ? "bg-mustard-500" : "animate-pulse bg-zinc-400 dark:bg-zinc-500"}`} />} {/* #1470 상태 점 — 그룹 '답하는 중' 점과 같은 모양 */}
+                    : <span role="img" title={t(`bots.tier.${tier}`)} aria-label={t(`bots.tier.${tier}`)} className={`size-2 shrink-0 rounded-full ${tier === "needs" ? "bg-amber-500" : tier === "unread" ? "bg-mustard-500" : "animate-pulse bg-zinc-400 dark:bg-zinc-500"}`} />} {/* #1470 상태 점 — 그룹 '답하는 중' 점과 같은 모양 */}
                 </button>
               );
             })}
