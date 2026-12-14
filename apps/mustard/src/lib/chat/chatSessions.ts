@@ -514,7 +514,8 @@ export async function hookDecision(id: string, token: string, tool: string, inpu
   const r = await askWhy(c, tool, input);
   if (r.ok) return r.answers ? { decision: "allow", updatedInput: { ...input, answers: r.answers } } : { decision: "allow" }; // #1469 질문 답은 도구 입력에 실어 CLI가 결과로 돌려줌
   const kind = askKind(c, tool);
-  if (unattended(c)) return { decision: "deny", reason: kind === "question" ? UNATTENDED_QUESTION : UNATTENDED_REASON };
+  if (kind === "question" && (unattended(c) || c.origin === "look" || c.origin === "slack")) return { decision: "deny", reason: UNATTENDED_QUESTION }; // 아무도 못 본 질문 — "사용자가 건너뜀"이라 하지 않게
+  if (unattended(c)) return { decision: "deny", reason: UNATTENDED_REASON };
   if (kind === "plan") return { decision: "deny", reason: r.why ? `The user asked you to keep planning and said:\n${r.why}` : "The user asked you to keep planning. Revise the plan and call ExitPlanMode again." };
   if (kind === "question") return { decision: "deny", reason: r.why ? `The user skipped your question and said:\n${r.why}` : "The user skipped your question. Decide yourself, and say what you assumed." };
   return { decision: "deny", reason: r.why ? `The user denied this action and said: ${r.why}` : "The user denied this action" }; // #1465 사람이 적은 이유
