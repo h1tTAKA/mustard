@@ -56,6 +56,7 @@ export const running = (bot: string, channel: string, thread: string) => listReq
 export function slackBusy(bot: string, channel: string, thread: string): boolean {
   return running(bot, channel, thread) || readWaiting().some((x) => x.bot === bot && x.channel === channel && x.thread === thread);
 }
+export const slackWaiting = (bot: string, channel: string, thread: string) => readWaiting().some((x) => x.bot === bot && x.channel === channel && x.thread === thread);
 // 줄에 넣은 뒤 그 스레드가 쉬고 있으면 바로 다음을 보냄(tick을 기다리지 않게)
 export function slackKick(bot: string, channel: string, thread: string) { if (!running(bot, channel, thread)) slackNext(bot, channel, thread); }
 export function slackQueue(w: Waiting): boolean {
