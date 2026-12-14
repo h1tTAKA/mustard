@@ -233,7 +233,7 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
           {(() => { const I = KIND_ICON[kindOf(it.name)]; return <I size={16} stroke={1.6} className="shrink-0" aria-hidden />; })()}
           <span className={`shrink-0 ${running ? "mustard-shimmer" : ""}`}>{it.name}</span>
           {sum && <span className={`min-w-0 truncate font-mono text-[12px] text-zinc-400 dark:text-zinc-500 ${running ? "mustard-shimmer" : ""}`}>{sum}</span>}
-          {diff && (diff.add > 0 || diff.del > 0) && <span className="shrink-0 font-mono text-[11px] tabular-nums"><span className="text-emerald-600 dark:text-emerald-400">+{diff.add}</span> <span className="text-red-500 dark:text-red-400">−{diff.del}</span></span>}
+          {diff && (diff.add > 0 || diff.del > 0) && <span className="shrink-0 font-mono text-[11px] tabular-nums"><span className="text-emerald-600 dark:text-emerald-400">+{diff.add}</span> <span className="text-red-500 dark:text-red-400">−{diff.del}</span>{diff.all && <span className="text-zinc-400"> · {t("achat.replaceAll")}</span>}</span>}
           {it.error && <span className="shrink-0 rounded-full bg-red-500/10 px-1.5 text-[11px] text-red-600 dark:text-red-400">{t("achat.failed")}</span>}
           <IconChevronRight size={12} stroke={2} className={`shrink-0 transition ${on ? "rotate-90 opacity-100" : "opacity-0 group-hover/row:opacity-100"}`} aria-hidden />
         </button>
