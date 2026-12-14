@@ -1908,15 +1908,14 @@ async function daemonStatus() {
   let pid = info.pid;
   if (!pid && sessions.length) { const pmap = await ppidMap(); pid = pmap.get(Number(sessions[0].pid)) || 0; } // 옛 데몬은 pid를 안 줌 → 셸의 부모
   // #1479 껍데기는 그대로고 로직만 옛것이면 다시 읽기(터미널 유지) — 앱 실행마다 한 번만 시도, 실패면 지금처럼 안내
-  if (info.version < DAEMON_VERSION && HOST_VERSION && (info.host || 0) >= HOST_VERSION && !daemonReloadTried) {
-    daemonReloadTried = true;
-    const r = await termClient.reload();
+  // 진행 중이면 같은 약속을 기다림(그사이 다른 호출이 "옛것"으로 보고 재시작해 버리지 않게, 리뷰)
+  if (info.version < DAEMON_VERSION && HOST_VERSION && (info.host || 0) >= HOST_VERSION) {
+    const r = await (daemonReloadP ??= termClient.reload().then((x) => { if (!x.ok) console.warn("[term-daemon] 다시 읽기 실패:", x.reason); return x; }));
     if (r.ok && r.version >= DAEMON_VERSION) return { outdated: false, version: r.version, pid, sessions: sessions.length };
-    console.warn("[term-daemon] 다시 읽기 실패:", r.reason || `version ${r.version}`);
   }
   return { outdated: info.version < DAEMON_VERSION, version: info.version, pid, sessions: sessions.length };
 }
-let daemonReloadTried = false;
+let daemonReloadP = null;
 ipcMain.handle("daemon:status", async () => { const s = await daemonStatus(); return { outdated: s.outdated, sessions: s.sessions }; });
 // 데몬 pid 확인 — 셸의 부모 추측은 pid 재사용 등으로 틀릴 수 있어, 실제로 terminal-daemon 프로세스인지 확인(#1036 리뷰).
 async function isDaemonPid(pid) {

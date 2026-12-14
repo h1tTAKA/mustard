@@ -12,9 +12,14 @@ const { HOST_VERSION, DAEMON_VERSION } = require("./daemon-version.cjs");
 const hostSrc = fs.readFileSync(path.join(here, "terminal-daemon.cjs"), "utf8");
 assert.strictEqual(Number(/const HOST_VERSION = (\d+);/.exec(hostSrc)?.[1]), HOST_VERSION, "껍데기 HOST_VERSION = daemon-version.cjs");
 
+// 패키징 — 데몬이 require하는 파일이 전부 extraResources에(로직이 빠지면 데몬이 안 뜸, 리뷰)
+const yml = fs.readFileSync(path.join(here, "..", "electron-builder.yml"), "utf8");
+for (const f of ["terminal-daemon.cjs", "terminal-daemon-logic.cjs", "daemon-version.cjs", "terminal-env.cjs", "term-buffer.cjs"]) assert.ok(yml.includes(`from: electron/${f}`), `electron-builder.yml에 ${f}`);
+
 let ptyOk = true;
 try { require("node-pty"); } catch { ptyOk = false; }
-if (!ptyOk || process.platform === "win32") { console.log("terminal-daemon: node-pty 없음/윈도 — 다시 읽기 점검 건너뜀"); process.exit(0); }
+if (process.platform === "win32") { console.log("terminal-daemon: 윈도 — 다시 읽기 점검 건너뜀"); process.exit(0); }
+if (!ptyOk) { if (process.env.CI) assert.fail("CI에서 node-pty를 못 읽음 — 점검이 조용히 건너뛰지 않게"); console.log("terminal-daemon: node-pty 없음(Electron용 빌드?) — 다시 읽기 점검 건너뜀"); process.exit(0); }
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mtd-"));
 for (const f of ["terminal-daemon.cjs", "terminal-daemon-logic.cjs", "daemon-version.cjs", "terminal-env.cjs", "term-buffer.cjs"]) fs.copyFileSync(path.join(here, f), path.join(dir, f));

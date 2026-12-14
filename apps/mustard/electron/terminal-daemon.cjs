@@ -18,6 +18,8 @@ if (!SOCK || !TOKEN) { console.error("[term-daemon] SOCK/TOKEN 필요"); process
 let pty;
 try { pty = require("node-pty"); } catch (e) { console.error("[term-daemon] node-pty 없음:", e && e.message); process.exit(1); }
 
+// 데몬은 stdio를 버리고 떠서 console은 안 보임 → 앱이 정해 준 로그 파일에만(없으면 생략)
+function log(msg, e) { if (process.env.NUNOPI_TERM_LOG) try { fs.appendFileSync(process.env.NUNOPI_TERM_LOG, `${new Date().toISOString()} ${msg}: ${(e && e.message) || e}\n`); } catch { /* ignore */ } }
 // 로직 읽기 — 자기 폴더에서만(앱이 경로를 보내지 않음). 캐시를 지워 디스크의 지금 파일을 읽음.
 const LOGIC_DEPS = ["./terminal-daemon-logic.cjs", "./daemon-version.cjs", "./terminal-env.cjs", "./term-buffer.cjs"];
 function loadLogic() {
@@ -28,7 +30,8 @@ function loadLogic() {
   return l;
 }
 let logic;
-try { logic = loadLogic(); } catch (e) { console.error("[term-daemon] 로직 없음:", e && e.message); process.exit(1); }
+// 로직 파일은 꼭 있어야 함(패키징 누락은 terminal-daemon.test.cjs가 electron-builder.yml로 잡음)
+try { logic = loadLogic(); } catch (e) { log("로직 읽기 실패", e); console.error("[term-daemon] 로직 없음:", e && e.message); process.exit(1); }
 
 const ptys = new Map();        // id → { proc, buffer, cwd }
 const clients = new Set();     // 인증된 소켓들
@@ -48,8 +51,8 @@ function broadcast(msg) { for (const c of clients) send(c, msg); }
 function spawn(id, shell, args, opts, cwd) {
   const proc = pty.spawn(shell, args, opts);
   const s = { proc, buffer: "", cwd };
-  proc.onData((data) => { try { logic.onData(s, data); } catch { /* 쌓기 실패해도 화면엔 보냄 */ } broadcast({ t: "data", id, data }); });
-  proc.onExit(() => { if (ptys.get(id) === s) ptys.delete(id); broadcast({ t: "exit", id }); scheduleIdleReap(); });
+  proc.onData((data) => { try { logic.onData(s, data); } catch (e) { if (!s.logged) { s.logged = true; log("출력 쌓기 실패", e); } } /* 쌓기 실패해도 화면엔 보냄 */ broadcast({ t: "data", id, data }); });
+  proc.onExit(() => { if (ptys.get(id) === s) ptys.delete(id); /* 같은 id로 새로 만든 세션은 안 지움(예전엔 무조건 지움) */ broadcast({ t: "exit", id }); scheduleIdleReap(); });
   ptys.set(id, s);
   return s;
 }
@@ -79,7 +82,13 @@ const server = net.createServer((sock) => {
       if (m.t === "reload") { // #1479 로직만 다시 읽기 — 못 읽으면 옛 로직 그대로
         try { logic = loadLogic(); send(sock, { t: "reloaded", ok: true, version: logic.DAEMON_VERSION }); }
         catch (e) { send(sock, { t: "reloaded", ok: false, version: logic.DAEMON_VERSION, reason: String((e && e.message) || e) }); }
-      } else { try { logic.handle(ctx, sock, m); } catch { /* 메시지 하나 실패로 데몬이 죽지 않게 */ } }
+      } else {
+        try { logic.handle(ctx, sock, m); } catch (e) { // 메시지 하나 실패로 데몬이 죽지 않게, 기다리는 쪽엔 답(리뷰)
+          log(`메시지 처리 실패(${m.t})`, e);
+          if (m.t === "ensure") send(sock, { t: "ensured", id: m.id, ok: false, reason: String((e && e.message) || e) });
+          else if (m.t === "list") send(sock, { t: "listed", sessions: [], version: logic.DAEMON_VERSION, host: HOST_VERSION, pid: process.pid });
+        }
+      }
     }
   });
   sock.on("close", () => { clearTimeout(authTimer); clients.delete(sock); scheduleIdleReap(); });
