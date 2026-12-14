@@ -33,10 +33,13 @@ type Row = { k: "item"; i: number } | { k: "tools"; ids: number[] } | { k: "fold
 type Queued = { id: number; text: string; images: Img[] };
 // 채팅별로 잠시 들고 있는 것(#1451) — 탭을 바꾸면 이 화면이 지워졌다 다시 그려져 안의 상태(대기열·쓰던 글·스크롤)가 말없이 사라지던 것.
 // 메모리만(앱을 끄면 사라짐 — 지금과 같음). paused = 멈춤을 눌러 대기열을 붙잡은 상태.
-type Stash = { queue: Queued[]; paused: boolean; text: string; scroll: number | null };
+type Stash = { queue: Queued[]; paused: boolean; text: string; images: Img[]; scroll: number | null };
 const stashes = new Map<string, Stash>();
-const stashOf = (id: string): Stash => stashes.get(id) ?? { queue: [], paused: false, text: "", scroll: null };
-const stash = (id: string, p: Partial<Stash>) => { stashes.set(id, { ...stashOf(id), ...p }); };
+const stashOf = (id: string): Stash => stashes.get(id) ?? { queue: [], paused: false, text: "", images: [], scroll: null };
+const stash = (id: string, p: Partial<Stash>) => { // 들고 있을 게 없으면 지움(닫은 채팅이 쌓이지 않게, 리뷰)
+  const n = { ...stashOf(id), ...p };
+  if (!n.queue.length && !n.text && !n.images.length && n.scroll == null) stashes.delete(id); else stashes.set(id, n);
+};
 const secs = (ms: number) => (ms < 60_000 ? `${Math.max(1, Math.round(ms / 1000))}s` : `${Math.floor(ms / 60_000)}m ${Math.round((ms % 60_000) / 1000)}s`);
 
 // 화면 줄 만들기 — 턴(내 말부터 다음 내 말 전까지)마다, 끝난 옛 턴은 접고, 연달은 도구는 묶음
@@ -104,10 +107,8 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
   const qid = useRef(Math.max(0, ...stashOf(meta.id).queue.map((q) => q.id)));
   // 스크롤 위치 — 맨 아래가 아니었으면 떠날 때 기억하고, 돌아와 처음 그릴 때 되돌림(#1451)
   const restored = useRef(false);
-  useEffect(() => {
-    const el = scrollRef.current;
-    return () => { stash(id, { scroll: el && !stick.current ? el.scrollTop : null }); };
-  }, [id]);
+  const scrollTop = useRef(0); // 스크롤할 때마다 적어 둠 — 화면이 떼어진 뒤엔 scrollTop이 0이라 떠날 때 못 읽음(리뷰)
+  useEffect(() => () => { stash(id, { scroll: stick.current ? null : scrollTop.current }); }, [id]);
   const onMetaRef = useRef(onMeta);
   useEffect(() => { onMetaRef.current = onMeta; });
 
@@ -160,7 +161,7 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
     setQueue(rest); // 쉬게 되면 대기열 맨 앞을 보냄
     void sendNow(head.text, head.images).then(() => { setTimeout(() => { flushing.current = false; }, 15_000); }); // busy가 끝내 안 오면(보내기 실패) 15초 뒤 풀림
   }, [busy, paused, queue, items, sendNow]);
-  const stop = () => { if (queue.length) setPaused(true); void post("/api/chat/stop", { root, id }); };
+  const stop = () => { if (queue.length) setPaused(true); flushing.current = false; void post("/api/chat/stop", { root, id }); };
   const answer = (permId: string, allow: boolean) => void post("/api/chat/answer", { root, id, permId, allow });
   const setOptions = async (o: Partial<Pick<Meta, "provider" | "model" | "effort" | "mode">>) => {
     const r = await post("/api/chat/sessions", { root, op: "options", id, ...o, ...("effort" in o && o.effort === undefined ? { effort: null } : {}) });
@@ -309,7 +310,7 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
   };
 
   const composer = (
-    <ChatComposer root={root} meta={meta} providers={providers} busy={busy} history={history} ctx={ctx} initialText={stashOf(id).text} onText={(text) => stash(id, { text })}
+    <ChatComposer root={root} meta={meta} providers={providers} busy={busy} history={history} ctx={ctx} initialText={stashOf(id).text} initialImages={stashOf(id).images} onText={(text, images) => stash(id, { text, images })}
       onSend={onSend} onStop={stop} onOptions={(o) => void setOptions(o)} onAppCommand={appCommand} draft={draft} onDraftTaken={() => setDraft(undefined)} />
   );
 
@@ -328,7 +329,7 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
           <button type="button" className={iconBtn} aria-label={t("achat.close")} onClick={() => setFind(null)}><IconX size={14} /></button>
         </div>
       )}
-      <div ref={scrollRef} onScroll={(e) => { const el = e.currentTarget; const b = el.scrollHeight - el.scrollTop - el.clientHeight < 40; stick.current = b; setAtBottom(b); }}
+      <div ref={scrollRef} onScroll={(e) => { const el = e.currentTarget; const b = el.scrollHeight - el.scrollTop - el.clientHeight < 40; stick.current = b; scrollTop.current = el.scrollTop; setAtBottom(b); }}
         className="nunopi-scroll min-h-0 flex-1 overflow-y-auto">
         {empty ? (
           // 빈 채팅 — 입력 카드는 늘 아래, 가운데엔 아이콘 원 + 제목 + 부제
@@ -365,7 +366,7 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
           <div className="mb-2 divide-y divide-black/[.06] overflow-hidden rounded-lg border border-black/[.09] bg-white text-[13px] dark:divide-white/[.06] dark:border-white/[.09] dark:bg-white/[.03]">
             <div className="flex items-center px-3 py-1.5 text-xs text-zinc-500 dark:text-zinc-400">
               <span className="mr-auto">{paused ? t("achat.queuePaused", { n: queue.length }) : t("achat.queuedN", { n: queue.length })}</span>
-              {paused && <button type="button" onClick={() => setPaused(false)} className="rounded px-1.5 py-0.5 font-medium text-mustard-700 hover:bg-mustard-500/10 dark:text-mustard-300">{t("achat.queueResume")}</button>}
+              {paused && <button type="button" onClick={() => { flushing.current = false; setPaused(false); }} className="rounded px-1.5 py-0.5 font-medium text-mustard-700 hover:bg-mustard-500/10 dark:text-mustard-300">{t("achat.queueResume")}</button>}
               <button type="button" onClick={() => setQueue([])} className="rounded px-1.5 py-0.5 hover:bg-black/[.05] hover:text-zinc-800 dark:hover:bg-white/[.08] dark:hover:text-zinc-200">{t("achat.clearQueue")}</button>
             </div>
             {queue.map((q) => (

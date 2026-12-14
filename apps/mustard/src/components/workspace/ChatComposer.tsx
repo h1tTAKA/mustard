@@ -51,18 +51,18 @@ function Wave({ levels }: { levels: number[] }) {
   );
 }
 
-export default function ChatComposer({ root, meta, providers, busy, history, ctx, onSend, onStop, onOptions, onAppCommand, draft, onDraftTaken, initialText, onText }: {
+export default function ChatComposer({ root, meta, providers, busy, history, ctx, onSend, onStop, onOptions, onAppCommand, draft, onDraftTaken, initialText, initialImages, onText }: {
   root: string; meta: Meta; providers: typeof PROVIDERS; busy: boolean; history: string[]; ctx?: { used: number; win: number };
   onSend: (text: string, images: Img[], now: boolean) => void; onStop: () => void; onOptions: (o: Partial<Pick<Meta, "provider" | "model" | "effort" | "mode">>) => void; onAppCommand: (c: AppCommand) => void;
   draft?: string; onDraftTaken?: () => void;
-  initialText?: string; onText?: (text: string) => void; // #1451 탭을 바꿔도 쓰던 글이 남게(바깥이 채팅별로 들고 있음)
+  initialText?: string; initialImages?: Img[]; onText?: (text: string, images: Img[]) => void; // #1451 탭을 바꿔도 쓰던 글·붙인 그림이 남게(바깥이 채팅별로 들고 있음)
 }) {
   const t = useT();
   const [input, setInput] = useState(initialText ?? "");
   const onTextRef = useRef(onText);
   useEffect(() => { onTextRef.current = onText; });
-  useEffect(() => { onTextRef.current?.(input); }, [input]);
-  const [images, setImages] = useState<Img[]>([]);
+  const [images, setImages] = useState<Img[]>(initialImages ?? []);
+  useEffect(() => { onTextRef.current?.(input, images); }, [input, images]);
   const [note, setNote] = useState("");
   const [picker, setPicker] = useState(false);
   const [models, setModels] = useState<ModelInfo[] | null>(null);
