@@ -1,9 +1,9 @@
 // Slack 연결(#1434) — main(electron/slack.cjs)과 화면이 부름. 토큰은 여기 없음.
 // GET → 설정(기본 봇) / GET ?out=1 → 보낼 함(main이 가져가 스레드에 답글)
 // POST {op:"in", channel, thread, user, text} 받은 글 → 봇 고르기 → H10 요청(보낸이 = Slack 채널/사용자)
-// POST {op:"sent", ids, failed} 보낸 것 지움·실패 셈 / POST {op:"config", defaultBot}
+// POST {op:"sent", ids, failed} 보낸 것 지움·실패 셈 / POST {op:"config", defaultBot?, allow?}(allow = 물을 수 있는 사람 id, #1477)
 import { listBots } from "@/lib/crew/crewBots";
-import { markOut, pendingOut, pickBot, setDefaultBot, slackConfig } from "@/lib/crew/crewBotSlack";
+import { markOut, pendingOut, pickBot, setAllow, setDefaultBot, slackAllowed, slackConfig } from "@/lib/crew/crewBotSlack";
 import { sendAndStart } from "@/lib/crew/crewBotRequestRun";
 import { startBotScheduler } from "@/lib/crew/crewBotScheduler";
 import { crossSite } from "@/lib/crew/crewPolicy";
@@ -26,6 +26,7 @@ export async function POST(request: Request): Promise<Response> {
     if (b.op === "in") {
       const channel = String(b.channel ?? ""), user = String(b.user ?? ""), thread = String(b.thread ?? ""), text = typeof b.text === "string" ? b.text : "";
       if (!ID.test(channel) || !ID.test(user) || !TS.test(thread) || !text.trim()) throw new Error("bad slack message");
+      if (!slackAllowed(user)) throw new Error("you're not on this Mustard's list of people who can ask its bots — ask its owner to add you"); // #1477 서버에서 막음
       const pick = pickBot(text, listBots().map((x) => ({ id: x.id, name: x.name || x.id })), slackConfig().defaultBot);
       if (!pick) throw new Error("no bot named at the start and no default bot — start with a bot name, or pick a default bot in Mustard");
       // 읽기 제한은 Claude 권한 훅(ask)으로만 걸림 — 다른 AI는 도구를 안 묻고 쓸 수 있어 Slack에선 Claude Code 봇만(리뷰)
@@ -40,7 +41,11 @@ export async function POST(request: Request): Promise<Response> {
       markOut(ids(b.ids), ids(b.failed));
       return Response.json({ ok: true });
     }
-    if (b.op === "config") { setDefaultBot(b.defaultBot ?? null); return Response.json({ ok: true, ...slackConfig() }); }
+    if (b.op === "config") {
+      if ("allow" in b) setAllow(b.allow);
+      if ("defaultBot" in b) setDefaultBot(b.defaultBot ?? null);
+      return Response.json({ ok: true, ...slackConfig() });
+    }
     throw new Error("op must be in, sent or config");
   } catch (e) { return err(e); }
 }
