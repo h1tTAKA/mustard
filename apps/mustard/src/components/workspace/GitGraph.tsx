@@ -2,10 +2,11 @@
 // 워크스페이스 깃 그래프(#649) — /api/repo/git-log → 파싱 → 레인 배정 → SVG(점·선) + 커밋행.
 // 커밋 클릭 → 바뀐 파일(M/A/D) 펼침, 파일 클릭 → onOpenDiff(diff 뷰).
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { IconCheck, IconLoader2, IconRefresh, IconGitBranch, IconTag, IconChevronRight, IconChevronDown, IconGitCommit, IconCloudDownload, IconArrowDown, IconPlus, IconMinus, IconCloud } from "@tabler/icons-react";
-import { useT, useToast, getSetting, GKEYS, GIT_DEFAULTS } from "@mustard/core";
+import { IconCheck, IconLoader2, IconRefresh, IconGitBranch, IconTag, IconChevronRight, IconChevronDown, IconGitCommit, IconCloudDownload, IconArrowDown, IconPlus, IconMinus, IconCloud, IconAlertTriangle } from "@tabler/icons-react";
+import { useT, useToast, useConfirm, getSetting, GKEYS, GIT_DEFAULTS } from "@mustard/core";
 import { parseGitLog, assignLanes, githubLogin, type GitGraphModel } from "@/lib/repo/gitGraph";
 import { badgeRefs } from "@/lib/gitRefBadges";
+import { isConflict } from "@/lib/repo/gitPausedOpShared";
 
 // ref 배지 종류별 스타일 — 로컬 브랜치 / 원격(origin/*) / 태그 / 현재 HEAD 브랜치 구분(색 같으면 못 알아봄).
 function refBadge(ref: string, curBranch: string) {
@@ -61,6 +62,9 @@ export default function GitGraph({ root, onOpenDiff, onFocusBranch, onOpenChange
   const [isGit, setIsGit] = useState(true);
   const [branch, setBranch] = useState("");
   const [detached, setDetached] = useState<{ sha: string; label: string } | null>(null); // #1025 분리 HEAD 표시
+  const [op, setOp] = useState<string | null>(null); // #1455 멈춘 rebase·merge·cherry-pick·revert·am
+  const [opBusy, setOpBusy] = useState(false);
+  const confirm = useConfirm();
   const [loading, setLoading] = useState(false);
   const [syncing, setSyncing] = useState<null | "fetch" | "pull">(null); // #946 최신화 진행
   const [commitMsg, setCommitMsg] = useState(""); // #947 커밋 메시지
@@ -102,7 +106,8 @@ export default function GitGraph({ root, onOpenDiff, onFocusBranch, onOpenChange
       const r = await fetch("/api/repo/git-status", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path: root }) });
       const d = await r.json();
       setChanges(r.ok && d.isGit && Array.isArray(d.files) ? d.files : []);
-    } catch { setChanges([]); }
+      setOp(r.ok && d.isGit && typeof d.op === "string" ? d.op : null);
+    } catch { setChanges([]); setOp(null); }
     onRefreshed?.(); // 상위(파일트리 도트·챗 승계)도 함께 갱신(#687/#689)
     // refreshNonce: 상위(WorkspaceView)가 파일 워처 변경 시 증가 → 그래프+변경사항 재fetch(#739).
   }, [root, onRefreshed, refreshNonce]);
@@ -125,6 +130,18 @@ export default function GitGraph({ root, onOpenDiff, onFocusBranch, onOpenChange
     if (root && getSetting<boolean>(GKEYS.autoFetch, GIT_DEFAULTS.autoFetch)) void sync("fetch", true);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- root 변경 시에만 자동 fetch
   }, [root]);
+  // #1455 멈춘 작업 계속·중단 — 중단은 그 작업 전으로 되돌리니 한 번 묻기
+  const opStep = useCallback(async (action: "continue" | "abort") => {
+    if (!root || opBusy) return;
+    if (action === "abort" && !(await confirm({ message: t("workspace.gitOpAbortConfirm") }))) return;
+    setOpBusy(true);
+    try {
+      const r = await fetch("/api/repo/git-sync", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path: root, action }) });
+      const d = await r.json();
+      if (!d.ok) toast(t("workspace.gitOpFailed") + (d.error ? ` (${d.error})` : ""), "error");
+    } catch { toast(t("workspace.gitOpFailed"), "error"); }
+    finally { setOpBusy(false); void load(); }
+  }, [root, opBusy, confirm, t, toast, load]);
   // 스테이징(#947) — stage/unstage 후 변경목록 갱신.
   const stageFiles = useCallback(async (files: string[], action: "stage" | "unstage") => {
     if (!root || files.length === 0) return;
@@ -360,6 +377,19 @@ export default function GitGraph({ root, onOpenDiff, onFocusBranch, onOpenChange
           <IconRefresh size={12} stroke={2} className={loading ? "animate-spin" : ""} aria-hidden />
         </button>
       </div>
+      {isGit && op && (() => { // #1455 멈춘 작업 — 충돌이 남았으면 계속 못 함
+        const conflicts = changes.filter((c) => isConflict(c.index, c.work)).length;
+        return (
+          <div className="flex items-center gap-1.5 border-b border-amber-500/30 bg-amber-500/[.06] px-2.5 py-1 text-[11px] text-zinc-700 dark:text-zinc-300">
+            <IconAlertTriangle size={12} stroke={2} className="shrink-0 text-amber-500" aria-hidden />
+            <span className="min-w-0 flex-1 truncate">{t(`workspace.gitOp.${op}`)}{conflicts > 0 && ` · ${t("workspace.gitOpConflicts", { n: conflicts })}`}</span>
+            <button type="button" disabled={opBusy || conflicts > 0} onClick={() => void opStep("continue")} title={conflicts > 0 ? t("workspace.gitOpResolveFirst") : undefined}
+              className="shrink-0 rounded px-1.5 py-0.5 font-medium text-mustard-700 hover:bg-mustard-500/10 disabled:opacity-40 disabled:hover:bg-transparent dark:text-mustard-300">{t("workspace.gitOpContinue")}</button>
+            <button type="button" disabled={opBusy} onClick={() => void opStep("abort")}
+              className="shrink-0 rounded px-1.5 py-0.5 text-zinc-500 hover:bg-zinc-100 hover:text-zinc-800 disabled:opacity-40 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-200">{t("workspace.gitOpAbort")}</button>
+          </div>
+        );
+      })()}
 
       {loading && !model ? (
         <div className="flex flex-1 items-center justify-center text-zinc-400"><IconLoader2 size={15} stroke={2} className="animate-spin" aria-hidden /></div>
