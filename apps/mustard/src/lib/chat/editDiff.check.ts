@@ -27,4 +27,5 @@ const one = lineDiff(huge.join("\n"), huge.map((s, i) => (i === 450 ? "X" : s)).
 assert.ok(one.filter((l) => l.t !== " ").length === 2, "긴 파일 한 줄 수정은 −1 +1");
 assert.strictEqual(editDiffOf("apply_patch", JSON.stringify("*** Begin Patch\n*** Add File: n.txt\n+hi\n*** End Patch"))!.add, 1, "패치 글 그대로");
 assert.strictEqual(editDiffOf("Edit", JSON.stringify({ file_path: "r", old_string: "a", new_string: "b", replace_all: true }))!.all, true);
+assert.strictEqual(editDiffOf("MultiEdit", JSON.stringify({ file_path: "m", edits: [{ old_string: "a", new_string: "b", replace_all: true }] }))!.all, true, "MultiEdit 수정마다");
 console.log("editDiff ok");

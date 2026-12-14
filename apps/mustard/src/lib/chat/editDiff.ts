@@ -45,10 +45,10 @@ const memo = new Map<string, EditDiff | null>();
 export function editDiffOf(name: string, input?: string): EditDiff | null {
   if (!input) return null;
   const k = `${name}\0${input}`;
-  if (memo.has(k)) return memo.get(k)!;
+  if (memo.has(k)) { const d = memo.get(k)!; memo.delete(k); memo.set(k, d); return d; } // 최근 쓴 것을 뒤로(오래 안 쓴 것부터 버림)
   const d = compute(name, input);
-  if (memo.size > 300) memo.delete(memo.keys().next().value!);
-  memo.set(k, d);
+  if (memo.size >= 60) memo.delete(memo.keys().next().value!); // 한 화면 몫만(입력이 2만 자까지라 많이 들고 있지 않게, 리뷰)
+  memo.delete(k); memo.set(k, d);
   return d;
 }
 function compute(name: string, input?: string): EditDiff | null {
@@ -75,5 +75,6 @@ function compute(name: string, input?: string): EditDiff | null {
     return { file: file || f, lines, ...count(lines) };
   }
   if (!lines) return null;
-  return { file, lines, ...count(lines), ...(o.replace_all === true ? { all: true } : {}) };
+  const all = o.replace_all === true || (Array.isArray(o.edits) && (o.edits as Record<string, unknown>[]).some((e) => e?.replace_all === true)); // MultiEdit은 수정마다(리뷰)
+  return { file, lines, ...count(lines), ...(all ? { all: true } : {}) };
 }
