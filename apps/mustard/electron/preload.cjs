@@ -145,6 +145,7 @@ contextBridge.exposeInMainWorld("nunopiDesktop", {
     input: (payload) => ipcRenderer.send("terminal:input", payload),
     shellInput: (payload) => ipcRenderer.invoke("terminal:shell-input", payload), // #1194 맨 앞이 셸일 때만
     resize: (payload) => ipcRenderer.send("terminal:resize", payload),
+    clear: (payload) => ipcRenderer.send("terminal:clear", payload), // #1449 ⌘K — 데몬 재생 버퍼 비움
     kill: (payload) => ipcRenderer.send("terminal:kill", payload),
     list: (opts) => ipcRenderer.invoke("terminal:list", opts), // opts.strict = 조회 실패면 null(#1211)
     clearSaved: () => ipcRenderer.invoke("terminal:clear-saved"), // #1211 저장된 스크롤백 지우기

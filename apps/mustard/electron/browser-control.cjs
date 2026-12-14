@@ -15,13 +15,22 @@ function pickGuest(entries, cwd) {
 }
 
 // 주소 정리 — 렌더러 normalizeBrowserUrl과 같은 규칙(localhost·포트만 = http, 그 외 도메인 = https).
+// core/browserUrl.ts와 같은 규칙(#1449 사설 IPv4 http·2~3마디 숫자 검색) — browser-url-parity.check.ts가 맞춰 봄
+const IPV4 = /^(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)$/;
+function privateIpv4(host) {
+  if (!IPV4.test(host)) return false;
+  const [a, b] = host.split(".").map(Number);
+  return a === 0 || a === 10 || a === 127 || (a === 100 && b >= 64 && b <= 127) || (a === 172 && b >= 16 && b <= 31) || (a === 169 && b === 254) || (a === 192 && b === 168);
+}
 function normalizeUrl(input) {
   const s = String(input || "").trim();
   if (!s) return null;
   if (/^:\d{1,5}$/.test(s)) return `http://localhost${s}/`;
   if (/^https?:\/\//i.test(s)) { try { return new URL(s).href; } catch { return null; } }
   if (/\s/.test(s) || /^[a-z][a-z0-9+.-]*:(?!\d)/i.test(s)) return null;
-  const local = /^(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(:\d+)?([/?#]|$)/i.test(s);
+  if (/^(?!127\.)\d+\.\d+(?:\.\d+)?$/.test(s)) return null;
+  const [, host, port] = /^([^/?#:]*)(?::(\d+))?/.exec(s) || [];
+  const local = /^(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(:\d+)?([/?#]|$)/i.test(s) || ((privateIpv4(host || "") || /^127\.\d+(?:\.\d+)?$/.test(host || "")) && port !== "443");
   if (!local && !s.includes(".")) return null;
   try { return new URL(`${local ? "http" : "https"}://${s}`).href; } catch { return null; }
 }

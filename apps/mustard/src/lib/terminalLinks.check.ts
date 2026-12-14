@@ -43,4 +43,16 @@ assert.strictEqual(findRepoFile(F, "/r", "/r", "../lib/x.ts"), null, "../ 는 �
 assert.strictEqual(findRepoFile([], "/r", "/r", "src/big.ts", true), "src/big.ts", "목록이 잘린 큰 레포 — 풀린 경로 그대로");
 assert.strictEqual(findRepoFile([], "/r", "/r", "../out.ts", true), null);
 
+// #1449 따옴표 경로(공백) + 뒤 :줄:칸 — 뒤쪽 "dir/a.ts"만 잡던 것
+assert.deepStrictEqual(pick(`see "my dir/a.ts":3:2 now`), [["file", "my dir/a.ts", 3, 2]]);
+// 파이썬 트레이스백
+assert.deepStrictEqual(pick(`  File "/x/y z.py", line 12, in main`), [["file", "/x/y z.py", 12, null]]);
+assert.deepStrictEqual(pick(`  File "/x/y.py", line 12, in main`), [["file", "/x/y.py", 12, null]]);
+// #L줄(C칸), 범위, 앵커는 줄 아님
+assert.deepStrictEqual(pick("src/a.ts#L10"), [["file", "src/a.ts", 10, null]]);
+assert.deepStrictEqual(pick("src/a.ts#L10C5-L20"), [["file", "src/a.ts", 10, 5]]);
+assert.deepStrictEqual(pick("README.md#L3"), [["file", "README.md", 3, null]]);
+assert.deepStrictEqual(pick("src/a.ts#L10abc"), [["file", "src/a.ts", null, null]]);
+// 줄·폴더 없는 따옴표 글자는 링크 아님(JSON 값 등)
+assert.deepStrictEqual(pick(`{"name":"a.b"}`), []);
 console.log("terminalLinks ok");

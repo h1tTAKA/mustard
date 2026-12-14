@@ -16,6 +16,6 @@
     "dev": "npm run dev --workspace apps/mustard",
     "electron:dev": "npm run electron:dev --workspace apps/mustard",
     "check": "node scripts/run-checks.mjs",
-    "postinstall": "node scripts/patch-sna.mjs"
+    "postinstall": "node scripts/patch-sna.mjs && node scripts/patch-xterm-webgl.mjs"
   }
 }

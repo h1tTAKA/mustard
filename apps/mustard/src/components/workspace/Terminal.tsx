@@ -147,7 +147,16 @@ export default function Terminal({ id, cwd }: { id: string; cwd: string }) {
       else if (mode === "open") openTerminalLink(shellCwd, l, flips(ev));
     };
     // #1027 ⌘K(터미널 포커스) = 화면 지우기 — 포커스가 이 터미널 안일 때만 처리(다른 터미널·탭이면 false로 넘김).
-    const offClear = registerShortcut(["term.clear"], () => { if (!term || !host.contains(document.activeElement)) return false; term.clear(); });
+    // #1449 지운 뒤: 데몬 재생 버퍼도 비우고(다시 붙을 때 되살아나지 않게), 한 줄 줄였다 되돌려 프로그램이 다시 그리게 —
+    // Claude Code처럼 메인 화면에 그리는 프로그램은 "이미 그린 것"과 비교해 바뀐 곳만 그려 지운 뒤 빈 채 남음(SIGWINCH = 크기 바뀜 신호로 전체 다시 그림).
+    // 참고 제품은 명령이 돌 때만 — 우리는 늘(빈 셸 프롬프트는 프롬프트만 다시 그림, 다름).
+    const offClear = registerShortcut(["term.clear"], () => {
+      if (!term || !host.contains(document.activeElement)) return false;
+      term.clear();
+      nd?.terminal?.clear?.({ id });
+      const t = term;
+      if (t.rows > 1) { nd?.terminal?.resize({ id, cols: t.cols, rows: t.rows - 1 }); setTimeout(() => nd?.terminal?.resize({ id, cols: t.cols, rows: t.rows }), 50); }
+    });
     let onCtx: ((e: MouseEvent) => void) | null = null;
     let onMid: ((e: MouseEvent) => void) | null = null;
     let onCopy: ((e: ClipboardEvent) => void) | null = null;

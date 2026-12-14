@@ -39,6 +39,7 @@ if (process.platform === "darwin") {
 
 // 0.5) #1374 SNA 패치(서브 에이전트 메시지 거르기) — postinstall이 안 돈 설치본이면 여기서 넣고, 못 넣으면 패키징 중단(데몬 버전만 오르고 옛 SNA가 실리지 않게, 리뷰)
 { const r = spawnSync("node", [join(repoRoot, "scripts", "patch-sna.mjs"), "--strict"], { stdio: "inherit" }); if (r.status !== 0) { console.error("[package-app] SNA 패치 실패 — scripts/patch-sna.mjs 확인"); process.exit(r.status ?? 1); } }
+{ const r = spawnSync("node", [join(repoRoot, "scripts", "patch-xterm-webgl.mjs"), "--strict"], { stdio: "inherit" }); if (r.status !== 0) { console.error("[package-app] 터미널 글꼴 패치 실패 — scripts/patch-xterm-webgl.mjs 확인"); process.exit(r.status ?? 1); } } // #1449
 
 // 1) 네이티브를 electron ABI로 소스빌드(루트 node_modules — 소스가 있는 곳).
 for (const mod of NATIVE) {

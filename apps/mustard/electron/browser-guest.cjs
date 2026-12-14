@@ -87,9 +87,27 @@ function chordOf(input, isMac) {
 
 function wireGuest(guest) {
   // 팝업(target=_blank·window.open) — 새 창 대신 같은 webview에서 이동.
-  guest.setWindowOpenHandler(({ url }) => { if (isAllowedUrl(url)) void guest.loadURL(url); return { action: "deny" }; });
+  // 예외(#1449): 창 기능(width 등)을 준 window.open(disposition "new-window")은 OAuth 로그인 같은 진짜 팝업 —
+  // 같은 webview에 열면 원래 페이지가 사라져 팝업이 window.opener로 결과를 못 돌려줌 → 작은 창으로 열어 opener를 지킴(같은 세션).
+  // 참고 제품은 클릭 여부·opener 유무로 가름 — 우리는 창 기능 유무로 단순화(기능 없이 연 opener 팝업은 여전히 같은 webview, 한계).
+  // 팝업 창은 탭(guest)마다 3개까지, 탭이 닫히면 같이 닫음 — 페이지가 창을 쏟아내지 않게(리뷰). 세션은 탭 것을 명시(앱 저장소와 섞이지 않게).
+  const popups = new Set();
+  guest.setWindowOpenHandler(({ url, features, disposition }) => {
+    if (!isAllowedUrl(url)) return { action: "deny" };
+    if (features && disposition === "new-window" && popups.size < 3) return { action: "allow", overrideBrowserWindowOptions: { autoHideMenuBar: true, webPreferences: { session: guest.session, nodeIntegration: false, contextIsolation: true, sandbox: true } } };
+    void guest.loadURL(url);
+    return { action: "deny" };
+  });
+  guest.on("did-create-window", (win) => { // 팝업 창도 같은 이동 제한, 그 안의 팝업은 그 창 안에서
+    popups.add(win); win.on("closed", () => popups.delete(win));
+    const wc = win.webContents;
+    wc.setWindowOpenHandler(({ url }) => { if (isAllowedUrl(url)) void wc.loadURL(url); return { action: "deny" }; });
+    wc.on("will-navigate", (e, url) => { if (!isAllowedUrl(url)) e.preventDefault(); });
+    wc.on("will-redirect", (e, url) => { if (!isAllowedUrl(url)) e.preventDefault(); });
+  });
   guest.on("will-navigate", (e, url) => { if (!isAllowedUrl(url)) e.preventDefault(); });
   guest.on("will-redirect", (e, url) => { if (!isAllowedUrl(url)) e.preventDefault(); });
+  guest.once("destroyed", () => { for (const w of popups) if (!w.isDestroyed()) w.close(); });
   const ses = guest.session;
   if (!hardenedSessions.has(ses)) {
     hardenedSessions.add(ses);
