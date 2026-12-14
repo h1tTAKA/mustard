@@ -1,6 +1,6 @@
 // crewBotSlack 점검 — MUSTARD_CREW_DIR=<임시> MUSTARD_BOTS_DIR=<임시> node --experimental-strip-types src/lib/crew/crewBotSlack.check.ts
 import assert from "node:assert";
-import { markOut, pendingOut, pickBot, queueOut, setDefaultBot, slackConfig } from "./crewBotSlack.ts";
+import { markOut, pendingOut, pickBot, queueOut, setDefaultBot, slackConfig, splitParts } from "./crewBotSlack.ts";
 import { endRequest, sendRequest, takeRequestHeader } from "./crewBotRequests.ts";
 import { applyBotOp, botHome } from "./crewBots.ts";
 
@@ -16,6 +16,17 @@ assert.strictEqual(pickBot("Release로그 보여줘", B, null), null, "이름 �
 assert.deepStrictEqual(pickBot("Releaser notes", B, rev), { bot: rev, text: "Releaser notes" }, "더 긴 단어는 이름 아님 → 기본 봇");
 assert.strictEqual(pickBot("hi", B, null), null);
 assert.deepStrictEqual(pickBot("Review Bot", B, null), { bot: rev, text: "Review Bot" }, "이름만이면 글은 그대로");
+
+// #1453 긴 답은 여러 조각(줄바꿈에서), 너무 길면 끝에 잘렸다고
+{
+  const long = Array.from({ length: 300 }, (_, i) => `줄 ${i} ${"x".repeat(30)}`).join("\n");
+  const ps = splitParts(long);
+  assert.ok(ps.length > 1 && ps.every((p) => p.length <= 3900), "조각마다 3900자 이하");
+  assert.strictEqual(ps.join("\n"), long, "줄바꿈에서 나눠 합치면 원래 글");
+  assert.deepStrictEqual(splitParts("짧음"), ["짧음"]);
+  const huge = splitParts("y".repeat(50_000));
+  assert.ok(huge.length === 10 && /chars cut\)$/.test(huge[9]), "10조각 넘으면 잘렸다고 적음");
+}
 
 // 설정 — 없는 봇은 거절, 지운 봇이면 없음
 assert.throws(() => setDefaultBot("ghost"), /not a bot/);

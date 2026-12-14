@@ -96,7 +96,7 @@ export function endRequest(bot: string, id: string, status: Exclude<ReqStatus, "
     if (x.status !== "running") return;
     changed = true;
     x.status = status; x.endedAt = now;
-    if (detail.result) x.result = detail.result.slice(0, RESULT_MAX);
+    if (detail.result) x.result = detail.result.length > RESULT_MAX ? `${detail.result.slice(0, RESULT_MAX)}\n…(+${detail.result.length - RESULT_MAX} chars cut)` : detail.result; // #1453 말없이 잘리지 않게
     if (detail.reason) x.reason = detail.reason.slice(0, 300);
   });
   return changed ? r : null;
