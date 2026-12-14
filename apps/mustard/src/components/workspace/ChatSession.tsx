@@ -167,7 +167,7 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
   }, [busy, paused, queue, items, sendNow]);
   const stop = () => { if (queue.length) setPaused(true); flushing.current = false; void post("/api/chat/stop", { root, id }); };
   const [whyAt, setWhyAt] = useState({ perm: "", text: "" }); // #1465 거절 이유(선택) — 카드마다(다음 카드에 옛 글이 남지 않게)
-  const answer = (permId: string, allow: boolean) => { const w = whyAt.perm === permId ? whyAt.text.trim() : ""; void post("/api/chat/answer", { root, id, permId, allow, ...(!allow && w ? { why: w } : {}) }); setWhyAt({ perm: "", text: "" }); };
+  const answer = (permId: string, allow: boolean, withWhy = false) => { const w = withWhy && whyAt.perm === permId ? whyAt.text.trim() : ""; void post("/api/chat/answer", { root, id, permId, allow, ...(!allow && w ? { why: w } : {}) }); setWhyAt({ perm: "", text: "" }); }; // Esc는 이유 없이(리뷰)
   const setOptions = async (o: Partial<Pick<Meta, "provider" | "model" | "effort" | "mode">>) => {
     const r = await post("/api/chat/sessions", { root, op: "options", id, ...o, ...("effort" in o && o.effort === undefined ? { effort: null } : {}) });
     if (r?.ok && r.chat) onMeta(r.chat as Meta);
@@ -405,9 +405,9 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
             <div className="mt-3 flex gap-2">
               <button type="button" autoFocus onClick={() => answer(pendingPerm.id, true)} className="rounded-md bg-zinc-900 px-4 py-1.5 text-sm font-semibold text-white transition hover:bg-zinc-700 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-white">{t("achat.allow")}</button>
               <input value={whyAt.perm === pendingPerm.id ? whyAt.text : ""} onChange={(e) => setWhyAt({ perm: pendingPerm.id, text: e.target.value })} placeholder={t("achat.denyWhy")} aria-label={t("achat.denyWhy")}
-                onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing && whyAt.perm === pendingPerm.id && whyAt.text.trim()) { e.preventDefault(); answer(pendingPerm.id, false); } }}
+                onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing && whyAt.perm === pendingPerm.id && whyAt.text.trim()) { e.preventDefault(); answer(pendingPerm.id, false, true); } }}
                 className="min-w-0 flex-1 rounded-md border border-black/[.11] bg-transparent px-2.5 py-1.5 text-sm text-zinc-800 outline-none placeholder:text-zinc-400 focus:border-mustard-500/60 dark:border-white/[.12] dark:text-zinc-100" />
-              <button type="button" onClick={() => answer(pendingPerm.id, false)} className="rounded-md border border-black/[.11] px-4 py-1.5 text-sm font-semibold text-zinc-700 transition hover:bg-black/[.04] dark:border-white/[.12] dark:text-zinc-200 dark:hover:bg-white/[.06]">{t("achat.deny")} <span className="ml-1 text-xs font-normal text-zinc-400">Esc</span></button>
+              <button type="button" onClick={() => answer(pendingPerm.id, false, true)} className="rounded-md border border-black/[.11] px-4 py-1.5 text-sm font-semibold text-zinc-700 transition hover:bg-black/[.04] dark:border-white/[.12] dark:text-zinc-200 dark:hover:bg-white/[.06]">{t("achat.deny")} <span className="ml-1 text-xs font-normal text-zinc-400">Esc</span></button>
             </div>
           </div>
         ) : composer}

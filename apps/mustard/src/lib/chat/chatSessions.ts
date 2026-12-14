@@ -93,7 +93,7 @@ function persist(c: Chat, now = false) {
     const d = rootDir(c.root); mkdirSync(d, { recursive: true });
     const f = join(d, `${c.id}.json`);
     try { rmSync(`${f}.tmp`, { force: true }); } catch { /* 넘김 — 아래 chmod가 막음 */ } // 옛 빌드가 남긴 .tmp(0644)에 이어 쓰지 않게 — 새로 만들어야 0600이 붙음(리뷰)
-    writeFileSync(`${f}.tmp`, JSON.stringify({ id: c.id, root: c.root, cwd: c.cwd, provider: c.provider, model: c.model, effort: c.effort, mode: c.mode, archived: c.archived, title: c.title, createdAt: c.createdAt, updatedAt: c.updatedAt, sid: c.sid, cc: c.cc, cur: c.cur, token: c.token, handedOff: c.handedOff, ...(c.origin ? { origin: c.origin } : {}), items: c.tl.items }), { mode: 0o600 });
+    writeFileSync(`${f}.tmp`, JSON.stringify({ id: c.id, root: c.root, cwd: c.cwd, provider: c.provider, model: c.model, effort: c.effort, mode: c.mode, archived: c.archived, title: c.title, createdAt: c.createdAt, updatedAt: c.updatedAt, sid: c.sid, cc: c.cc, cur: c.cur, token: c.token, handedOff: c.handedOff, ...(c.origin ? { origin: c.origin } : {}), ...(c.declined?.length ? { declined: c.declined } : {}), items: c.tl.items }), { mode: 0o600 });
     renameSync(`${f}.tmp`, f);
     try { chmodSync(f, 0o600); } catch { /* ignore */ } // 옛 빌드가 남긴 .tmp를 이어 받았어도 0600(토큰이 들어 있음, 리뷰)
   };
@@ -114,6 +114,7 @@ function load(root: string) {
       // #1358 앱이 꺼진 동안 기다리던 권한 카드는 뺌 — 에이전트가 아직 기다리면 다시 물어 새 카드가 뜸(Claude 훅 재시도·Codex 대기 권한), 끝났으면 의미 없음
       const items = (Array.isArray(j.items) ? j.items : []).filter((it: ChatItem) => !(it.k === "perm" && it.state === "pending"));
       g.chats.set(j.id, { id: j.id, root, cwd: j.cwd || root, provider: asProvider(j.provider), model: typeof j.model === "string" ? j.model : undefined, effort: typeof j.effort === "number" ? j.effort : undefined, mode: asMode(j.mode), archived: !!j.archived, title: String(j.title ?? ""), createdAt: Number(j.createdAt) || 0, updatedAt: Number(j.updatedAt) || Number(j.createdAt) || 0, sid: j.sid, cc: typeof j.cc === "string" ? j.cc : undefined, cur: Number.isInteger(j.cur) ? j.cur : undefined, token: typeof j.token === "string" && /^[a-f0-9-]{36}$/.test(j.token) ? j.token : randomUUID() /* #1358 앱이 꺼진 동안 살아 있던 claude의 훅이 같은 토큰으로 들어옴 — 매번 새로 만들면 "unknown chat"으로 전부 거부 */, pending: new Map(), handedOff: !!j.handedOff, ...(j.origin === "automation" || j.origin === "look" || j.origin === "repo" || j.origin === "request" || j.origin === "slack" ? { origin: j.origin as ChatOrigin } : {}), tl: { items, streaming: "", busy: false }, ...(j.sid ? {} : { idleAt: Date.now() }) }); // 세션이 있던 채팅은 다시 붙어 본 뒤에 쉰 때를 정함(SNA가 늦게 떠도 살아 있는 실행을 죽었다고 하지 않게, 리뷰)
+      if (Array.isArray(j.declined)) g.chats.get(j.id)!.declined = j.declined.filter((x: unknown): x is string => typeof x === "string"); // 앱을 다시 켜도 거절 이유 유지(리뷰)
       if (j.sid) g.bySid.set(j.sid, j.id);
     } catch { /* 깨진 파일은 건너뜀 */ }
   }
@@ -475,7 +476,7 @@ function askWhy(c: Chat, tool: string, input: Record<string, unknown>): Promise<
       c.pending.delete(permId);
       const it = c.tl.items[i];
       if (it?.k === "perm" && it.id === permId) { setItem(c, i, { ...it, state: ok ? "allowed" : "denied", ...(!ok && why ? { why } : {}) }); persist(c); }
-      if (!ok && why && c.provider !== "claude-code") (c.declined ??= []).push(`${tool}: ${why}`); // 다른 AI는 다음 메시지 앞에
+      if (!ok && why && c.provider !== "claude-code") { (c.declined ??= []).push(`${tool}: ${why}`); persist(c); } // 다른 AI는 다음 메시지 앞에
       res({ ok, ...(!ok && why ? { why } : {}) });
     };
     c.pending.set(permId, done);
@@ -554,7 +555,8 @@ export async function sendChat(root: string, id: string, text: string, images: {
   const c = g.chats.get(id);
   if (!c || c.root !== root) return { ok: false, error: "unknown chat" };
   if (c.handedOff) return { ok: false, error: "handed-off" }; // 터미널에서 이어 하는 중 — 같은 기록 파일에 둘이 쓰면 꼬임
-  const hid = stripHidden(text); text = hid.text; // #1465 사람 눈에 안 보이는 문자(밖에서 온 글에 숨은 지시) 빼기 — 채팅·Slack·봇 요청·자동화 전부 여기로
+  const hid = stripHidden(text); text = hid.text;
+  if (hid.removed && !text.trim() && !images.length) return { ok: false, error: "only hidden characters" }; // 숨은 문자뿐이면 안 보냄(리뷰: 빈 글이 "(image)"로 가던 것) // #1465 사람 눈에 안 보이는 문자(밖에서 온 글에 숨은 지시) 빼기 — 채팅·Slack·봇 요청·자동화 전부 여기로
   const ids = images.map((im) => saveImage(im.base64, im.mime)).filter(Boolean);
   pushItem(c, { k: "user", text, ...(ids.length ? { images: ids } : {}) });
   if (hid.removed) pushItem(c, { k: "note", title: "", at: Date.now(), code: "hidden", text: String(hid.removed) });
@@ -566,12 +568,13 @@ export async function sendChat(root: string, id: string, text: string, images: {
   let pre: ReturnType<typeof takeResultHeader> = null;
   try {
     if (isBotHome(c.root) && !c.origin) { // try 안 — 어디서 실패해도 catch가 release(리뷰). #1424 봇끼리 요청·알림도 같이
-      const hs = [takeResultHeader(c.root), takeRequestHeader(c.root)].filter((h) => h !== null);
-      pre = hs.length ? { text: hs.map((h) => h.text).join(""), mark: () => hs.forEach((h) => h.mark()), release: () => hs.forEach((h) => h.release()) } : null;
+      const hs = [takeResultHeader(c.root), takeRequestHeader(c.root)].filter((h) => h !== null); // 자동화 결과·다른 봇 요청도 밖에서 온 글 — 숨은 문자 뺌(리뷰 #1465)
+      pre = hs.length ? { text: stripHidden(hs.map((h) => h.text).join("")).text, mark: () => hs.forEach((h) => h.mark()), release: () => hs.forEach((h) => h.release()) } : null;
     }
     await ensureAgent(c, origin);
-    const dec = c.declined?.length ? `[Mustard: the user declined ${c.declined.length === 1 ? "an action" : "actions"} and said:]\n${c.declined.join("\n")}\n\n` : ""; c.declined = undefined; // #1465
+    const dec = c.declined?.length ? `[Mustard: the user declined ${c.declined.length === 1 ? "an action" : "actions"} and said:]\n${c.declined.join("\n")}\n\n` : ""; // #1465
     await (await getSnaClient()).agent.send(c.sid!, dec + (pre?.text ?? "") + (text || "(image)"), images.length ? { images: images.map((im) => ({ base64: im.base64, mimeType: im.mime })) } : undefined);
+    if (dec) { c.declined = undefined; persist(c); } // 보낸 뒤에만 지움(실패하면 다음에 다시, 리뷰)
     pre?.mark(); // 보낸 뒤에만 "보냄" — 보내기가 실패하면 다음 메시지에 다시 실림(리뷰)
     return { ok: true };
   } catch (e) {
