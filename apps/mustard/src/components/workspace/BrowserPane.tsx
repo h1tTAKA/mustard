@@ -113,7 +113,7 @@ function BrowserPage({ repo, url, initialDevtools, visible, ports, onUrlChange, 
   const openFind = useCallback(() => { setFind((f) => f ?? { q: "", at: 0, n: 0 }); requestAnimationFrame(() => { findRef.current?.focus(); findRef.current?.select(); }); }, []);
   const closeFind = useCallback(() => { setFind(null); try { viewRef.current?.stopFindInPage("clearSelection"); } catch { /* 아직 안 붙음 */ } viewRef.current?.focus(); }, []);
   const findReq = useRef(0); // 마지막 찾기 번호 — 늦게 온 옛 결과가 n/N을 덮지 않게(리뷰)
-  const findGo = (q: string, back = false, next = true) => { try { if (q) findReq.current = viewRef.current?.findInPage(q, { forward: !back, findNext: next }) ?? 0; else viewRef.current?.stopFindInPage("clearSelection"); } catch { /* 아직 안 붙음 — 페이지가 뜨면(domTick) 다시 찾음 */ } };
+  const findGo = (q: string, back = false, next = true) => { try { if (q) findReq.current = viewRef.current?.findInPage(q, { forward: !back, findNext: next }) ?? 0; else { findReq.current = 0; viewRef.current?.stopFindInPage("clearSelection"); } } catch { /* 아직 안 붙음 — 페이지가 뜨면(domTick) 다시 찾음 */ } };
   const pickGen = useRef(0); // 선택 회차 — 페이지 이동 뒤 늦게 끝난 옛 선택이 상태를 덮지 않게
   const editingRef = useRef(false); // 주소창 입력 중엔 페이지 이동으로 덮어쓰지 않음
   useEffect(() => { editingRef.current = editing; }, [editing]);
@@ -323,6 +323,7 @@ function BrowserPage({ repo, url, initialDevtools, visible, ports, onUrlChange, 
       onKeyDownCapture={(e) => { // #1457 툴바·찾기 줄에서 누른 ⌘F도 — 글 쓰는 칸(요소 코멘트·노트)은 건드리지 않음, 조합은 웹뷰 쪽과 같게(맥 ⌘ / 그 외 Ctrl, 리뷰)
         const el = e.target as HTMLElement;
         if (el.tagName === "TEXTAREA" || el.isContentEditable) return;
+        if (appChords(getSetting<ShortcutOverrides>(SHORTCUT_OVERRIDES_KEY, {})).includes("Mod+F")) return; // ⌘F를 앱 단축키로 바꿨으면 그쪽(리뷰)
         const mod = /Mac/i.test(navigator.platform) ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
         if (hasPage && mod && !e.altKey && !e.shiftKey && e.code === "KeyF") { e.preventDefault(); e.stopPropagation(); openFind(); }
       }}>
