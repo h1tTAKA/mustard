@@ -17,4 +17,5 @@ assert.deepStrictEqual(pickAnswers(qs, { "Which tests?": "unit" }), { "Which tes
 assert.deepStrictEqual(pickAnswers(qs, { "Other?": "x", "Which DB?": " " }), null, "없는 질문·빈 답");
 assert.strictEqual(pickAnswers(qs, ["x"]), null);
 assert.ok(!askTooBig(input) && askTooBig({ questions: Array(7).fill({ question: "q", options: [] }) }) && askTooBig({ questions: [{ question: "q", options: Array(9).fill({ label: "x" }) }] }), "상한 넘는 질문");
+assert.ok(askTooBig({ questions: [{ question: "q".repeat(1001), options: [] }] }) && askTooBig({ questions: [{ question: "q", options: [{ label: "x".repeat(501) }] }] }), "긴 질문·선택지 이름");
 console.log("askQuestion ok");

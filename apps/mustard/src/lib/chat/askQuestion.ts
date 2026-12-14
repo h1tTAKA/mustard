@@ -3,11 +3,12 @@
 export type AskQ = { question: string; header?: string; options: { label: string; description?: string }[]; multiSelect: boolean };
 export type Answers = Record<string, string | string[]>;
 
-export const ASK_MAX = { questions: 6, options: 8 };
+export const ASK_MAX = { questions: 6, options: 8, text: 1000, label: 500 };
 // 상한을 넘는 질문 — 잘라 보여 주지 않고 줄여 다시 묻게(잘린 걸 모른 채 답하지 않게, 리뷰)
 export function askTooBig(input: unknown): boolean {
   const qs = (input as { questions?: unknown })?.questions;
-  return Array.isArray(qs) && (qs.length > ASK_MAX.questions || qs.some((q) => Array.isArray(q?.options) && q.options.length > ASK_MAX.options));
+  const long = (v: unknown, max: number) => typeof v === "string" && v.length > max; // 질문 글·선택지 이름은 답의 열쇠·값 — 자르면 CLI가 못 찾음(리뷰)
+  return Array.isArray(qs) && (qs.length > ASK_MAX.questions || qs.some((q) => long(q?.question, ASK_MAX.text) || (Array.isArray(q?.options) && (q.options.length > ASK_MAX.options || q.options.some((o: { label?: unknown }) => long(o?.label, ASK_MAX.label))))));
 }
 const str = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max) : "");
 
@@ -17,10 +18,10 @@ export function parseQuestions(input: unknown): AskQ[] {
   const qs = (o as { questions?: unknown })?.questions;
   if (!Array.isArray(qs)) return [];
   return qs.slice(0, ASK_MAX.questions).flatMap((q) => { // 상한: 질문 6·선택지 8·글 1000/설명 500 — 저장 크기 묶음(최악 약 60KB, 리뷰). 넘으면 askTooBig으로 먼저 돌려보냄
-    const question = str(q?.question, 1000).trim();
+    const question = str(q?.question, ASK_MAX.text).trim();
     if (!question) return [];
     const options = (Array.isArray(q?.options) ? q.options : []).slice(0, ASK_MAX.options).flatMap((x: unknown) => {
-      const label = str((x as { label?: unknown })?.label, 500).trim();
+      const label = str((x as { label?: unknown })?.label, ASK_MAX.label).trim();
       return label ? [{ label, ...(str((x as { description?: unknown })?.description, 500) ? { description: str((x as { description?: unknown }).description, 500) } : {}) }] : [];
     });
     return [{ question, ...(str(q?.header, 100) ? { header: str(q.header, 100) } : {}), options, multiSelect: q?.multiSelect === true }];

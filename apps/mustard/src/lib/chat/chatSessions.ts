@@ -462,7 +462,7 @@ const askKind = (c: Chat, tool: string): "question" | "plan" | undefined => (c.p
 // 카드용 입력 — 질문은 읽어 낸 질문만, 계획은 계획 글만(상한 4만 자) 담은 온전한 JSON
 const askInput = (kind: "question" | "plan", input: Record<string, unknown>) => JSON.stringify(kind === "question" ? { questions: parseQuestions(input) } : { plan: String(input.plan ?? "").slice(0, PLAN_MAX) });
 const PLAN_MAX = 40_000;
-const QUESTION_TOO_BIG = `Too many questions or options to show (at most ${ASK_MAX.questions} questions with ${ASK_MAX.options} options each). Ask again with fewer.`;
+const QUESTION_TOO_BIG = `Too many or too long questions to show (at most ${ASK_MAX.questions} questions, ${ASK_MAX.options} options each, ${ASK_MAX.text} characters per question, ${ASK_MAX.label} per option label). Ask again within these limits.`;
 type AskResult = { ok: boolean; why?: string; answers?: Answers };
 function askWhy(c: Chat, tool: string, input: Record<string, unknown>): Promise<AskResult> {
   const res0 = (ok: boolean) => Promise.resolve({ ok });
