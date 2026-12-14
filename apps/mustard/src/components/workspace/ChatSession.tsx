@@ -36,6 +36,7 @@ type Queued = { id: number; text: string; images: Img[] };
 type Stash = { queue: Queued[]; paused: boolean; text: string; images: Img[]; scroll: number | null };
 const stashes = new Map<string, Stash>();
 const stashOf = (id: string): Stash => stashes.get(id) ?? { queue: [], paused: false, text: "", images: [], scroll: null };
+export const dropStash = (id: string) => { stashes.delete(id); }; // 탭을 닫으면(리뷰)
 const stash = (id: string, p: Partial<Stash>) => { // 들고 있을 게 없으면 지움(닫은 채팅이 쌓이지 않게, 리뷰)
   const n = { ...stashOf(id), ...p };
   if (!n.queue.length && !n.text && !n.images.length && n.scroll == null) stashes.delete(id); else stashes.set(id, n);
