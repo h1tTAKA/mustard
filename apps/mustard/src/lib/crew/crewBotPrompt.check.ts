@@ -68,6 +68,10 @@ assert.ok(!buildBotPrompt({ name: "R", about: "", memory: "", firstRun: false })
   assert.ok(!touchedOwn([u, tool("apply_patch", { input: "*** Update File: memory/MEMORY.md" })], h, h, "MEMORY.md"), "하위 폴더");
   assert.ok(!touchedOwn([tool("Edit", { file_path: join(h, "MEMORY.md") }), u], h, h, "MEMORY.md"), "지난 턴");
   const long = botFilesNote(undefined, { about: "", memory: "x".repeat(40_000), bf: { a: "", m: "" } });
-  assert.ok(long.length < 20_000 && long.includes("The rest of MEMORY.md"), "긴 기억은 자름");
+  assert.ok(long.length < 20_000 && long.includes("MEMORY.md was cut here"), "긴 기억은 자름");
+  assert.ok(!touchedOwn([u, tool("Edit", { file_path: join(h, "ABOUT.md"), new_string: `see ${join(h, "MEMORY.md")}` })], h, h, "MEMORY.md"), "새 글 속 이름은 아님");
+  assert.ok(touchedOwn([u, tool("Write", { file_path: "MEMORY.md", content: "x" })], h, h, "MEMORY.md"), "상대 경로");
+  const both = botFilesNote(undefined, { about: "", memory: Array.from({ length: 300 }, () => "y".repeat(100)).join("\n"), bf: { a: "", m: "" } });
+  assert.ok(both.includes("was cut here") && both.includes("100 more lines"), "줄·글자 상한 둘 다 알림");
 }
 console.log("crewBotPrompt OK");

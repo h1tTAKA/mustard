@@ -100,7 +100,8 @@ const memoryBlock = (memory: string) => {
   const lines = defence(memory).replace(/\s+$/, "").split("\n");
   const head = lines.slice(0, MEMORY_LINES).join("\n"), shown = head.slice(0, MEMORY_CHARS);
   const left = lines.length - MEMORY_LINES;
-  return { shown, more: left > 0 ? `\n(${left} more lines in MEMORY.md not loaded; read the file when you need them)` : shown.length < head.length ? "\n(The rest of MEMORY.md not loaded; read the file when you need it)" : "" };
+  const cut = shown.length < head.length ? "\n(MEMORY.md was cut here; read the file when you need the rest)" : ""; // 글자 상한(줄 상한과 따로 알림, 리뷰)
+  return { shown, more: cut + (left > 0 ? `\n(${left} more lines in MEMORY.md not loaded; read the file when you need them)` : "") };
 };
 
 // #1472 대화 중 바뀐 ABOUT.md·MEMORY.md — 지시문은 대화 시작 때만 읽으므로, 이 대화가 마지막으로 받은 뒤 바뀐 파일만 다음 메시지 앞에 한 번 실음.
@@ -120,10 +121,16 @@ export function botFilesNote(was: BotFiles | undefined, now: ReturnType<typeof b
 
 // 봇이 이번 턴(마지막 사용자 말 뒤)에 파일 고치기 도구로 그 봇 폴더의 f를 고쳤나(#1472)
 const FILE_TOOL = /^(Edit|Write|MultiEdit|apply_patch)$/i;
+// 고친 파일 경로만 봄(새 글 안에 파일 이름이 들어 있어도 아님, 리뷰) — Claude는 "file_path", Codex 패치는 "*** Update File:" 머리줄.
+// 입력은 화면용으로 잘려 있을 수 있어 JSON으로 안 읽고 글에서 찾음(경로는 맨 앞쪽).
 export function touchedOwn(items: ChatItem[], root: string, cwd: string, f: string): boolean {
-  const abs = resolve(root), full = JSON.stringify(join(abs, f)).slice(1, -1), bare = new RegExp(`(?:^|[\\s"':])(?:\\./)?${f.replace(".", "\\.")}(?![\\w.])`);
+  const want = join(resolve(root), f);
+  const paths = (raw: string) => [
+    ...[...raw.matchAll(/"file_path"\s*:\s*"((?:[^"\\]|\\.)*)"/g)].map((m) => { try { return JSON.parse(`"${m[1]}"`) as string; } catch { return ""; } }),
+    ...[...raw.matchAll(/\*\*\* (?:Update|Add|Delete) File: ([^\n\\"]+)/g)].map((m) => m[1].trim()),
+  ];
   const last = items.findLastIndex((it) => it.k === "user");
-  return items.slice(last + 1).some((it) => it.k === "tool" && FILE_TOOL.test(it.name) && !!it.input && (it.input.includes(full) || (resolve(cwd) === abs && bare.test(it.input))));
+  return items.slice(last + 1).some((it) => it.k === "tool" && FILE_TOOL.test(it.name) && !!it.input && paths(it.input).some((x) => !!x && resolve(cwd, x) === want));
 }
 
 // 막 만든 봇의 기억 = 만들 때 쓴 빈 틀 그대로
