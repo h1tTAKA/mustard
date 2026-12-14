@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { IconPlus, IconLayoutSidebarLeftExpand, IconLayoutSidebarLeftCollapse, IconLayoutSidebarRightExpand, IconLayoutSidebarRightCollapse } from "@tabler/icons-react";
 import { useT, useToast } from "@mustard/core";
 import { useFullscreen } from "@mustard/nunopi";
+import type { BotActivity } from "./useBotActivity";
 import BotSidebar, { type BotProject } from "./BotSidebar";
 import BotInfo from "./BotInfo";
 import BotItems from "./BotItems";
@@ -40,7 +41,7 @@ function trashOnce(p: string): Promise<{ ok: boolean }> | null {
 const TOGGLE = "flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-700 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-200";
 const LEFT_MIN = 560, RIGHT_MIN = 900;
 
-export default function BotHome({ modeSwitch, active, projects, onOpenProject }: { modeSwitch: ReactNode; active: boolean; projects: BotProject[]; onOpenProject: (key: string) => void }) {
+export default function BotHome({ modeSwitch, active, projects, onOpenProject, activity }: { modeSwitch: ReactNode; active: boolean; projects: BotProject[]; onOpenProject: (key: string) => void; activity?: BotActivity }) {
   const t = useT();
   const { bots, error, reload, op, trashLeft } = useBots(active);
   // 고른 봇 — 기억해 두고, 없어졌으면(빼기·다른 창) 맨 위 봇.
@@ -95,7 +96,10 @@ export default function BotHome({ modeSwitch, active, projects, onOpenProject }:
   };
   const openNew = () => setCreating(true);
   const group = groupSel ? groups.find((g) => g.id === groupSel) ?? null : null; // 지워졌으면(다른 창) 봇 화면으로
-  const left = <BotSidebar bots={bots} error={error} selected={group ? null : bot?.id ?? null} onSelect={pick} onNew={openNew} onImport={() => setPack("import")} onRetry={reload} projects={projects} onOpenProject={onOpenProject}
+  const lookId = active && !group ? bot?.id ?? null : null;
+  const look = activity?.look;
+  useEffect(() => { look?.(lookId); }, [look, lookId]); // #1470 보고 있는 봇 = 읽음
+  const left = <BotSidebar activity={activity} bots={bots} error={error} selected={group ? null : bot?.id ?? null} onSelect={pick} onNew={openNew} onImport={() => setPack("import")} onRetry={reload} projects={projects} onOpenProject={onOpenProject}
     groups={groups} selectedGroup={group?.id ?? null} onSelectGroup={setGroupSel} onNewGroup={(bots?.length ?? 0) >= 2 ? () => setNewGroup(true) : undefined} />;
   const center = group && bots ? <BotGroupChat key={group.id} groupId={group.id} bots={bots} /> : bot ? (
     <BotChat key={bot.id} bot={bot} view={view?.botId === bot.id ? view.chatId : null} onCloseView={() => setView(null)} prefill={prefill?.botId === bot.id ? prefill : undefined} onPrefillTaken={() => setPrefill(null)} /> // #1401 Home Chat
@@ -128,7 +132,7 @@ export default function BotHome({ modeSwitch, active, projects, onOpenProject }:
         : tab === "auto" ? <BotAutomations key={bot.id} botId={bot.id} active={active} onOpenChat={(chatId) => setView({ botId: bot.id, chatId })} />
         : tab === "chats" ? <BotChats key={bot.id} home={bot.home} active={active} current={view?.botId === bot.id ? view.chatId : null} onOpen={(chatId, isHome) => setView(isHome ? null : { botId: bot.id, chatId })} />
         : tab === "files" ? <BotFiles key={bot.id} botId={bot.id} home={bot.home} active={active} />
-        : <BotInfo bot={bot} onDelete={remove} onEdit={() => setEditing(bot.id)} onExport={() => setPack("export")} />}
+        : <BotInfo bot={bot} onDelete={remove} onEdit={() => setEditing(bot.id)} onExport={() => setPack("export")} muted={!!activity?.muted[bot.id]} onMute={activity ? () => activity.toggleMute(bot.id) : undefined} />}
     </>
   ) : error ? <BotInfo bot={null} onDelete={remove} onEdit={() => {}} /> : null; // 읽는 중·봇 없음엔 비움
   const fullscreen = useFullscreen(); // 신호등 자리 좌측 패딩(레포 헤더와 같은 규칙)

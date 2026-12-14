@@ -7,12 +7,12 @@ export type ChatItem =
   | { k: "user"; text: string; images?: string[] }
   | { k: "text"; text: string }
   | { k: "tool"; id: string; name: string; input?: string; result?: string; error?: boolean; images?: string[] }
-  | { k: "perm"; id: string; tool: string; input: string; state: "pending" | "allowed" | "denied" }
+  | { k: "perm"; id: string; tool: string; input: string; state: "pending" | "allowed" | "denied"; why?: string; kind?: "question" | "plan"; answers?: Record<string, string | string[]> } // why = 거절하며 적은 이유(#1465) · kind = AI가 묻는 질문·계획 승인(#1469), answers = 고른 답
   | { k: "done"; inTok?: number; outTok?: number; cost?: number; ms?: number; ctx?: number; win?: number } // ctx = 이번 턴 입력 전체(캐시 포함), win = 컨텍스트 창
   | { k: "error"; text: string }
   | { k: "stopped" }
   | { k: "bg"; text: string; state?: "failed" | "stopped" } // #1374 백그라운드 작업(서브 에이전트·명령) 끝 알림 — text = 작업 설명
-  | { k: "note"; title: string; text: string; at: number; tone?: "warn"; code?: "paused" | "permBusy" | "tidy" | "tidyOff" | "look" | "lookOff" | "reqIn" | "reqOut" | "reqStatus" | "offer" }; // offer = 새 봇 제안 카드(#1426, text = 제안 id) // req* = 봇끼리 요청(#1424): title = 상대 이름, text = 답·알림·실패 이유 // #1406 봇 자동화 결과 노트 — 사람만 보는 카드(봇은 다음 메시지 머리말로 받음). tidy = 기억 정리(#1412, text "합침,뺌"), look = 둘러보기 새 제안(#1414, text = 개수), *Off = 실패가 계속돼 꺼짐
+  | { k: "note"; title: string; text: string; at: number; tone?: "warn"; code?: "paused" | "permBusy" | "tidy" | "tidyOff" | "look" | "lookOff" | "reqIn" | "reqOut" | "reqStatus" | "offer" | "cont" | "hidden" }; // hidden = 보낸 글에서 숨은 문자를 뺌(#1465, text = 개수) // cont = 사용 한도가 풀리면 이어가기(#1467, text = 리셋 시각[:off|:sent]) // offer = 새 봇 제안 카드(#1426, text = 제안 id) // req* = 봇끼리 요청(#1424): title = 상대 이름, text = 답·알림·실패 이유 // #1406 봇 자동화 결과 노트 — 사람만 보는 카드(봇은 다음 메시지 머리말로 받음). tidy = 기억 정리(#1412, text "합침,뺌"), look = 둘러보기 새 제안(#1414, text = 개수), *Off = 실패가 계속돼 꺼짐
 
 export interface Timeline { items: ChatItem[]; streaming: string; busy: boolean; flushed?: number }
 export type SaveImage = (base64: string, mime: string) => string; // 저장하고 이미지 id(파일명)를 돌려줌

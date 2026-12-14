@@ -10,6 +10,8 @@ import { IconX, IconChevronRight, IconChevronDown, IconChevronUp, IconShieldQues
 import { useT, Markdown, useSetting, CHATKEYS, CHAT_DEFAULTS } from "@mustard/core";
 import type { ChatItem } from "@/lib/chat/chatTimeline";
 import { editDiffOf, type EditDiff } from "@/lib/chat/editDiff";
+import ChatAskCard from "@/components/workspace/ChatAskCard";
+import type { Answers } from "@/lib/chat/askQuestion";
 import ChatComposer, { P, post, type AppCommand, type Img, type Meta, type PROVIDERS } from "@/components/workspace/ChatComposer";
 
 function toolSummary(input?: string): string {
@@ -162,7 +164,7 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
     if (scrollOn) stick.current = true;
     setNote("");
     const r = await post("/api/chat/send", { root, id, text, images: images.map(({ base64, mime }) => ({ base64, mime })) });
-    if (!r?.ok && r?.error) setNote(r.error === "handed-off" ? t("achat.handedOff") : String(r.error));
+    if (!r?.ok && r?.error) setNote(r.error === "handed-off" ? t("achat.handedOff") : r.error === "hidden-only" ? t("achat.hiddenOnly") : String(r.error));
   }, [root, id, scrollOn, t]);
   // 일하는 중이면 대기열(⌘Enter면 바로) — 쉬게 되면 맨 앞 하나를 보냄
   const onSend = (text: string, images: Img[], immediate: boolean) => {
@@ -179,7 +181,11 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
     void sendNow(head.text, head.images).then(() => { setTimeout(() => { flushing.current = false; }, 15_000); }); // busy가 끝내 안 오면(보내기 실패) 15초 뒤 풀림
   }, [busy, paused, queue, items, sendNow]);
   const stop = () => { if (queue.length) setPaused(true); flushing.current = false; void post("/api/chat/stop", { root, id }); };
-  const answer = (permId: string, allow: boolean) => void post("/api/chat/answer", { root, id, permId, allow });
+  const [whyAt, setWhyAt] = useState({ perm: "", text: "" }); // #1465 거절 이유(선택) — 카드마다(다음 카드에 옛 글이 남지 않게)
+  const answerAsk = (permId: string, allow: boolean, why?: string, answers?: Answers, plan = false) => { // #1469 질문·계획 카드
+    void post("/api/chat/answer", { root, id, permId, allow, ...(why ? { why } : {}), ...(answers ? { answers } : {}) }).then((r) => { if (r?.ok && plan && allow && meta.mode === "plan") onMeta({ mode: "default" }); }); // 서버가 바꾼 모드를 칩에도(리뷰)
+  };
+  const answer = (permId: string, allow: boolean, withWhy = false) => { const w = withWhy && whyAt.perm === permId ? whyAt.text.trim() : ""; void post("/api/chat/answer", { root, id, permId, allow, ...(!allow && w ? { why: w } : {}) }); setWhyAt({ perm: "", text: "" }); }; // Esc는 이유 없이(리뷰)
   const setOptions = async (o: Partial<Pick<Meta, "provider" | "model" | "effort" | "mode">>) => {
     const r = await post("/api/chat/sessions", { root, op: "options", id, ...o, ...("effort" in o && o.effort === undefined ? { effort: null } : {}) });
     if (r?.ok && r.chat) onMeta(r.chat as Meta);
@@ -296,8 +302,10 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
       case "perm": return it.state === "pending" ? null : ( // 묻는 카드는 입력 카드 자리에, 답한 뒤엔 한 줄 기록만
         <div key={i} className="flex min-h-[26px] items-center gap-2 text-[13px] text-zinc-500 dark:text-zinc-400">
           <IconShieldQuestion size={16} stroke={1.6} className="shrink-0" aria-hidden />
-          <span className="shrink-0">{t(it.state === "allowed" ? "achat.allowed" : "achat.denied")}</span>
-          <span className="min-w-0 truncate font-mono text-[12px] text-zinc-400 dark:text-zinc-500">{it.tool} {toolSummary(it.input)}</span>
+          <span className="shrink-0">{t(it.kind === "question" ? (it.state === "allowed" ? "achat.askDone" : "achat.askSkipped") : it.kind === "plan" ? (it.state === "allowed" ? "achat.planOkDone" : "achat.planKept") : it.state === "allowed" ? "achat.allowed" : "achat.denied")}</span>
+          {it.kind === "question" ? it.answers && <span className="min-w-0 truncate text-[12px] text-zinc-500 dark:text-zinc-400" title={Object.entries(it.answers).map(([q, a]) => `${q} → ${[a].flat().join(", ")}`).join("\n")}>{Object.values(it.answers).map((a) => [a].flat().join(", ")).join(" · ")}</span>
+            : !it.kind && <span className="min-w-0 truncate font-mono text-[12px] text-zinc-400 dark:text-zinc-500">{it.tool} {toolSummary(it.input)}</span>}
+          {it.why && <span className="min-w-0 shrink truncate text-[12px] text-zinc-500 dark:text-zinc-400" title={it.why}>“{it.why}”</span>}
         </div>);
       case "done": return (
         <div key={i} className="-mt-2 text-[12.5px] tabular-nums text-zinc-400 dark:text-zinc-500">
@@ -310,7 +318,7 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
         <div key={i} className={`flex flex-col gap-1 rounded-lg border px-3 py-2 ${it.tone === "warn" ? "border-amber-500/30 bg-amber-500/[.06]" : "border-black/[.08] bg-zinc-50 dark:border-white/[.08] dark:bg-white/[.03]"}`}>
           <div className="flex min-w-0 items-center gap-1.5 text-[12px] text-zinc-500 dark:text-zinc-400">
             {it.code?.startsWith("req") ? <IconArrowForwardUp size={14} stroke={1.8} className={`shrink-0 ${it.tone === "warn" ? "text-amber-500" : ""}`} aria-hidden /> : <IconClockPlay size={14} stroke={1.8} className={`shrink-0 ${it.tone === "warn" ? "text-amber-500" : ""}`} aria-hidden />}
-            <span className="min-w-0 truncate font-medium text-zinc-700 dark:text-zinc-200">{it.code === "permBusy" ? t("achat.permBusyTitle") : it.code === "tidy" || it.code === "tidyOff" ? t("bots.tidy.title") : it.code === "look" || it.code === "lookOff" ? t("bots.look.title") : it.code === "reqIn" ? t("bots.req.in", { name: it.title }) : it.code === "reqOut" ? t("bots.req.out", { name: it.title }) : it.code === "reqStatus" ? t("bots.req.status", { name: it.title }) : it.title}</span>
+            <span className="min-w-0 truncate font-medium text-zinc-700 dark:text-zinc-200">{it.code === "permBusy" ? t("achat.permBusyTitle") : it.code === "cont" ? t("achat.contTitle") : it.code === "hidden" ? t("achat.hiddenTitle") : it.code === "tidy" || it.code === "tidyOff" ? t("bots.tidy.title") : it.code === "look" || it.code === "lookOff" ? t("bots.look.title") : it.code === "reqIn" ? t("bots.req.in", { name: it.title }) : it.code === "reqOut" ? t("bots.req.out", { name: it.title }) : it.code === "reqStatus" ? t("bots.req.status", { name: it.title }) : it.title}</span>
             <span className="shrink-0 tabular-nums">· {new Date(it.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span>
           </div>
           {it.code === "paused" ? <p className="text-[12.5px] text-zinc-600 dark:text-zinc-300">{t("bots.auto.pausedNote")}</p>
@@ -319,9 +327,17 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
             : it.code === "look" ? <p className="text-[12.5px] text-zinc-600 dark:text-zinc-300">{t("bots.look.note", { n: it.text })}</p>
             : it.code === "lookOff" ? <p className="text-[12.5px] text-zinc-600 dark:text-zinc-300">{t("bots.look.offNote", { why: it.text })}</p>
             : it.code === "permBusy" ? <p className="text-[12.5px] text-zinc-600 dark:text-zinc-300">{t("achat.permBusy", { tool: it.text })}</p>
+            : it.code === "cont" ? (() => { // #1467 사용 한도 뒤 이어가기 — 기다림이면 [안 함]
+              const [at, st] = it.text.split(":"), when = new Date(Number(at)).toLocaleString([], { month: "numeric", day: "numeric", hour: "numeric", minute: "2-digit" });
+              const waiting = !st && !(items ?? []).slice(i + 1).some((x) => x.k === "user");
+              return <div className="flex flex-wrap items-center gap-x-2 text-[12.5px] text-zinc-600 dark:text-zinc-300">
+                <span>{t(st === "off" ? "achat.contOff" : st === "sent" ? "achat.contSent" : waiting ? "achat.contAt" : "achat.contOff", { t: when })}</span>
+                {waiting && <button type="button" onClick={() => void post("/api/chat/sessions", { root, op: "cont-off", id })} className="rounded-md px-1.5 py-0.5 font-medium text-mustard-700 hover:bg-mustard-500/10 dark:text-mustard-300">{t("achat.contCancel")}</button>}
+              </div>; })()
+            : it.code === "hidden" ? <p className="text-[12.5px] text-zinc-600 dark:text-zinc-300">{t("achat.hidden", { n: it.text })}</p>
             : it.code === "reqOut" && !it.text && it.tone !== "warn" ? <p className="text-[12.5px] text-zinc-600 dark:text-zinc-300">{t("bots.req.quiet")}</p>
             : it.text && <div className="max-h-60 overflow-y-auto text-[13px] leading-relaxed text-zinc-700 [overflow-wrap:anywhere] dark:text-zinc-200">{it.tone === "warn" ? <span className="whitespace-pre-wrap">{t("bots.auto.failedNote", { why: it.text })}</span> : <Markdown>{it.text}</Markdown>}</div>}
-          {it.tone !== "warn" && it.code !== "tidy" && it.code !== "look" && it.code !== "permBusy" && <p className="text-[11px] text-zinc-400 dark:text-zinc-500">{t("bots.auto.noteHint")}</p>}
+          {it.tone !== "warn" && it.code !== "tidy" && it.code !== "look" && it.code !== "permBusy" && it.code !== "cont" && it.code !== "hidden" && <p className="text-[11px] text-zinc-400 dark:text-zinc-500">{t("bots.auto.noteHint")}</p>}
         </div>);
       case "stopped": return <div key={i} className="text-[12.5px] text-zinc-400 dark:text-zinc-500">{t("achat.stopped")}</div>;
       case "bg": return <div key={i} className="truncate text-[12.5px] text-zinc-400 dark:text-zinc-500">{t(it.state === "failed" ? "achat.bgFailed" : it.state === "stopped" ? "achat.bgStopped" : "achat.bgDone")}{it.text && ` · ${it.text}`}</div>;
@@ -409,14 +425,18 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
           </div>
         )}
         {/* 권한 묻기 — 입력 카드 자리에 카드로(답하면 타임라인엔 한 줄 기록). Esc = 거절 */}
-        {pendingPerm ? (
+        {pendingPerm?.kind ? <ChatAskCard key={pendingPerm.id} kind={pendingPerm.kind} input={pendingPerm.input} onAnswer={(allow, why, answers) => answerAsk(pendingPerm.id, allow, why, answers, pendingPerm.kind === "plan")} />
+        : pendingPerm ? (
           <div className="rounded-lg border border-black/[.11] bg-white px-4 py-3 shadow-xs dark:border-white/[.09] dark:bg-white/[.04]" tabIndex={-1}
             onKeyDown={(e) => { if (e.key === "Escape") answer(pendingPerm.id, false); }}>
             <div className="flex items-center gap-2 text-sm font-medium text-zinc-800 dark:text-zinc-100"><IconShieldQuestion size={16} stroke={1.6} className="text-mustard-600 dark:text-mustard-400" aria-hidden />{t("achat.permAsk", { tool: pendingPerm.tool })}</div>
             <code className="nunopi-scroll mt-2 block max-h-28 overflow-auto whitespace-pre-wrap break-all rounded-md bg-black/[.04] px-2.5 py-1.5 font-mono text-xs text-zinc-600 dark:bg-white/[.05] dark:text-zinc-300">{toolSummary(pendingPerm.input) || pendingPerm.input}</code>
             <div className="mt-3 flex gap-2">
               <button type="button" autoFocus onClick={() => answer(pendingPerm.id, true)} className="rounded-md bg-zinc-900 px-4 py-1.5 text-sm font-semibold text-white transition hover:bg-zinc-700 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-white">{t("achat.allow")}</button>
-              <button type="button" onClick={() => answer(pendingPerm.id, false)} className="rounded-md border border-black/[.11] px-4 py-1.5 text-sm font-semibold text-zinc-700 transition hover:bg-black/[.04] dark:border-white/[.12] dark:text-zinc-200 dark:hover:bg-white/[.06]">{t("achat.deny")} <span className="ml-1 text-xs font-normal text-zinc-400">Esc</span></button>
+              <input value={whyAt.perm === pendingPerm.id ? whyAt.text : ""} onChange={(e) => setWhyAt({ perm: pendingPerm.id, text: e.target.value })} placeholder={t("achat.denyWhy")} aria-label={t("achat.denyWhy")}
+                onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing && whyAt.perm === pendingPerm.id && whyAt.text.trim()) { e.preventDefault(); answer(pendingPerm.id, false, true); } }}
+                className="min-w-0 flex-1 rounded-md border border-black/[.11] bg-transparent px-2.5 py-1.5 text-sm text-zinc-800 outline-none placeholder:text-zinc-400 focus:border-mustard-500/60 dark:border-white/[.12] dark:text-zinc-100" />
+              <button type="button" onClick={() => answer(pendingPerm.id, false, true)} className="rounded-md border border-black/[.11] px-4 py-1.5 text-sm font-semibold text-zinc-700 transition hover:bg-black/[.04] dark:border-white/[.12] dark:text-zinc-200 dark:hover:bg-white/[.06]">{t("achat.deny")} <span className="ml-1 text-xs font-normal text-zinc-400">Esc</span></button>
             </div>
           </div>
         ) : composer}

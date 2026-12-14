@@ -81,13 +81,13 @@ export const HOOK_SRC = `// Mustard Crew PreToolUse 훅(#1100) — 자동 생성
 const arg = (k) => (process.argv.find((a) => a.startsWith("--" + k + "=")) || "").slice(k.length + 3);
 let raw = ""; process.stdin.on("data", (c) => (raw += c));
 process.stdin.on("end", async () => {
-  const out = (d, why) => { console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: d, ...(why ? { permissionDecisionReason: why } : {}) } })); process.exit(0); };
+  const out = (d, why, upd) => { console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: d, ...(why ? { permissionDecisionReason: why } : {}), ...(d === "allow" && upd && typeof upd === "object" ? { updatedInput: upd } : {}) } })); process.exit(0); };
   try {
     const input = raw.trim() ? JSON.parse(raw) : {};
     const r = await fetch(arg("url") + "/api/crew/permission", { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ run: arg("run"), token: arg("token"), tool_name: input.tool_name, tool_input: input.tool_input }), signal: AbortSignal.timeout(900000) });
     const j = await r.json();
-    out(j.decision === "allow" ? "allow" : "deny", j.decision === "allow" ? "" : (j.reason || "Denied by Mustard Crew policy or the user"));
+    out(j.decision === "allow" ? "allow" : "deny", j.decision === "allow" ? "" : (j.reason || "Denied by Mustard Crew policy or the user"), j.updatedInput); // updatedInput = 채팅 질문 답(#1469)
   } catch (e) { out("deny", "Mustard unreachable: " + (e && e.message)); }
 });
 `;
