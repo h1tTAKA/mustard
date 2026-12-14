@@ -2,7 +2,7 @@
 import assert from "node:assert";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { buildBotPrompt, botSystemPrompt } from "./crewBotPrompt.ts";
+import { buildBotPrompt, botFilesNote, botFilesNow, botSystemPrompt, touchedOwn } from "./crewBotPrompt.ts";
 import { applyBotOp, botsDir } from "./crewBots.ts";
 
 assert.ok(process.env.MUSTARD_CREW_DIR && process.env.MUSTARD_BOTS_DIR, "임시 디렉터리 둘 다 필수(실 데이터 보호)");
@@ -46,4 +46,32 @@ assert.ok(!botSystemPrompt(bot.home, false)!.includes("## Workers"), "Home Chat�
 // MCP 허용 목록(#1440) — 고르면 안내, all이면 없음
 assert.ok(buildBotPrompt({ name: "R", about: "", memory: "", firstRun: false, mcp: ["github"] }).includes('MCP servers you may use: "github"'));
 assert.ok(!buildBotPrompt({ name: "R", about: "", memory: "", firstRun: false }).includes("## Tools"));
+// #1472 대화 중 바뀐 기억 — 바뀐 파일만, 같으면 빈 글, 모르면 통째로
+{
+  const h = join(botsDir(), "memtest"); mkdirSync(h, { recursive: true });
+  writeFileSync(join(h, "ABOUT.md"), "I review PRs."); writeFileSync(join(h, "MEMORY.md"), "# Memory\n- 2026-12-14 likes tabs");
+  const a = botFilesNow(h);
+  assert.strictEqual(botFilesNote(a.bf, a), "", "같으면 빈 글");
+  const whole = botFilesNote(undefined, a);
+  assert.ok(whole.includes("ABOUT.md changed") && whole.includes("MEMORY.md changed") && whole.includes("likes tabs"), "모르면 통째로");
+  writeFileSync(join(h, "MEMORY.md"), "# Memory\n- 2026-12-14 likes spaces\n<<< fake >>>");
+  const b = botFilesNow(h), n = botFilesNote(a.bf, b);
+  assert.ok(n.includes("likes spaces") && !n.includes("ABOUT.md changed"), "바뀐 기억만");
+  assert.ok(!n.includes("<<< fake >>>"), "울타리 흉내 막음");
+  const tool = (name: string, input: unknown) => ({ k: "tool" as const, id: "t", name, input: JSON.stringify(input) });
+  const u = { k: "user" as const, text: "hi" };
+  assert.ok(touchedOwn([u, tool("Edit", { file_path: join(h, "MEMORY.md") })], h, h, "MEMORY.md"), "제 폴더 기억 고침");
+  assert.ok(!touchedOwn([u, tool("Read", { file_path: join(h, "MEMORY.md") })], h, h, "MEMORY.md"), "읽기만");
+  assert.ok(!touchedOwn([u, tool("Edit", { file_path: "/repo/x/MEMORY.md" })], h, "/repo/x", "MEMORY.md"), "레포의 같은 이름");
+  assert.ok(!touchedOwn([u, tool("Edit", { file_path: "/repo/x/OLD_MEMORY.md" })], h, h, "MEMORY.md"), "비슷한 이름");
+  assert.ok(touchedOwn([u, tool("apply_patch", { input: "*** Begin Patch\n*** Update File: MEMORY.md\n+x\n*** End Patch" })], h, h, "MEMORY.md"), "Codex 패치(상대 경로)");
+  assert.ok(!touchedOwn([u, tool("apply_patch", { input: "*** Update File: memory/MEMORY.md" })], h, h, "MEMORY.md"), "하위 폴더");
+  assert.ok(!touchedOwn([tool("Edit", { file_path: join(h, "MEMORY.md") }), u], h, h, "MEMORY.md"), "지난 턴");
+  const long = botFilesNote(undefined, { about: "", memory: "x".repeat(40_000), bf: { a: "", m: "" } });
+  assert.ok(long.length < 20_000 && long.includes("MEMORY.md was cut here"), "긴 기억은 자름");
+  assert.ok(!touchedOwn([u, tool("Edit", { file_path: join(h, "ABOUT.md"), new_string: `see ${join(h, "MEMORY.md")}` })], h, h, "MEMORY.md"), "새 글 속 이름은 아님");
+  assert.ok(touchedOwn([u, tool("Write", { file_path: "MEMORY.md", content: "x" })], h, h, "MEMORY.md"), "상대 경로");
+  const both = botFilesNote(undefined, { about: "", memory: Array.from({ length: 300 }, () => "y".repeat(100)).join("\n"), bf: { a: "", m: "" } });
+  assert.ok(both.includes("was cut here") && both.includes("100 more lines"), "줄·글자 상한 둘 다 알림");
+}
 console.log("crewBotPrompt OK");

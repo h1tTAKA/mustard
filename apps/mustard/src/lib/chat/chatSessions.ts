@@ -21,7 +21,7 @@ import { applyEvent, itemsFromClaudeTranscript, takeCursor, type ChatItem, type 
 import { projectDirFor } from "@/lib/subagents";
 import { observeChat } from "./chatNarrate";
 import { ASK_MAX, askTooBig, parseQuestions, pickAnswers, type Answers } from "@/lib/chat/askQuestion";
-import { botSystemPrompt, isBotHome } from "@/lib/crew/crewBotPrompt";
+import { botFilesNote, botFilesNow, botSystemPrompt, isBotHome, touchedOwn, type BotFiles } from "@/lib/crew/crewBotPrompt";
 import { takeResultHeader } from "@/lib/crew/crewBotAutomations";
 import { searchIn } from "./chatSearch";
 import { takeRequestHeader } from "@/lib/crew/crewBotRequests";
@@ -49,6 +49,7 @@ interface Chat {
   model?: string; effort?: number; mode: ChatMode; archived?: boolean;
   sid?: string; cc?: string; token: string; tl: Timeline; // cc = Claude CLI 대화 id(init 이벤트) — 재시작 뒤 --resume
   bg?: number;
+  bf?: BotFiles; // #1472 봇 대화가 가진 ABOUT.md·MEMORY.md 지문 — 바뀌면 다음 메시지 앞에 실음
   idleAt?: number; // #1453 마지막으로 쉬게 된 때(읽은 때 포함) — 끝 줄 없이 오래 쉬면 세션이 죽은 것(자동화·요청이 6시간 막히지 않게)
   replaying?: number; // #1358(겹친 구독이 서로의 표시를 지우지 않게 숫자) 다시 붙어 지난 이벤트를 받는 중 — 그 작업은 캐치업 백필(CLI 기록)이 해설하므로 실시간 해설은 건너뜀(두 번 해설 방지)
   cur?: number; // #1358 마지막으로 접은 SNA 이벤트 번호(cursor) — 앱이 꺼진 동안 쌓인 것을 다시 열 때 이 뒤부터 받아 채움
@@ -96,7 +97,7 @@ function persist(c: Chat, now = false) {
     const d = rootDir(c.root); mkdirSync(d, { recursive: true });
     const f = join(d, `${c.id}.json`);
     try { rmSync(`${f}.tmp`, { force: true }); } catch { /* 넘김 — 아래 chmod가 막음 */ } // 옛 빌드가 남긴 .tmp(0644)에 이어 쓰지 않게 — 새로 만들어야 0600이 붙음(리뷰)
-    writeFileSync(`${f}.tmp`, JSON.stringify({ id: c.id, root: c.root, cwd: c.cwd, provider: c.provider, model: c.model, effort: c.effort, mode: c.mode, archived: c.archived, title: c.title, createdAt: c.createdAt, updatedAt: c.updatedAt, sid: c.sid, cc: c.cc, cur: c.cur, token: c.token, handedOff: c.handedOff, ...(c.origin ? { origin: c.origin } : {}), ...(c.declinedSending?.size || c.declined?.length ? { declined: [...[...(c.declinedSending ?? [])].flat(), ...(c.declined ?? [])] } : {}), items: c.tl.items }), { mode: 0o600 });
+    writeFileSync(`${f}.tmp`, JSON.stringify({ id: c.id, root: c.root, cwd: c.cwd, provider: c.provider, model: c.model, effort: c.effort, mode: c.mode, archived: c.archived, title: c.title, createdAt: c.createdAt, updatedAt: c.updatedAt, sid: c.sid, cc: c.cc, cur: c.cur, token: c.token, bf: c.bf, handedOff: c.handedOff, ...(c.origin ? { origin: c.origin } : {}), ...(c.declinedSending?.size || c.declined?.length ? { declined: [...[...(c.declinedSending ?? [])].flat(), ...(c.declined ?? [])] } : {}), items: c.tl.items }), { mode: 0o600 });
     renameSync(`${f}.tmp`, f);
     try { chmodSync(f, 0o600); } catch { /* ignore */ } // 옛 빌드가 남긴 .tmp를 이어 받았어도 0600(토큰이 들어 있음, 리뷰)
   };
@@ -116,7 +117,7 @@ function load(root: string) {
       if (!ID_RE.test(j.id) || g.chats.has(j.id)) continue;
       // #1358 앱이 꺼진 동안 기다리던 권한 카드는 뺌 — 에이전트가 아직 기다리면 다시 물어 새 카드가 뜸(Claude 훅 재시도·Codex 대기 권한), 끝났으면 의미 없음
       const items = (Array.isArray(j.items) ? j.items : []).filter((it: ChatItem) => !(it.k === "perm" && it.state === "pending"));
-      g.chats.set(j.id, { id: j.id, root, cwd: j.cwd || root, provider: asProvider(j.provider), model: typeof j.model === "string" ? j.model : undefined, effort: typeof j.effort === "number" ? j.effort : undefined, mode: asMode(j.mode), archived: !!j.archived, title: String(j.title ?? ""), createdAt: Number(j.createdAt) || 0, updatedAt: Number(j.updatedAt) || Number(j.createdAt) || 0, sid: j.sid, cc: typeof j.cc === "string" ? j.cc : undefined, cur: Number.isInteger(j.cur) ? j.cur : undefined, token: typeof j.token === "string" && /^[a-f0-9-]{36}$/.test(j.token) ? j.token : randomUUID() /* #1358 앱이 꺼진 동안 살아 있던 claude의 훅이 같은 토큰으로 들어옴 — 매번 새로 만들면 "unknown chat"으로 전부 거부 */, pending: new Map(), handedOff: !!j.handedOff, ...(j.origin === "automation" || j.origin === "look" || j.origin === "repo" || j.origin === "request" || j.origin === "slack" ? { origin: j.origin as ChatOrigin } : {}), tl: { items, streaming: "", busy: false }, ...(j.sid ? {} : { idleAt: Date.now() }) }); // 세션이 있던 채팅은 다시 붙어 본 뒤에 쉰 때를 정함(SNA가 늦게 떠도 살아 있는 실행을 죽었다고 하지 않게, 리뷰)
+      g.chats.set(j.id, { id: j.id, root, cwd: j.cwd || root, provider: asProvider(j.provider), model: typeof j.model === "string" ? j.model : undefined, effort: typeof j.effort === "number" ? j.effort : undefined, bf: typeof j.bf?.a === "string" && typeof j.bf?.m === "string" ? { a: j.bf.a, m: j.bf.m } : undefined, mode: asMode(j.mode), archived: !!j.archived, title: String(j.title ?? ""), createdAt: Number(j.createdAt) || 0, updatedAt: Number(j.updatedAt) || Number(j.createdAt) || 0, sid: j.sid, cc: typeof j.cc === "string" ? j.cc : undefined, cur: Number.isInteger(j.cur) ? j.cur : undefined, token: typeof j.token === "string" && /^[a-f0-9-]{36}$/.test(j.token) ? j.token : randomUUID() /* #1358 앱이 꺼진 동안 살아 있던 claude의 훅이 같은 토큰으로 들어옴 — 매번 새로 만들면 "unknown chat"으로 전부 거부 */, pending: new Map(), handedOff: !!j.handedOff, ...(j.origin === "automation" || j.origin === "look" || j.origin === "repo" || j.origin === "request" || j.origin === "slack" ? { origin: j.origin as ChatOrigin } : {}), tl: { items, streaming: "", busy: false }, ...(j.sid ? {} : { idleAt: Date.now() }) }); // 세션이 있던 채팅은 다시 붙어 본 뒤에 쉰 때를 정함(SNA가 늦게 떠도 살아 있는 실행을 죽었다고 하지 않게, 리뷰)
       if (Array.isArray(j.declined)) g.chats.get(j.id)!.declined = j.declined.filter((x: unknown): x is string => typeof x === "string"); // 앱을 다시 켜도 거절 이유 유지(리뷰)
       if (j.sid) g.bySid.set(j.sid, j.id);
     } catch { /* 깨진 파일은 건너뜀 */ }
@@ -395,7 +396,7 @@ async function wireOnce() {
     if ((!c.replaying || !BACKFILLED.has(c.provider)) && !isBotHome(c.root)) observeChat(c.id, c.cwd, AGENT_ID[c.provider], ev); // 캐치업 실시간 해설(터미널과 같은 narrate). 다시 붙어 받은 지난 이벤트는 백필이 CLI 기록을 읽는 AI만 건너뜀(리뷰)
     for (const i of r.changed) emit(c.id, { type: "item", i, item: c.tl.items[i] });
     if (r.delta) emit(c.id, { type: "delta", streaming: c.tl.streaming });
-    if (wasBusy !== c.tl.busy) { if (!c.tl.busy) c.idleAt = Date.now(); emit(c.id, { type: "busy", busy: c.tl.busy }); }
+    if (wasBusy !== c.tl.busy) { if (!c.tl.busy) { c.idleAt = Date.now(); ownFiles(c); } emit(c.id, { type: "busy", busy: c.tl.busy }); }
     if (wasBusy && !c.tl.busy && !c.origin) limitCut(c); // #1467 사람이 모는 채팅만(봇 실행 대화는 자동화가 다시 돌림)
     if (r.changed.length) persist(c);
   });
@@ -543,6 +544,18 @@ function findChat(id: string): Chat | undefined {
 
 const safeOrigin = (o: string) => (/^http:\/\/(127\.0\.0\.1|localhost):\d{2,5}$/.test(o) ? o : `http://127.0.0.1:${Number(process.env.PORT) || 59720}`);
 
+// #1472 봇이 이번 턴에 스스로 고친 ABOUT.md·MEMORY.md는 가진 것으로(다음 메시지에 자기 글을 다시 싣지 않게).
+// 고친 것 = 파일 고치기 도구가 그 봇 폴더의 그 파일을 가리킴(다른 봇·다른 폴더의 같은 이름은 아님).
+// 한계: 턴이 끝날 때 디스크를 읽음 — 그 턴 동안 바깥에서도 같은 파일을 바꿨으면 그 바뀜은 못 알림. 셸 명령으로 고친 건 못 알아봐 다음 메시지에 한 번 더 실림(손해 없음).
+function ownFiles(c: Chat) {
+  if (!c.bf || !isBotHome(c.root)) return;
+  const touched = (f: string) => touchedOwn(c.tl.items, c.root, c.cwd, f);
+  const a = touched("ABOUT.md"), m = touched("MEMORY.md");
+  if (!a && !m) return;
+  const now = botFilesNow(c.root).bf;
+  c.bf = { a: a ? now.a : c.bf.a, m: m ? now.m : c.bf.m };
+  persist(c);
+}
 // 살아 있는 에이전트 확보 — 없으면(첫 보내기·앱 재시작 뒤) SNA 세션을 만들거나 저장된 대화로 이어 시작.
 function ensureAgent(c: Chat, origin: string): Promise<void> {
   c.starting ??= ensureAgentOnce(c, origin).finally(() => { c.starting = undefined; }); // 겹친 보내기는 같은 시작을 기다림(리뷰)
@@ -555,7 +568,8 @@ async function ensureAgentOnce(c: Chat, origin: string) {
   // #1401 봇 대화(root = 봇 폴더) — 시작 때마다 정체성·기억을 새로 읽어 지시문으로 덧붙임. 봇 답이 아직 없으면 첫 실행 규칙도.
   // 한계: 대화 중 바뀐 기억은 다음 시작(새 대화·앱 재시작)부터. 생각 강도 바꾸기(restart)는 SNA가 시작 설정을 이어 받는다고 봄(직접 확인 안 함).
   // 첫 실행 규칙은 사람과의 첫 대화에만 — 자동화 실행 대화엔 안 붙임, 노트(#1406)는 봇 답이 아님
-  const system = isBotHome(c.root) ? botSystemPrompt(c.root, !c.origin && c.tl.items.every((i) => i.k === "user" || i.k === "note"), c.cwd) : undefined;
+  const files = isBotHome(c.root) ? botFilesNow(c.root) : null; // #1472 지시문과 지문을 같은 한 번 읽기로(사이에 바뀐 걸 놓치지 않게, 리뷰)
+  const system = files ? botSystemPrompt(c.root, !c.origin && c.tl.items.every((i) => i.k === "user" || i.k === "note"), c.cwd, files) : undefined;
   const config = {
     provider: c.provider, model: c.model || defaultModel(c.provider), cwd: c.cwd,
     ...(system ? { appendSystemPrompt: system } : {}),
@@ -575,6 +589,7 @@ async function ensureAgentOnce(c: Chat, origin: string) {
   }
   // 앱 재시작 뒤(에이전트 없음) — 새 SNA 세션. Claude는 CLI 대화 id로 이어 시작(--resume, 실측: SNA resume은 맥락이 안 이어짐).
   // 한계: Claude 말고는 이어 시작이 없어 맥락이 처음부터(화면 기록은 남음).
+  if (files) c.bf = files.bf; // 새 세션 지시문에 이 파일이 들어감(생각 강도 restart는 대화를 이어 가므로 그대로 둠)
   const { sessionId } = await sna.sessions.create({ label: `chat:${c.title.slice(0, 40) || c.id.slice(0, 8)}`, cwd: c.cwd, meta: { mustardChat: true, root: c.root, chatId: c.id } });
   c.sid = sessionId; c.cur = undefined; g.bySid.set(sessionId, c.id); // 새 세션은 이벤트 번호가 처음부터
   persist(c, true);
@@ -609,8 +624,11 @@ export async function sendChat(root: string, id: string, text: string, images: {
       pre = hs.length ? { text: stripHidden(hs.map((h) => h.text).join("")).text, mark: () => hs.forEach((h) => h.mark()), release: () => hs.forEach((h) => h.release()) } : null;
     }
     await ensureAgent(c, origin);
+    const files = isBotHome(c.root) ? botFilesNow(c.root) : null; // #1472 대화 중 바뀐 기억·정체성(시작 직후면 같아서 빈 글)
+    const note = files ? botFilesNote(c.bf, files) : "";
     const dec = taken.length ? `[Mustard: the user declined ${taken.length === 1 ? "an action" : "actions"} and said:]\n${taken.join("\n")}\n\n` : ""; // #1465
-    await (await getSnaClient()).agent.send(c.sid!, dec + (pre?.text ?? "") + (text || "(image)"), images.length ? { images: images.map((im) => ({ base64: im.base64, mimeType: im.mime })) } : undefined);
+    await (await getSnaClient()).agent.send(c.sid!, note + dec + (pre?.text ?? "") + (text || "(image)"), images.length ? { images: images.map((im) => ({ base64: im.base64, mimeType: im.mime })) } : undefined);
+    if (files && note) { c.bf = files.bf; persist(c); }
     if (taken.length) { c.declinedSending?.delete(taken); persist(c); }
     pre?.mark(); // 보낸 뒤에만 "보냄" — 보내기가 실패하면 다음 메시지에 다시 실림(리뷰)
     return { ok: true };
