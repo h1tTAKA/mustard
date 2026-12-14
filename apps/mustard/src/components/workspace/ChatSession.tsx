@@ -36,8 +36,10 @@ type Queued = { id: number; text: string; images: Img[] };
 type Stash = { queue: Queued[]; paused: boolean; text: string; images: Img[]; scroll: number | null };
 const stashes = new Map<string, Stash>();
 const stashOf = (id: string): Stash => stashes.get(id) ?? { queue: [], paused: false, text: "", images: [], scroll: null };
-export const dropStash = (id: string) => { stashes.delete(id); }; // 탭을 닫으면(리뷰)
-const stash = (id: string, p: Partial<Stash>) => { // 들고 있을 게 없으면 지움(닫은 채팅이 쌓이지 않게, 리뷰)
+const dropped = new Set<string>(); // 닫거나 지운 채팅 — 그 뒤 떠날 때 뒷정리(스크롤 적기)가 다시 만들지 않게(리뷰)
+export const dropStash = (id: string) => { stashes.delete(id); dropped.add(id); }; // 탭을 닫거나 지우면(리뷰)
+const stash = (id: string, p: Partial<Stash>) => {
+  if (dropped.has(id)) return; // 들고 있을 게 없으면 지움(닫은 채팅이 쌓이지 않게, 리뷰)
   const n = { ...stashOf(id), ...p };
   if (!n.queue.length && !n.text && !n.images.length && n.scroll == null) stashes.delete(id); else stashes.set(id, n);
 };
@@ -91,6 +93,7 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
   const [now, setNow] = useState(0);
   const [open, setOpen] = useState<Set<string>>(new Set());
   const [atBottom, setAtBottom] = useState(true);
+  useEffect(() => { dropped.delete(id); }, [id]); // 기록에서 다시 연 채팅은 다시 보관(맨 앞 효과라 아래 보관보다 먼저)
   const [queue, setQueue] = useState<Queued[]>(() => stashOf(meta.id).queue);
   const [paused, setPaused] = useState(() => stashOf(meta.id).paused); // 멈춤 뒤 대기열 붙잡음(#1451)
   useEffect(() => { stash(id, { queue, paused: paused && queue.length > 0 }); }, [id, queue, paused]);

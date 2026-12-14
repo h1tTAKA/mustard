@@ -177,6 +177,7 @@ function HistoryPanel({ root, openIds, onOpen, onClose, onImported, onDeleted, c
   const del = async (c: Meta) => {
     if (!(await confirmDelete())) return;
     await post("/api/chat/sessions", { root, op: "delete", id: c.id });
+    dropStash(c.id);
     setChats((p) => (p ?? []).filter((x) => x.id !== c.id)); onDeleted(c.id);
   };
   const imp = async (cc: string) => {
