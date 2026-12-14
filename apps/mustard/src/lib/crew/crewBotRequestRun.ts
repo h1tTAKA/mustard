@@ -48,7 +48,8 @@ export async function sendAndStart(o: Parameters<typeof sendRequest>[0], now = D
 type Waiting = { bot: string; channel: string; thread: string; user: string; text: string };
 const waitFile = () => join(botsDir(), ".slack-waiting.json");
 const readWaiting = (): Waiting[] => { try { const v = existsSync(waitFile()) ? JSON.parse(readFileSync(waitFile(), "utf8")) : []; return Array.isArray(v) ? v : []; } catch { return []; } };
-const writeWaiting = (w: Waiting[]) => { const f = waitFile(); writeFileSync(`${f}.tmp`, JSON.stringify(w)); renameSync(`${f}.tmp`, f); };
+// 한계: 잠금 없음 — 같은 봇 폴더를 두 앱(개발·설치본)이 동시에 돌리면 줄이 엇갈릴 수 있음(보낼 함·스케줄러도 같은 전제). 임시 파일만 프로세스마다 따로.
+const writeWaiting = (w: Waiting[]) => { const f = waitFile(), t = `${f}.${process.pid}.tmp`; writeFileSync(t, JSON.stringify(w)); renameSync(t, f); };
 const sameThread = (r: Request, channel: string, thread: string) => "slack" in r.from && r.from.channel === channel && r.from.thread === thread;
 export function slackBusy(bot: string, channel: string, thread: string): boolean {
   return listRequests(bot).some((x) => x.status === "running" && sameThread(x, channel, thread));
@@ -76,10 +77,13 @@ const working = new Set<string>(); // 작업 중 한 줄을 이미 올린 요청
 export function tickRequests(bot: Bot, now = Date.now()) {
   let items: Request[];
   try { items = listRequests(bot.id); } catch { return; }
+  // 줄은 있는데 그 스레드에 돌고 있는 요청이 없으면(끝나며 넘기기 전에 앱이 꺼짐 등) 여기서 다음을 보냄(리뷰)
+  for (const w of readWaiting()) if (w.bot === bot.id && !items.some((r) => r.status === "running" && sameThread(r, w.channel, w.thread))) { slackNext(bot.id, w.channel, w.thread); break; } // 한 tick에 하나(다음 tick이 이어 감)
   for (const r of items) {
     if (r.status !== "running") continue;
     const e = runEnd(botHome(bot.id), r.chatId, r.at, now);
     if (e.s === "wait") {
+      // (아래) 줄 선 질문은 앞 요청이 끝날 때 보냄
       if ("slack" in r.from && now - r.at > SLACK_WORKING_MS && !working.has(r.id)) { working.add(r.id); queueOut(r.from.channel, r.from.thread, `(${bot.name || bot.id} is working on it…)`, now); } // #1475 오래 걸리면 스레드에 한 줄
       continue;
     }
