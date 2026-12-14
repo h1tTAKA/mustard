@@ -34,7 +34,7 @@ export function limitResetAt(text: string, now: number): number | null | undefin
   const s = text.trim();
   // 한도 줄은 짧고, 다음 줄이 있으면 요금제 안내(/upgrade 등)뿐 — 짧은 답 첫 줄에 인용된 줄로 오인하지 않게(리뷰)
   const lines = s.split("\n").map((l) => l.trim()).filter(Boolean);
-  if (s.length > 300 || lines.slice(1).some((l) => !/\/(upgrade|extra-usage|login)\b|\b(usage|limit|plan)\b/i.test(l))) return undefined;
+  if (s.length > 300 || lines.slice(1).some((l) => !/^\/(upgrade|extra-usage|login)\b/i.test(l))) return undefined;
   const ok = (at: number | null | undefined) => (at && at > now - DAY && at < now + 8 * DAY ? at : null);
   const legacy = LEGACY.exec(s)?.[1];
   if (legacy) return ok(Number(legacy) * 1000);

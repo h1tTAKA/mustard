@@ -18,4 +18,5 @@ assert.ok(typeof limitResetAt("You've hit your limit · resets 3pm", now) === "n
 assert.strictEqual(limitResetAt("You've hit your limit · resets 3pm (Asia/Seoul)\n\nHere is why that happens and how to avoid it in your scripts…", now), undefined, "긴 답 앞머리 인용");
 assert.strictEqual(limitResetAt("You've hit your limit · resets 3pm (Asia/Seoul)\nThat's the message format.", now), undefined, "짧은 답 첫 줄 인용");
 assert.ok(typeof limitResetAt("You've hit your limit · resets 3pm (Asia/Seoul)\n/upgrade to increase your usage limit.", now) === "number", "요금제 안내 줄은 괜찮음");
+assert.strictEqual(limitResetAt("You've hit your limit · resets 3pm (Asia/Seoul)\nThat's the limit message.", now), undefined, "한도 낱말이 든 설명 줄");
 console.log("usageLimit ok");
