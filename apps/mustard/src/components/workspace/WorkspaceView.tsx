@@ -755,7 +755,7 @@ export default function WorkspaceView({ path, active = true, agentWorking = fals
         {activeTab?.kind === "diff"
           ? <DiffPane key={activeCode} root={path} hash={activeTab.hash} file={activeTab.file} worktree={activeTab.worktree} pr={activeTab.pr} providerId={providerId} providerSettings={providerSettings} />
           : activeTab?.kind === "file"
-            ? <CodePane key={jump?.key === activeCode ? `${activeCode}@${jump.line}` : activeCode} root={path} file={activeTab.file} line={jump?.key === activeCode ? jump.line : undefined} />
+            ? <CodePane key={activeCode} root={path} file={activeTab.file} line={jump?.key === activeCode ? jump.line : undefined} />
             : null}
       </div>
     </div>

@@ -66,11 +66,12 @@ export default function CodePane({ root, file, line }: { root: string; file: str
   // #1324 React 19는 렌더마다 새 {__html} 객체면 innerHTML을 다시 넣음 → 워크스페이스가 1초마다 다시 그려질 때 코드 DOM이 갈려 ⌘A·드래그 선택이 풀림. 같은 html이면 같은 객체.
   const inner = useMemo(() => ({ __html: html }), [html]);
   const boxRef = useRef<HTMLDivElement>(null);
+  const scrolledRef = useRef<number | null>(null); // 이미 스크롤한 줄 — 테마·공백 표시로 다시 칠할 땐 표시만(리뷰 #1459: 읽던 자리에서 그 줄로 다시 튐)
   useEffect(() => {
     if (!html || !line || line < 1) return;
     const el = boxRef.current?.querySelectorAll<HTMLElement>(".line")[line - 1];
     if (!el) return;
-    el.scrollIntoView({ block: "center" });
+    if (scrolledRef.current !== line) { scrolledRef.current = line; el.scrollIntoView({ block: "center" }); }
     el.classList.add("code-line-focus");
     return () => el.classList.remove("code-line-focus");
   }, [html, line]);
