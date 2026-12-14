@@ -176,6 +176,7 @@ contextBridge.exposeInMainWorld("nunopiDesktop", {
     onOpenGrant: (cb) => { const h = (_e, p) => cb(p); ipcRenderer.on("browser:open-grant", h); return () => ipcRenderer.removeListener("browser:open-grant", h); },
     capture: (guestId, rect) => ipcRenderer.invoke("browser:capture", { guestId, rect }), // #1037 요소 스크린샷 → 임시 PNG 경로
     onKey: (cb) => { const h = (_e, k) => cb(k); ipcRenderer.on("browser:key", h); return () => ipcRenderer.removeListener("browser:key", h); },
+    onFind: (cb) => { const h = (_e, v) => cb(v); ipcRenderer.on("browser:find", h); return () => ipcRenderer.removeListener("browser:find", h); }, // #1457 웹뷰 안 ⌘F
   },
   daemon: { // #1036 옛 터미널 데몬 감지·재시작
     status: () => ipcRenderer.invoke("daemon:status"),

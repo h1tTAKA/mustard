@@ -4,7 +4,7 @@
 // <webview>는 React 속성 대신 직접 만든다 — allowpopups·partition은 붙기 전에 있어야 하고, src를 React가 바꾸면 매번 새로 이동해서.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { WebviewTag } from "electron";
-import { IconArrowLeft, IconArrowRight, IconRefresh, IconX, IconCode, IconAppWindow, IconWorld, IconArrowsMinimize, IconPlus, IconPointer, IconLoader2, IconChevronDown, IconChevronUp, IconPencil, IconTrash, IconSend, IconCornerDownLeft } from "@tabler/icons-react";
+import { IconArrowLeft, IconArrowRight, IconRefresh, IconX, IconCode, IconAppWindow, IconWorld, IconArrowsMinimize, IconPlus, IconPointer, IconLoader2, IconChevronDown, IconChevronUp, IconPencil, IconTrash, IconSend, IconCornerDownLeft, IconSearch } from "@tabler/icons-react";
 import { useT, useSetting, appChords, SHORTCUT_OVERRIDES_KEY, type ShortcutOverrides, getSetting, BROWSER_KEYS, BROWSER_DEFAULTS, browserTarget, normalizeBrowserUrl } from "@mustard/core";
 import { PICK_SCRIPT, PICK_CANCEL, type PickedElement } from "@/lib/browser/pickScript";
 import { formatPickBatch, type PickNote } from "@/lib/browser/feedback";
@@ -107,6 +107,12 @@ function BrowserPage({ repo, url, initialDevtools, visible, ports, onUrlChange, 
   const [notesOpen, setNotesOpen] = useState(false);
   const [editNote, setEditNote] = useState<{ id: number; text: string } | null>(null);
   const [domTick, setDomTick] = useState(0); // 페이지가 새로 뜰 때마다(새로고침·이동) — 번호 표시 다시 넣기
+  // #1457 페이지 안 찾기 — q = 찾는 글, at/n = 지금 몇 번째/전체(found-in-page가 알려 줌)
+  const [find, setFind] = useState<{ q: string; at: number; n: number } | null>(null);
+  const findRef = useRef<HTMLInputElement>(null);
+  const openFind = useCallback(() => { setFind((f) => f ?? { q: "", at: 0, n: 0 }); requestAnimationFrame(() => { findRef.current?.focus(); findRef.current?.select(); }); }, []);
+  const closeFind = useCallback(() => { setFind(null); try { viewRef.current?.stopFindInPage("clearSelection"); } catch { /* 아직 안 붙음 */ } viewRef.current?.focus(); }, []);
+  const findGo = (q: string, back = false, next = true) => { try { if (q) viewRef.current?.findInPage(q, { forward: !back, findNext: next }); else viewRef.current?.stopFindInPage("clearSelection"); } catch { /* 아직 안 붙음 */ } };
   const pickGen = useRef(0); // 선택 회차 — 페이지 이동 뒤 늦게 끝난 옛 선택이 상태를 덮지 않게
   const editingRef = useRef(false); // 주소창 입력 중엔 페이지 이동으로 덮어쓰지 않음
   useEffect(() => { editingRef.current = editing; }, [editing]);
@@ -137,11 +143,18 @@ function BrowserPage({ repo, url, initialDevtools, visible, ports, onUrlChange, 
     // 이동하면 선택 스크립트는 옛 페이지와 함께 사라지고 Promise가 안 끝날 수 있음 → 선택 상태·팝오버 정리(#1037 리뷰).
     wv.addEventListener("dom-ready", () => { setReady(true); pickGen.current++; setPicking(false); setPicked(null); setDomTick((n) => n + 1); });
     wv.addEventListener("page-title-updated", (e) => onTitleRef.current((e as unknown as { title: string }).title));
+    wv.addEventListener("found-in-page", (e) => { const r = (e as unknown as { result: { activeMatchOrdinal: number; matches: number } }).result; setFind((f) => (f ? { ...f, at: r.activeMatchOrdinal, n: r.matches } : f)); });
     host.appendChild(wv);
     viewRef.current = wv;
     return () => { wv.remove(); viewRef.current = null; setReady(false); };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 만들 때의 주소만 씀(이후는 loadURL)
   }, [hasPage]);
+  // #1457 웹뷰 안에서 누른 ⌘F(main이 가로채 이 웹뷰 id로 알려 줌) — 보이는 탭의 그 웹뷰만
+  useEffect(() => {
+    const off = window.nunopiDesktop?.browser?.onFind?.(({ id }) => { const wv = viewRef.current; try { if (visible && wv && wv.getWebContentsId() === id) openFind(); } catch { /* 아직 안 붙음 */ } });
+    return () => off?.();
+  }, [visible, openFind]);
+  useEffect(() => { if (find?.q) findGo(find.q, false, false); }, [domTick]); // eslint-disable-line react-hooks/exhaustive-deps -- 새 페이지가 뜨면 같은 글로 다시 찾음
   // 페이지+개발자도구 영역 폭으로 배치 결정 — 방향만 CSS로 바꿔 webview를 옮기지 않음(옮기면 페이지가 죽음).
   useEffect(() => {
     const el = areaRef.current;
@@ -305,7 +318,8 @@ function BrowserPage({ repo, url, initialDevtools, visible, ports, onUrlChange, 
   const err = sendState === "no-agent" || sendState === "error" || sendState === "full";
   const btn = "flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-zinc-500 transition hover:bg-zinc-200 hover:text-zinc-800 disabled:pointer-events-none disabled:opacity-30 dark:text-zinc-400 dark:hover:bg-zinc-700 dark:hover:text-zinc-100";
   return (
-    <div className={visible ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
+    <div className={visible ? "flex min-h-0 flex-1 flex-col" : "hidden"}
+      onKeyDownCapture={(e) => { if (hasPage && (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.code === "KeyF") { e.preventDefault(); e.stopPropagation(); openFind(); } }}> {/* #1457 툴바·찾기 줄에서 누른 ⌘F도 */}
       {/* 툴바(#1058) — @container로 자기 폭 기준 반응. 좁으면 포트 바로가기 숨겨 주소창 자리 확보, overflow-hidden으로 옆 패널 침범 방지 */}
       <div className="@container flex shrink-0 items-center gap-0.5 overflow-hidden border-b border-zinc-200 bg-white py-1 pl-1.5 pr-1.5 dark:border-zinc-800 dark:bg-[var(--s-pane)]">
         <button type="button" className={btn} disabled={!ready || !nav.back} onClick={() => viewRef.current?.goBack()} title={t("browser.back")} aria-label={t("browser.back")}><IconArrowLeft size={14} stroke={2} aria-hidden /></button>
@@ -330,6 +344,23 @@ function BrowserPage({ repo, url, initialDevtools, visible, ports, onUrlChange, 
       </div>
       <div ref={areaRef} className={`flex min-h-0 flex-1 ${wide ? "flex-row" : "flex-col"}`}>
         <div ref={hostRef} className="relative min-h-0 min-w-0 flex-1 bg-white">
+          {find && hasPage && ( // #1457 찾기 줄 — 페이지 오른쪽 위에 떠 있음
+            <div className="absolute right-2 top-2 z-10 flex items-center gap-1 rounded-md border border-zinc-200 bg-white py-0.5 pl-2 pr-0.5 shadow-md dark:border-zinc-700 dark:bg-zinc-900">
+              <IconSearch size={12} stroke={2} className="shrink-0 text-zinc-400" aria-hidden />
+              <input ref={findRef} value={find.q} placeholder={t("browser.findPlaceholder")} aria-label={t("browser.find")}
+                onChange={(e) => { const q = e.target.value; setFind({ q, at: 0, n: 0 }); findGo(q, false, false); }}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") { e.preventDefault(); closeFind(); }
+                  else if (e.key === "Enter" || ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "g")) { e.preventDefault(); findGo(find.q, e.shiftKey); }
+                  else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "f") { e.preventDefault(); findRef.current?.select(); }
+                }}
+                className="w-40 bg-transparent py-0.5 text-[12px] text-zinc-800 outline-none placeholder:text-zinc-400 dark:text-zinc-100" />
+              <span className="shrink-0 px-1 text-[11px] tabular-nums text-zinc-400">{find.q ? `${find.n ? find.at : 0}/${find.n}` : ""}</span>
+              <button type="button" className={btn} disabled={!find.n} onClick={() => findGo(find.q, true)} title={t("browser.findPrev")} aria-label={t("browser.findPrev")}><IconChevronUp size={13} stroke={2} aria-hidden /></button>
+              <button type="button" className={btn} disabled={!find.n} onClick={() => findGo(find.q)} title={t("browser.findNext")} aria-label={t("browser.findNext")}><IconChevronDown size={13} stroke={2} aria-hidden /></button>
+              <button type="button" className={btn} onClick={closeFind} title={t("browser.findClose")} aria-label={t("browser.findClose")}><IconX size={13} stroke={2} aria-hidden /></button>
+            </div>
+          )}
           {!hasPage && (
             <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-white text-[12px] text-zinc-400 dark:bg-[var(--s-pane)] dark:text-zinc-500">
               <IconWorld size={22} stroke={1.5} aria-hidden />

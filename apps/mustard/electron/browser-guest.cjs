@@ -128,6 +128,7 @@ function forwardAppKeys(contents, hostOf, zoom = false) {
     if (zoom && chord && chord in ZOOM_CHORDS) { e.preventDefault(); contents.setZoomFactor(nextZoom(contents.getZoomFactor(), ZOOM_CHORDS[chord])); return; } // 페이지 줌(웹뷰만)
     const host = hostOf();
     if (!host || host.isDestroyed()) return;
+    if (zoom && chord === "Mod+F") { e.preventDefault(); host.send("browser:find", { id: contents.id }); return; } // #1457 페이지 안 찾기 — 그 웹뷰의 찾기 줄을 열게(웹뷰만)
     if (!chord || !appChordsByHost.get(host.id)?.has(chord)) return;
     e.preventDefault();
     host.send("browser:key", { code: input.code, key: input.key, metaKey: !!input.meta, ctrlKey: !!input.control, altKey: !!input.alt, shiftKey: !!input.shift });
