@@ -10,12 +10,12 @@ export function parseQuestions(input: unknown): AskQ[] {
   if (typeof o === "string") { try { o = JSON.parse(o); } catch { return []; } }
   const qs = (o as { questions?: unknown })?.questions;
   if (!Array.isArray(qs)) return [];
-  return qs.slice(0, 10).flatMap((q) => {
-    const question = str(q?.question, 2000).trim();
+  return qs.slice(0, 6).flatMap((q) => { // 상한: 질문 6·선택지 8·글 1000/설명 500 — 저장 크기 묶음(리뷰, CLI 질문은 보통 4·4)
+    const question = str(q?.question, 1000).trim();
     if (!question) return [];
-    const options = (Array.isArray(q?.options) ? q.options : []).slice(0, 20).flatMap((x: unknown) => {
+    const options = (Array.isArray(q?.options) ? q.options : []).slice(0, 8).flatMap((x: unknown) => {
       const label = str((x as { label?: unknown })?.label, 500).trim();
-      return label ? [{ label, ...(str((x as { description?: unknown })?.description, 2000) ? { description: str((x as { description?: unknown }).description, 2000) } : {}) }] : [];
+      return label ? [{ label, ...(str((x as { description?: unknown })?.description, 500) ? { description: str((x as { description?: unknown }).description, 500) } : {}) }] : [];
     });
     return [{ question, ...(str(q?.header, 100) ? { header: str(q.header, 100) } : {}), options, multiSelect: q?.multiSelect === true }];
   });

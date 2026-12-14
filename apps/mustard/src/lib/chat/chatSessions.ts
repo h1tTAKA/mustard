@@ -460,7 +460,8 @@ function ask(c: Chat, tool: string, input: Record<string, unknown>): Promise<boo
 const askKind = (c: Chat, tool: string): "question" | "plan" | undefined => (c.provider !== "claude-code" ? undefined : tool === "AskUserQuestion" ? "question" : tool === "ExitPlanMode" ? "plan" : undefined);
 // ok + 사람이 적은 거절 이유(#1465) + 질문 답(#1469)
 // 카드용 입력 — 질문은 읽어 낸 질문만, 계획은 계획 글만(상한 4만 자) 담은 온전한 JSON
-const askInput = (kind: "question" | "plan", input: Record<string, unknown>) => JSON.stringify(kind === "question" ? { questions: parseQuestions(input) } : { plan: String(input.plan ?? "").slice(0, 40_000) });
+const askInput = (kind: "question" | "plan", input: Record<string, unknown>) => JSON.stringify(kind === "question" ? { questions: parseQuestions(input) } : { plan: String(input.plan ?? "").slice(0, PLAN_MAX) });
+const PLAN_MAX = 40_000;
 type AskResult = { ok: boolean; why?: string; answers?: Answers };
 function askWhy(c: Chat, tool: string, input: Record<string, unknown>): Promise<AskResult> {
   const res0 = (ok: boolean) => Promise.resolve({ ok });
@@ -471,6 +472,7 @@ function askWhy(c: Chat, tool: string, input: Record<string, unknown>): Promise<
   if (isBotHome(c.root) && !mcpAllowed(tool, readMcp(basename(c.root)))) return res0(false); // #1440 봇별 MCP 허용 목록 — 전부 허용 모드보다 먼저, 묻지 않고 거절
   if (kind === "question" && (unattended(c) || c.origin === "look" || c.origin === "slack")) return res0(false); // 답할 사람 없음 — 이유(스스로 정하고 적으라)는 훅 답으로
   if (kind === "plan" && (unattended(c) || c.origin === "look" || c.origin === "slack")) return res0(true); // 지켜보는 사람 없는 대화는 계획 모드로 안 돎 — 예전처럼 통과
+  if (kind === "plan" && String(input.plan ?? "").length > PLAN_MAX) return Promise.resolve({ ok: false, why: `The plan is too long to show in full (over ${PLAN_MAX} characters). Shorten it and call ExitPlanMode again.` }); // 끝을 못 본 채 승인하지 않게(리뷰)
   if (c.origin === "look") return res0(readOnlyAllowed(tool, input)); // #1414 둘러보기 = 읽기만(묻지도 않음 — 지켜보는 사람 없음)
   if (c.origin === "slack") return res0(slackAllowed(tool, input, c.root)); // #1434 Slack 요청 = 봇 폴더 읽기·할 일 목록만(답이 Slack에 올라감, 리뷰) // #1414 둘러보기 = 읽기만(묻지도 않음 — 지켜보는 사람 없음)
   if (!kind && c.mode === "full") return res0(true); // 전부 허용 모드
@@ -516,6 +518,7 @@ export async function hookDecision(id: string, token: string, tool: string, inpu
   const kind = askKind(c, tool);
   if (kind === "question" && (unattended(c) || c.origin === "look" || c.origin === "slack")) return { decision: "deny", reason: UNATTENDED_QUESTION }; // 아무도 못 본 질문 — "사용자가 건너뜀"이라 하지 않게
   if (unattended(c)) return { decision: "deny", reason: UNATTENDED_REASON };
+  if (kind === "plan" && String(input.plan ?? "").length > PLAN_MAX) return { decision: "deny", reason: r.why! };
   if (kind === "plan") return { decision: "deny", reason: r.why ? `The user asked you to keep planning and said:\n${r.why}` : "The user asked you to keep planning. Revise the plan and call ExitPlanMode again." };
   if (kind === "question") return { decision: "deny", reason: r.why ? `The user skipped your question and said:\n${r.why}` : "The user skipped your question. Decide yourself, and say what you assumed." };
   return { decision: "deny", reason: r.why ? `The user denied this action and said: ${r.why}` : "The user denied this action" }; // #1465 사람이 적은 이유
