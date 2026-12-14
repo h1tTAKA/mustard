@@ -23,6 +23,7 @@ import { markUnread, publishRepoSessions, repoUnread, useAgentSessionStates } fr
 import { requestTerminalFocus } from "@/components/workspace/TerminalPane";
 import MustardMark from "@/components/brand/MustardMark";
 import ModeSwitch, { type WsMode } from "@/components/bots/ModeSwitch";
+import { useBotActivity } from "@/components/bots/useBotActivity";
 import BotHome from "@/components/bots/BotHome";
 import { useFullscreen } from "@mustard/nunopi";
 import type { AgentProviderKind, ProviderSettings } from "@mustard/core";
@@ -115,6 +116,7 @@ const WorkspaceTabs = forwardRef<WorkspaceTabsHandle, WorkspaceTabsProps>(functi
   const [picking, setPicking] = useState(false);
   // #1397 작업 모드 — 봇이면 레포 화면은 숨기기만(터미널·에이전트 그대로), 봇 홈은 한 번 열면 살려 둠.
   const [mode, setMode] = useState<WsMode>("repo");
+  const botActivity = useBotActivity(active && mode === "bots", t); // #1470 봇 상태 점·알림 — 봇 화면을 안 열어도 알림
   const [botsSeen, setBotsSeen] = useState(false);
   const switchMode = useCallback((m: WsMode) => { setMode(m); if (m === "bots") setBotsSeen(true); }, []);
   const fullscreen = useFullscreen();
@@ -711,7 +713,7 @@ const WorkspaceTabs = forwardRef<WorkspaceTabsHandle, WorkspaceTabsProps>(functi
       {/* #1397 봇 홈 — 한 번 열면 살려 둠. 레포 화면은 아래에서 hidden으로만 가림. */}
       {botsSeen && (
         <div className={mode === "bots" ? "flex min-h-0 flex-1" : "hidden"}>
-          <BotHome modeSwitch={modeSwitch} active={active && mode === "bots"} onOpenProject={activate}
+          <BotHome modeSwitch={modeSwitch} active={active && mode === "bots"} onOpenProject={activate} activity={botActivity}
             projects={tabs.flatMap((x) => (x.type === "repo" ? [{ key: tabKey(x), path: x.wt ?? x.path }] : []))} />
         </div>
       )}
