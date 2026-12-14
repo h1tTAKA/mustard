@@ -4,7 +4,8 @@ const { _claude } = require("./provider-usage.cjs");
 
 (async () => {
   let t = 1_000_000, calls = [], replies = [];
-  const set = (tokens) => _claude.setDeps({ now: () => t, tokens: async () => tokens.map((x) => async () => x), fetchJson: async (_u, h) => { calls.push(h.Authorization); return replies.shift(); } });
+  let env = false;
+  const set = (tokens) => _claude.setDeps({ now: () => t, envToken: () => env, tokens: async () => tokens.map((x) => async () => x), fetchJson: async (_u, h) => { calls.push(h.Authorization); return replies.shift(); } });
 
   // 맨 위 칸(옛 모양)
   set(["A"]); replies = [{ data: { five_hour: { utilization: 12, resets_at: 2e9 }, seven_day: { utilization: 3 } } }];
@@ -74,5 +75,38 @@ const { _claude } = require("./provider-usage.cjs");
   r = await _claude.fetchClaudeUsage();
   assert.deepStrictEqual([r.status, r.code], ["error", "network"]);
   set([]); assert.strictEqual((await _claude.fetchClaudeUsage()).status, "unavailable");
+
+  // (#1447) 토큰 없고 환경변수 토큰만 — "한 번 돌리면 갱신"(로그인 안 됨 아님)
+  env = true; set([]); r = await _claude.fetchClaudeUsage(); env = false;
+  assert.deepStrictEqual([r.status, r.needsRefresh, r.code], ["error", true, "env-token"]);
+
+  // 창 없는 좌석 — spend로 월 한도(금액 = amount_minor/10^exponent)
+  set(["A"]); replies = [{ data: { spend: { used: { amount_minor: 5000, exponent: 2 }, limit: { amount_minor: 20000, exponent: 2 } } } }];
+  r = await _claude.fetchClaudeUsage();
+  assert.ok(r.status === "ok" && r.monthly.usedPercent === 25 && r.monthly.windowMinutes === 43200, JSON.stringify(r));
+  // percent가 있으면 그것, cap.money도 한도로
+  set(["A"]); replies = [{ data: { spend: { percent: 70, cap: { money: { amount_minor: 1, exponent: 0 } } } } }];
+  assert.strictEqual((await _claude.fetchClaudeUsage()).monthly.usedPercent, 70);
+  // 잔액만 있는 spend → 옛 extra_usage로(금액 먼저, utilization 무시)
+  set(["A"]); replies = [{ data: { spend: { balance: 3 }, extra_usage: { monthly_limit: 1000, used_credits: 100, decimal_places: 2, utilization: 0.1 } } }];
+  assert.strictEqual((await _claude.fetchClaudeUsage()).monthly.usedPercent, 10);
+  // 창이 있으면 월은 안 씀(넘친 뒤 추가 사용이라 한도 아님)
+  set(["A"]); replies = [{ data: { five_hour: { utilization: 1 }, spend: { percent: 50, limit: 100 } } }];
+  assert.strictEqual((await _claude.fetchClaudeUsage()).monthly, null);
+  // 한도 0·없음이면 여전히 shape
+  set(["A"]); replies = [{ data: { spend: { used: 5, limit: 0 } } }];
+  assert.strictEqual((await _claude.fetchClaudeUsage()).code, "shape");
+
+  // 리셋 시각 0·이상값 = 모름
+  assert.strictEqual(_claude.parseResetTs(0), null);
+  assert.strictEqual(_claude.parseResetTs("1970-01-01T00:00:00Z"), null);
+  assert.strictEqual(_claude.parseResetTs(-5), null);
+  assert.strictEqual(_claude.parseResetTs(2e9), 2e12);
+
+  // 키체인 이름 — 기본 폴더면 그대로, 바꾼 폴더면 sha256 앞 8자 접미(NFC로 같게)
+  assert.strictEqual(_claude.kcService(null), "Claude Code-credentials");
+  assert.match(_claude.kcService("/x"), /^Claude Code-credentials-[0-9a-f]{8}$/);
+  assert.strictEqual(_claude.kcService("/caf\u00e9"), _claude.kcService("/cafe\u0301"));
+  assert.notStrictEqual(_claude.kcService("/x"), _claude.kcService("/y"));
   console.log("provider-usage ok");
 })().catch((e) => { console.error(e); process.exit(1); });
