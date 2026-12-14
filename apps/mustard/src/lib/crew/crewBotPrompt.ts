@@ -3,7 +3,8 @@
 // 규칙을 맨 끝에 두는 건 가장 최근에 읽혀서. 기억을 울타리에 넣는 건 기억에 심긴 명령이 지시로 올라가지 않게.
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
-import { basename, dirname, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
+import type { ChatItem } from "../chat/chatTimeline.ts";
 import { botsDir, listBots } from "./crewBots.ts";
 import { listSkills, type Skill } from "./crewBotSkills.ts";
 import { readMcp } from "./crewBotTools.ts";
@@ -94,9 +95,12 @@ export function buildBotPrompt({ name, about, memory, firstRun, home, workdir, s
 // 울타리 글자(<<< >>>)를 흉내 낸 줄이 기억·정체성 안에 있으면 울타리를 일찍 닫고 뒤 글이 지시처럼 읽힘 → 비슷한 다른 글자로(리뷰)
 const defence = (s: string) => s.replace(/<<<|>>>/g, (m) => (m === "<<<" ? "‹‹‹" : "›››"));
 const read = (p: string) => { try { return existsSync(p) ? readFileSync(p, "utf8") : ""; } catch { return ""; } };
+const MEMORY_CHARS = 16_000; // 줄이 아주 길어도 문맥을 다 먹지 않게(#1472 리뷰 — 바뀔 때마다 다시 실리므로)
 const memoryBlock = (memory: string) => {
   const lines = defence(memory).replace(/\s+$/, "").split("\n");
-  return { shown: lines.slice(0, MEMORY_LINES).join("\n"), more: lines.length > MEMORY_LINES ? `\n(${lines.length - MEMORY_LINES} more lines in MEMORY.md not loaded; read the file when you need them)` : "" };
+  const head = lines.slice(0, MEMORY_LINES).join("\n"), shown = head.slice(0, MEMORY_CHARS);
+  const left = lines.length - MEMORY_LINES;
+  return { shown, more: left > 0 ? `\n(${left} more lines in MEMORY.md not loaded; read the file when you need them)` : shown.length < head.length ? "\n(The rest of MEMORY.md not loaded; read the file when you need it)" : "" };
 };
 
 // #1472 대화 중 바뀐 ABOUT.md·MEMORY.md — 지시문은 대화 시작 때만 읽으므로, 이 대화가 마지막으로 받은 뒤 바뀐 파일만 다음 메시지 앞에 한 번 실음.
@@ -114,6 +118,14 @@ export function botFilesNote(was: BotFiles | undefined, now: ReturnType<typeof b
   return out.length ? `${out.join("\n")}\n\n` : "";
 }
 
+// 봇이 이번 턴(마지막 사용자 말 뒤)에 파일 고치기 도구로 그 봇 폴더의 f를 고쳤나(#1472)
+const FILE_TOOL = /^(Edit|Write|MultiEdit|apply_patch)$/i;
+export function touchedOwn(items: ChatItem[], root: string, cwd: string, f: string): boolean {
+  const abs = resolve(root), full = JSON.stringify(join(abs, f)).slice(1, -1), bare = new RegExp(`(?:^|[\\s"':])(?:\\./)?${f.replace(".", "\\.")}(?![\\w.])`);
+  const last = items.findLastIndex((it) => it.k === "user");
+  return items.slice(last + 1).some((it) => it.k === "tool" && FILE_TOOL.test(it.name) && !!it.input && (it.input.includes(full) || (resolve(cwd) === abs && bare.test(it.input))));
+}
+
 // 막 만든 봇의 기억 = 만들 때 쓴 빈 틀 그대로
 const blankMemory = (m: string) => !m.replace(/^#\s*Memory\s*/i, "").trim();
 
@@ -122,14 +134,14 @@ export const isBotHome = (root: string) => dirname(resolve(root)) === resolve(bo
 
 // root가 봇 폴더(botsDir/<id>)면 그 봇의 지시문, 아니면 undefined(레포 채팅은 그대로).
 // firstTurn = 이 대화에 아직 봇 답이 없음 — 기억도 빈 틀일 때만 첫 실행 규칙을 붙임(오래 쓴 봇의 새 대화엔 안 붙음).
-export function botSystemPrompt(root: string, firstTurn: boolean, cwd?: string): string | undefined {
+export function botSystemPrompt(root: string, firstTurn: boolean, cwd?: string, files?: { about: string; memory: string }): string | undefined {
   const abs = resolve(root);
   if (!isBotHome(abs)) return undefined;
   const bot = listBots().find((b) => b.id === basename(abs));
   if (!bot) return undefined;
-  const memory = read(`${abs}/MEMORY.md`);
+  const memory = files ? files.memory : read(`${abs}/MEMORY.md`); // files = 지문(#1472)과 같은 한 번 읽기
   // 한계: 기본 역할 봇은 이름이 i18n이라 서버에선 id를 이름으로 씀(이름을 바꿨으면 그 이름)
   const workdir = cwd && resolve(cwd) !== abs ? resolve(cwd) : undefined; // 레포 대화(#1420) — 일하는 폴더가 봇 폴더가 아님
   const { skills, skipped } = listSkills(abs); // #1428 스킬 목록(본문은 봇이 쓸 때 읽음)
-  return buildBotPrompt({ name: bot.name || bot.id, about: read(`${abs}/ABOUT.md`), memory, firstRun: firstTurn && blankMemory(memory), ...(workdir ? { home: abs, workdir } : {}), skills, skipped, botId: bot.id, mcp: readMcp(bot.id) });
+  return buildBotPrompt({ name: bot.name || bot.id, about: files ? files.about : read(`${abs}/ABOUT.md`), memory, firstRun: firstTurn && blankMemory(memory), ...(workdir ? { home: abs, workdir } : {}), skills, skipped, botId: bot.id, mcp: readMcp(bot.id) });
 }

@@ -18,7 +18,7 @@ import { HOOK_SRC } from "@/lib/crew/crewRunner";
 import { applyEvent, itemsFromClaudeTranscript, takeCursor, type ChatItem, type Timeline } from "./chatTimeline";
 import { projectDirFor } from "@/lib/subagents";
 import { observeChat } from "./chatNarrate";
-import { botFilesNote, botFilesNow, botSystemPrompt, isBotHome, type BotFiles } from "@/lib/crew/crewBotPrompt";
+import { botFilesNote, botFilesNow, botSystemPrompt, isBotHome, touchedOwn, type BotFiles } from "@/lib/crew/crewBotPrompt";
 import { takeResultHeader } from "@/lib/crew/crewBotAutomations";
 import { searchIn } from "./chatSearch";
 import { takeRequestHeader } from "@/lib/crew/crewBotRequests";
@@ -504,11 +504,11 @@ function findChat(id: string): Chat | undefined {
 const safeOrigin = (o: string) => (/^http:\/\/(127\.0\.0\.1|localhost):\d{2,5}$/.test(o) ? o : `http://127.0.0.1:${Number(process.env.PORT) || 59720}`);
 
 // #1472 봇이 이번 턴에 스스로 고친 ABOUT.md·MEMORY.md는 가진 것으로(다음 메시지에 자기 글을 다시 싣지 않게).
-// 한계: 그 턴 동안 바깥에서도 같은 파일을 바꿨으면 그 바뀜은 못 알림.
+// 고친 것 = 파일 고치기 도구가 그 봇 폴더의 그 파일을 가리킴(다른 봇·다른 폴더의 같은 이름은 아님).
+// 한계: 턴이 끝날 때 디스크를 읽음 — 그 턴 동안 바깥에서도 같은 파일을 바꿨으면 그 바뀜은 못 알림. 셸 명령으로 고친 건 못 알아봐 다음 메시지에 한 번 더 실림(손해 없음).
 function ownFiles(c: Chat) {
   if (!c.bf || !isBotHome(c.root)) return;
-  const last = c.tl.items.findLastIndex((it) => it.k === "user");
-  const touched = (f: string) => c.tl.items.slice(last + 1).some((it) => it.k === "tool" && !/^(Read|Grep|Glob|LS)$/.test(it.name) && !!it.input?.includes(f));
+  const touched = (f: string) => touchedOwn(c.tl.items, c.root, c.cwd, f);
   const a = touched("ABOUT.md"), m = touched("MEMORY.md");
   if (!a && !m) return;
   const now = botFilesNow(c.root).bf;
@@ -527,7 +527,8 @@ async function ensureAgentOnce(c: Chat, origin: string) {
   // #1401 봇 대화(root = 봇 폴더) — 시작 때마다 정체성·기억을 새로 읽어 지시문으로 덧붙임. 봇 답이 아직 없으면 첫 실행 규칙도.
   // 한계: 대화 중 바뀐 기억은 다음 시작(새 대화·앱 재시작)부터. 생각 강도 바꾸기(restart)는 SNA가 시작 설정을 이어 받는다고 봄(직접 확인 안 함).
   // 첫 실행 규칙은 사람과의 첫 대화에만 — 자동화 실행 대화엔 안 붙임, 노트(#1406)는 봇 답이 아님
-  const system = isBotHome(c.root) ? botSystemPrompt(c.root, !c.origin && c.tl.items.every((i) => i.k === "user" || i.k === "note"), c.cwd) : undefined;
+  const files = isBotHome(c.root) ? botFilesNow(c.root) : null; // #1472 지시문과 지문을 같은 한 번 읽기로(사이에 바뀐 걸 놓치지 않게, 리뷰)
+  const system = files ? botSystemPrompt(c.root, !c.origin && c.tl.items.every((i) => i.k === "user" || i.k === "note"), c.cwd, files) : undefined;
   const config = {
     provider: c.provider, model: c.model || defaultModel(c.provider), cwd: c.cwd,
     ...(system ? { appendSystemPrompt: system } : {}),
@@ -547,7 +548,7 @@ async function ensureAgentOnce(c: Chat, origin: string) {
   }
   // 앱 재시작 뒤(에이전트 없음) — 새 SNA 세션. Claude는 CLI 대화 id로 이어 시작(--resume, 실측: SNA resume은 맥락이 안 이어짐).
   // 한계: Claude 말고는 이어 시작이 없어 맥락이 처음부터(화면 기록은 남음).
-  if (isBotHome(c.root)) c.bf = botFilesNow(c.root).bf; // 새 세션 지시문에 지금 파일이 들어감
+  if (files) c.bf = files.bf; // 새 세션 지시문에 이 파일이 들어감(생각 강도 restart는 대화를 이어 가므로 그대로 둠)
   const { sessionId } = await sna.sessions.create({ label: `chat:${c.title.slice(0, 40) || c.id.slice(0, 8)}`, cwd: c.cwd, meta: { mustardChat: true, root: c.root, chatId: c.id } });
   c.sid = sessionId; c.cur = undefined; g.bySid.set(sessionId, c.id); // 새 세션은 이벤트 번호가 처음부터
   persist(c, true);
