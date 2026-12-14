@@ -51,13 +51,17 @@ function Wave({ levels }: { levels: number[] }) {
   );
 }
 
-export default function ChatComposer({ root, meta, providers, busy, history, ctx, onSend, onStop, onOptions, onAppCommand, draft, onDraftTaken }: {
+export default function ChatComposer({ root, meta, providers, busy, history, ctx, onSend, onStop, onOptions, onAppCommand, draft, onDraftTaken, initialText, onText }: {
   root: string; meta: Meta; providers: typeof PROVIDERS; busy: boolean; history: string[]; ctx?: { used: number; win: number };
   onSend: (text: string, images: Img[], now: boolean) => void; onStop: () => void; onOptions: (o: Partial<Pick<Meta, "provider" | "model" | "effort" | "mode">>) => void; onAppCommand: (c: AppCommand) => void;
   draft?: string; onDraftTaken?: () => void;
+  initialText?: string; onText?: (text: string) => void; // #1451 탭을 바꿔도 쓰던 글이 남게(바깥이 채팅별로 들고 있음)
 }) {
   const t = useT();
-  const [input, setInput] = useState("");
+  const [input, setInput] = useState(initialText ?? "");
+  const onTextRef = useRef(onText);
+  useEffect(() => { onTextRef.current = onText; });
+  useEffect(() => { onTextRef.current?.(input); }, [input]);
   const [images, setImages] = useState<Img[]>([]);
   const [note, setNote] = useState("");
   const [picker, setPicker] = useState(false);

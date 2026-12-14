@@ -394,7 +394,12 @@ async function wireOnce() {
   sna.agent.onPermissionRequest(({ session, request }) => {
     const c = g.chats.get(g.bySid.get(session) ?? "");
     if (!c) return;
-    if (c.pending.size) { void sna.agent.respondPermission(session, false).catch(() => {}); return; } // SNA 응답엔 요청 id가 없어 먼저 온 카드가 우선 — 겹친 요청은 거절(매달리지 않게, 리뷰)
+    if (c.pending.size) { // SNA 응답엔 요청 id가 없어 먼저 온 카드가 우선 — 겹친 요청은 거절(매달리지 않게, 리뷰). 말없이 거절되지 않게 한 줄 남김(#1451)
+      void sna.agent.respondPermission(session, false).catch(() => {});
+      const { tool } = fromAgentRequest((request ?? {}) as Record<string, unknown>);
+      pushItem(c, { k: "note", title: "", text: String(tool || "tool"), at: Date.now(), tone: "warn", code: "permBusy" }); c.updatedAt = Date.now(); persist(c);
+      return;
+    }
     const { tool, input } = fromAgentRequest((request ?? {}) as Record<string, unknown>);
     void ask(c, tool, input).then((ok) => sna.agent.respondPermission(session, ok)).catch(() => {});
   });
