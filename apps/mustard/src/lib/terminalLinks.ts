@@ -5,8 +5,10 @@ export type TerminalLink =
   | { kind: "file"; text: string; start: number; path: string; line?: number; col?: number };
 
 const URL_RE = /\b(?:https?:\/\/[^\s<>"'`]+|(?:localhost|127\.0\.0\.1|0\.0\.0\.0):\d{2,5}(?:\/[^\s<>"'`]*)?)/g;
-// 파일: ./ ../ / ~/ 로 시작하거나, 폴더/…/이름.확장자. 뒤에 :줄(:칸) 또는 (줄,칸)
-const FILE_RE = /(?:^|(?<=[\s"'`(\[]))((?:\.{1,2}\/|~\/|\/)?(?:[\w@.+-]+\/)*[\w@.+-]+\.[A-Za-z][\w]{0,9})(?::(\d+)(?::(\d+))?|\((\d+),(\d+)\))?/g;
+// 파일: ./ ../ / ~/ 로 시작하거나, 폴더/…/이름.확장자. 뒤에 :줄(:칸) 또는 (줄,칸) 또는 #L줄(C칸)(-L끝)(#1449 — 뒤에 글자·/가 붙으면 앵커라 줄 아님)
+const FILE_RE = /(?:^|(?<=[\s"'`(\[]))((?:\.{1,2}\/|~\/|\/)?(?:[\w@.+-]+\/)*[\w@.+-]+\.[A-Za-z][\w]{0,9})(?::(\d+)(?::(\d+))?|\((\d+),(\d+)\)|#L(\d+)(?:C(\d+))?(?:-L\d+(?:C\d+)?)?(?![\w/-]))?/g;
+// 따옴표로 감싼 경로(공백 포함 가능, #1449) + 닫는 따옴표 바로 뒤 :줄(:칸) 또는 파이썬 `File "x.py", line 12`
+const QUOTED_RE = /(["'])((?:\.{1,2}\/|~\/|\/)?[^"'\n\s][^"'\n]*?\.[A-Za-z]\w{0,9})\1(?::(\d+)(?::(\d+))?|, line (\d+))?/g;
 
 // 끝에 붙은 문장부호·짝 없는 닫는 괄호 떼기
 function trimEnd(s: string) {
@@ -27,13 +29,22 @@ export function findLinks(line: string): TerminalLink[] {
     out.push({ kind: "url", text, start: m.index!, url });
     taken.push([m.index!, m.index! + text.length]);
   }
+  for (const m of line.matchAll(QUOTED_RE)) {
+    const path = m[2], start = m.index! + 1, end = m.index! + m[0].length;
+    if (taken.some(([a, b]) => m.index! < b && end > a)) continue;
+    if (!path.includes("/") && !m[3] && !m[5]) continue; // 폴더도 줄도 없는 "a.b"는 그냥 글(문자열 값 등)
+    if (!/\s/.test(path) && !m[5] && !m[3]) continue; // 공백·줄 번호가 없으면 아래 보통 규칙이 같은 걸 찾음
+    const line_ = Number(m[3] ?? m[5]) || undefined, col = Number(m[4]) || undefined;
+    out.push({ kind: "file", text: line.slice(start, end), start, path, ...(line_ ? { line: line_ } : {}), ...(col ? { col } : {}) });
+    taken.push([m.index!, end]);
+  }
   for (const m of line.matchAll(FILE_RE)) {
     const path = m[1];
     const start = m.index! + m[0].indexOf(path);
     if (taken.some(([a, b]) => start < b && start + m[0].length > a)) continue; // 주소 안의 글자는 파일로 안 봄
-    if (!path.includes("/") && !/^\.{1,2}\//.test(path) && !m[2] && !m[4]) continue; // "foo.ts" 홀로는 너무 흔함(버전 1.2.3 등) — 폴더나 줄 번호가 있을 때만
+    if (!path.includes("/") && !/^\.{1,2}\//.test(path) && !m[2] && !m[4] && !m[6]) continue; // "foo.ts" 홀로는 너무 흔함(버전 1.2.3 등) — 폴더나 줄 번호가 있을 때만
     if (/^\d+(\.\d+)+$/.test(path)) continue; // 버전 숫자
-    const line_ = Number(m[2] ?? m[4]) || undefined, col = Number(m[3] ?? m[5]) || undefined;
+    const line_ = Number(m[2] ?? m[4] ?? m[6]) || undefined, col = Number(m[3] ?? m[5] ?? m[7]) || undefined;
     const text = line.slice(start, m.index! + m[0].length);
     out.push({ kind: "file", text, start, path, ...(line_ ? { line: line_ } : {}), ...(col ? { col } : {}) });
   }
