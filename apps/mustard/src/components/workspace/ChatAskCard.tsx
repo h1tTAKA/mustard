@@ -73,7 +73,7 @@ function QuestionCard({ input, onAnswer }: Props) {
                   </button>
                 );
               })}
-              <input value={other[q.question] ?? ""} onChange={(e) => { const v = e.target.value; setOther((m) => ({ ...m, [q.question]: v })); if (!q.multiSelect && v) setPicked((m) => ({ ...m, [q.question]: [] })); }} placeholder={t("achat.askOther")} aria-label={`${q.question} — ${t("achat.askOther")}`}
+              <input maxLength={4000} value={other[q.question] ?? ""} onChange={(e) => { const v = e.target.value; setOther((m) => ({ ...m, [q.question]: v })); if (!q.multiSelect && v) setPicked((m) => ({ ...m, [q.question]: [] })); }} placeholder={t("achat.askOther")} aria-label={`${q.question} — ${t("achat.askOther")}`}
                 onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing && ready) { e.preventDefault(); onAnswer(true, undefined, answers); } }} className={INPUT} />
             </div>
           </fieldset>
@@ -99,7 +99,7 @@ function PlanCard({ input, onAnswer }: Props) {
       <div className="nunopi-scroll mt-2 max-h-80 overflow-y-auto rounded-md bg-black/[.03] px-3 py-2 text-sm leading-relaxed text-zinc-800 dark:bg-white/[.04] dark:text-zinc-100"><Markdown>{plan || input}</Markdown></div>
       <div className="mt-3 flex flex-wrap gap-2">
         <button type="button" onClick={() => onAnswer(true)} className={MAIN}>{t("achat.planOk")}</button>
-        <input value={more} onChange={(e) => setMore(e.target.value)} placeholder={t("achat.planMore")} aria-label={t("achat.planMore")}
+        <input maxLength={2000} value={more} onChange={(e) => setMore(e.target.value)} placeholder={t("achat.planMore")} aria-label={t("achat.planMore")}
           onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing && more.trim()) { e.preventDefault(); onAnswer(false, more.trim()); } }} className={INPUT} />
         <button type="button" onClick={() => onAnswer(false, more.trim() || undefined)} className={SUB}>{t("achat.planKeep")} <span className="ml-1 text-xs font-normal text-zinc-400">Esc</span></button>
       </div>
