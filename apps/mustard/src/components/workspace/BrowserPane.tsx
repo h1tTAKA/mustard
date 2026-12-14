@@ -112,7 +112,8 @@ function BrowserPage({ repo, url, initialDevtools, visible, ports, onUrlChange, 
   const findRef = useRef<HTMLInputElement>(null);
   const openFind = useCallback(() => { setFind((f) => f ?? { q: "", at: 0, n: 0 }); requestAnimationFrame(() => { findRef.current?.focus(); findRef.current?.select(); }); }, []);
   const closeFind = useCallback(() => { setFind(null); try { viewRef.current?.stopFindInPage("clearSelection"); } catch { /* 아직 안 붙음 */ } viewRef.current?.focus(); }, []);
-  const findGo = (q: string, back = false, next = true) => { try { if (q) viewRef.current?.findInPage(q, { forward: !back, findNext: next }); else viewRef.current?.stopFindInPage("clearSelection"); } catch { /* 아직 안 붙음 */ } };
+  const findReq = useRef(0); // 마지막 찾기 번호 — 늦게 온 옛 결과가 n/N을 덮지 않게(리뷰)
+  const findGo = (q: string, back = false, next = true) => { try { if (q) findReq.current = viewRef.current?.findInPage(q, { forward: !back, findNext: next }) ?? 0; else viewRef.current?.stopFindInPage("clearSelection"); } catch { /* 아직 안 붙음 — 페이지가 뜨면(domTick) 다시 찾음 */ } };
   const pickGen = useRef(0); // 선택 회차 — 페이지 이동 뒤 늦게 끝난 옛 선택이 상태를 덮지 않게
   const editingRef = useRef(false); // 주소창 입력 중엔 페이지 이동으로 덮어쓰지 않음
   useEffect(() => { editingRef.current = editing; }, [editing]);
@@ -143,7 +144,7 @@ function BrowserPage({ repo, url, initialDevtools, visible, ports, onUrlChange, 
     // 이동하면 선택 스크립트는 옛 페이지와 함께 사라지고 Promise가 안 끝날 수 있음 → 선택 상태·팝오버 정리(#1037 리뷰).
     wv.addEventListener("dom-ready", () => { setReady(true); pickGen.current++; setPicking(false); setPicked(null); setDomTick((n) => n + 1); });
     wv.addEventListener("page-title-updated", (e) => onTitleRef.current((e as unknown as { title: string }).title));
-    wv.addEventListener("found-in-page", (e) => { const r = (e as unknown as { result: { activeMatchOrdinal: number; matches: number } }).result; setFind((f) => (f ? { ...f, at: r.activeMatchOrdinal, n: r.matches } : f)); });
+    wv.addEventListener("found-in-page", (e) => { const r = (e as unknown as { result: { requestId: number; activeMatchOrdinal: number; matches: number } }).result; if (r.requestId !== findReq.current) return; setFind((f) => (f ? { ...f, at: r.activeMatchOrdinal, n: r.matches } : f)); });
     host.appendChild(wv);
     viewRef.current = wv;
     return () => { wv.remove(); viewRef.current = null; setReady(false); };
@@ -319,7 +320,12 @@ function BrowserPage({ repo, url, initialDevtools, visible, ports, onUrlChange, 
   const btn = "flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-zinc-500 transition hover:bg-zinc-200 hover:text-zinc-800 disabled:pointer-events-none disabled:opacity-30 dark:text-zinc-400 dark:hover:bg-zinc-700 dark:hover:text-zinc-100";
   return (
     <div className={visible ? "flex min-h-0 flex-1 flex-col" : "hidden"}
-      onKeyDownCapture={(e) => { if (hasPage && (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.code === "KeyF") { e.preventDefault(); e.stopPropagation(); openFind(); } }}> {/* #1457 툴바·찾기 줄에서 누른 ⌘F도 */}
+      onKeyDownCapture={(e) => { // #1457 툴바·찾기 줄에서 누른 ⌘F도 — 글 쓰는 칸(요소 코멘트·노트)은 건드리지 않음, 조합은 웹뷰 쪽과 같게(맥 ⌘ / 그 외 Ctrl, 리뷰)
+        const el = e.target as HTMLElement;
+        if (el.tagName === "TEXTAREA" || el.isContentEditable) return;
+        const mod = /Mac/i.test(navigator.platform) ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
+        if (hasPage && mod && !e.altKey && !e.shiftKey && e.code === "KeyF") { e.preventDefault(); e.stopPropagation(); openFind(); }
+      }}>
       {/* 툴바(#1058) — @container로 자기 폭 기준 반응. 좁으면 포트 바로가기 숨겨 주소창 자리 확보, overflow-hidden으로 옆 패널 침범 방지 */}
       <div className="@container flex shrink-0 items-center gap-0.5 overflow-hidden border-b border-zinc-200 bg-white py-1 pl-1.5 pr-1.5 dark:border-zinc-800 dark:bg-[var(--s-pane)]">
         <button type="button" className={btn} disabled={!ready || !nav.back} onClick={() => viewRef.current?.goBack()} title={t("browser.back")} aria-label={t("browser.back")}><IconArrowLeft size={14} stroke={2} aria-hidden /></button>
