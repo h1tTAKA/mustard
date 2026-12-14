@@ -2,8 +2,8 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 
-export type PausedOp = "rebase" | "merge" | "cherry-pick" | "revert" | "am";
-export const PAUSED_OPS: readonly PausedOp[] = ["rebase", "merge", "cherry-pick", "revert", "am"];
+import type { PausedOp } from "./gitPausedOpShared.ts";
+export type { PausedOp };
 
 // gitDir = `git rev-parse --absolute-git-dir`. rebase-apply는 git am도 같이 씀(applying 파일로 구분).
 export function pausedOp(gitDir: string): PausedOp | null {

@@ -6,7 +6,7 @@ import { IconCheck, IconLoader2, IconRefresh, IconGitBranch, IconTag, IconChevro
 import { useT, useToast, useConfirm, getSetting, GKEYS, GIT_DEFAULTS } from "@mustard/core";
 import { parseGitLog, assignLanes, githubLogin, type GitGraphModel } from "@/lib/repo/gitGraph";
 import { badgeRefs } from "@/lib/gitRefBadges";
-import { isConflict } from "@/lib/repo/gitPausedOpShared";
+import { isConflict, type PausedOp } from "@/lib/repo/gitPausedOpShared";
 
 // ref 배지 종류별 스타일 — 로컬 브랜치 / 원격(origin/*) / 태그 / 현재 HEAD 브랜치 구분(색 같으면 못 알아봄).
 function refBadge(ref: string, curBranch: string) {
@@ -62,7 +62,8 @@ export default function GitGraph({ root, onOpenDiff, onFocusBranch, onOpenChange
   const [isGit, setIsGit] = useState(true);
   const [branch, setBranch] = useState("");
   const [detached, setDetached] = useState<{ sha: string; label: string } | null>(null); // #1025 분리 HEAD 표시
-  const [op, setOp] = useState<string | null>(null); // #1455 멈춘 rebase·merge·cherry-pick·revert·am
+  const [op, setOp] = useState<PausedOp | null>(null); // #1455 멈춘 rebase·merge·cherry-pick·revert·am
+  useEffect(() => { setOp(null); }, [root]); // eslint-disable-line react-hooks/set-state-in-effect -- 레포가 바뀌면 옛 레포 줄(중단 버튼)을 바로 지움(리뷰)
   const [opBusy, setOpBusy] = useState(false);
   const confirm = useConfirm();
   const [loading, setLoading] = useState(false);
@@ -106,7 +107,7 @@ export default function GitGraph({ root, onOpenDiff, onFocusBranch, onOpenChange
       const r = await fetch("/api/repo/git-status", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path: root }) });
       const d = await r.json();
       setChanges(r.ok && d.isGit && Array.isArray(d.files) ? d.files : []);
-      setOp(r.ok && d.isGit && typeof d.op === "string" ? d.op : null);
+      setOp(r.ok && d.isGit && typeof d.op === "string" ? (d.op as PausedOp) : null);
     } catch { setChanges([]); setOp(null); }
     onRefreshed?.(); // 상위(파일트리 도트·챗 승계)도 함께 갱신(#687/#689)
     // refreshNonce: 상위(WorkspaceView)가 파일 워처 변경 시 증가 → 그래프+변경사항 재fetch(#739).
@@ -131,12 +132,12 @@ export default function GitGraph({ root, onOpenDiff, onFocusBranch, onOpenChange
     // eslint-disable-next-line react-hooks/exhaustive-deps -- root 변경 시에만 자동 fetch
   }, [root]);
   // #1455 멈춘 작업 계속·중단 — 중단은 그 작업 전으로 되돌리니 한 번 묻기
-  const opStep = useCallback(async (action: "continue" | "abort") => {
+  const opStep = useCallback(async (action: "continue" | "abort" | "skip") => {
     if (!root || opBusy) return;
-    if (action === "abort" && !(await confirm({ message: t("workspace.gitOpAbortConfirm") }))) return;
+    if (action !== "continue" && !(await confirm({ message: t(action === "abort" ? "workspace.gitOpAbortConfirm" : "workspace.gitOpSkipConfirm") }))) return;
     setOpBusy(true);
     try {
-      const r = await fetch("/api/repo/git-sync", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path: root, action }) });
+      const r = await fetch("/api/repo/git-sync", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path: root, action, sure: action !== "continue" }) });
       const d = await r.json();
       if (!d.ok) toast(t("workspace.gitOpFailed") + (d.error ? ` (${d.error})` : ""), "error");
     } catch { toast(t("workspace.gitOpFailed"), "error"); }
@@ -385,6 +386,8 @@ export default function GitGraph({ root, onOpenDiff, onFocusBranch, onOpenChange
             <span className="min-w-0 flex-1 truncate">{t(`workspace.gitOp.${op}`)}{conflicts > 0 && ` · ${t("workspace.gitOpConflicts", { n: conflicts })}`}</span>
             <button type="button" disabled={opBusy || conflicts > 0} onClick={() => void opStep("continue")} title={conflicts > 0 ? t("workspace.gitOpResolveFirst") : undefined}
               className="shrink-0 rounded px-1.5 py-0.5 font-medium text-mustard-700 hover:bg-mustard-500/10 disabled:opacity-40 disabled:hover:bg-transparent dark:text-mustard-300">{t("workspace.gitOpContinue")}</button>
+            {op !== "merge" && <button type="button" disabled={opBusy} onClick={() => void opStep("skip")} title={t("workspace.gitOpSkipHint")}
+              className="shrink-0 rounded px-1.5 py-0.5 text-zinc-500 hover:bg-zinc-100 hover:text-zinc-800 disabled:opacity-40 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-200">{t("workspace.gitOpSkip")}</button>}
             <button type="button" disabled={opBusy} onClick={() => void opStep("abort")}
               className="shrink-0 rounded px-1.5 py-0.5 text-zinc-500 hover:bg-zinc-100 hover:text-zinc-800 disabled:opacity-40 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-200">{t("workspace.gitOpAbort")}</button>
           </div>
