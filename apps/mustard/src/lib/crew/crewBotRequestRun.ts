@@ -51,7 +51,7 @@ const readWaiting = (): Waiting[] => { try { const v = existsSync(waitFile()) ? 
 // 한계: 잠금 없음 — 같은 봇 폴더를 두 앱(개발·설치본)이 동시에 돌리면 줄이 엇갈릴 수 있음(보낼 함·스케줄러도 같은 전제). 임시 파일만 프로세스마다 따로.
 const writeWaiting = (w: Waiting[]) => { const f = waitFile(), t = `${f}.${process.pid}.tmp`; writeFileSync(t, JSON.stringify(w)); renameSync(t, f); };
 const sameThread = (r: Request, channel: string, thread: string) => "slack" in r.from && r.from.channel === channel && r.from.thread === thread;
-const running = (bot: string, channel: string, thread: string) => listRequests(bot).some((x) => x.status === "running" && sameThread(x, channel, thread));
+export const running = (bot: string, channel: string, thread: string) => listRequests(bot).some((x) => x.status === "running" && sameThread(x, channel, thread));
 // 돌고 있거나 줄이 있으면 새 글도 줄 뒤로(먼저 온 질문을 앞지르지 않게, 리뷰)
 export function slackBusy(bot: string, channel: string, thread: string): boolean {
   return running(bot, channel, thread) || readWaiting().some((x) => x.bot === bot && x.channel === channel && x.thread === thread);
@@ -83,7 +83,7 @@ export function tickRequests(bot: Bot, now = Date.now()) {
   try { items = listRequests(bot.id); } catch { return; }
   // 줄은 있는데 그 스레드에 돌고 있는 요청이 없으면(끝나며 넘기기 전에 앱이 꺼짐 등) 여기서 다음을 보냄(리뷰)
   const idle = new Set(readWaiting().filter((w) => w.bot === bot.id && !items.some((r) => r.status === "running" && sameThread(r, w.channel, w.thread))).map((w) => JSON.stringify([w.channel, w.thread])));
-  for (const k of idle) { const [ch, th] = JSON.parse(k) as [string, string]; slackNext(bot.id, ch, th); } // 쉬는 스레드마다 하나씩(스레드 안은 차례대로)
+  for (const k of [...idle].slice(0, 3)) { const [ch, th] = JSON.parse(k) as [string, string]; slackNext(bot.id, ch, th); } // 쉬는 스레드마다 하나씩, tick마다 3개까지(한꺼번에 많이 띄우지 않게, 리뷰)
   for (const r of items) {
     if (r.status !== "running") continue;
     const e = runEnd(botHome(bot.id), r.chatId, r.at, now);

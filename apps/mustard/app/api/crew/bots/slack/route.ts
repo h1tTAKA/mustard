@@ -4,7 +4,7 @@
 // POST {op:"sent", ids, failed} 보낸 것 지움·실패 셈 / POST {op:"config", defaultBot}
 import { listBots } from "@/lib/crew/crewBots";
 import { markOut, pendingOut, pickBot, setDefaultBot, slackConfig } from "@/lib/crew/crewBotSlack";
-import { sendAndStart, slackBusy, slackEarlier, slackKick, slackQueue } from "@/lib/crew/crewBotRequestRun";
+import { running, sendAndStart, slackBusy, slackEarlier, slackKick, slackQueue } from "@/lib/crew/crewBotRequestRun";
 import { queueOut } from "@/lib/crew/crewBotSlack";
 import { startBotScheduler } from "@/lib/crew/crewBotScheduler";
 import { crossSite } from "@/lib/crew/crewPolicy";
@@ -35,8 +35,8 @@ export async function POST(request: Request): Promise<Response> {
       startBotScheduler(); // 끝 판정은 스케줄러 tick
       if (slackBusy(pick.bot, channel, thread)) { // #1475 같은 스레드에서 돌고 있으면 줄 세움 — 끝나면 앞 문답과 같이 차례로
         if (!slackQueue({ bot: pick.bot, channel, thread, user, text: pick.text })) throw new Error("too many questions waiting in this thread — wait for the answers");
-        queueOut(channel, thread, `(${target?.name || pick.bot} will answer this after the current question)`);
-        slackKick(pick.bot, channel, thread);
+        if (running(pick.bot, channel, thread)) queueOut(channel, thread, `(${target?.name || pick.bot} will answer this after the current question)`); // 정말 기다릴 때만(리뷰)
+        else slackKick(pick.bot, channel, thread);
         return Response.json({ ok: true, queued: true, to: target?.name || pick.bot });
       }
       const { request: r, to } = await sendAndStart({ to: pick.bot, from: { slack: { key: `${channel}/${user}`, name: `Slack ${user}`, channel, thread } }, kind: "question", text: pick.text }, Date.now(), slackEarlier(pick.bot, channel, thread));
