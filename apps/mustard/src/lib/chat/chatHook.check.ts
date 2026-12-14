@@ -36,6 +36,15 @@ srv.close();
 assert.match(a.out, /"permissionDecision":"allow"/, "앱이 늦게 떠도 다시 시도해 허용을 받음");
 assert.ok(a.ms >= 3000, "기다렸다가");
 assert.match(seen, /^\/api\/chat\/permission .*"run":"x".*"token":"y"/);
+// #1469 질문 답 = 앱이 준 updatedInput을 허용과 같이 넘김(거절엔 안 붙임)
+{
+  const p2 = await free();
+  const s2 = createServer((q, r) => { q.resume(); q.on("end", () => { r.setHeader("content-type", "application/json"); r.end(JSON.stringify({ decision: "allow", updatedInput: { questions: [], answers: { "Which DB?": "SQLite" } } })); }); });
+  await new Promise<void>((ok) => s2.listen(p2, "127.0.0.1", () => ok()));
+  const b = await run(p2);
+  s2.close();
+  assert.match(b.out, /"updatedInput":\{"questions":\[\],"answers":\{"Which DB\?":"SQLite"\}\}/, "답을 넘김");
+}
 // 앱이 없을 때 할 일 목록(TodoWrite)만 바로 허용(기다리지 않음) — 읽기는 비밀 경로일 수 있어 기다림
 const dead = await free();
 const rd = await new Promise<{ out: string; ms: number }>((res) => {

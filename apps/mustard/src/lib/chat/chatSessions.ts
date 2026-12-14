@@ -19,6 +19,7 @@ import { HOOK_SRC } from "@/lib/crew/crewRunner";
 import { applyEvent, itemsFromClaudeTranscript, takeCursor, type ChatItem, type Timeline } from "./chatTimeline";
 import { projectDirFor } from "@/lib/subagents";
 import { observeChat } from "./chatNarrate";
+import { parseQuestions, pickAnswers, type Answers } from "@/lib/chat/askQuestion";
 import { botSystemPrompt, isBotHome } from "@/lib/crew/crewBotPrompt";
 import { takeResultHeader } from "@/lib/crew/crewBotAutomations";
 import { searchIn } from "./chatSearch";
@@ -51,7 +52,7 @@ interface Chat {
   replaying?: number; // #1358(겹친 구독이 서로의 표시를 지우지 않게 숫자) 다시 붙어 지난 이벤트를 받는 중 — 그 작업은 캐치업 백필(CLI 기록)이 해설하므로 실시간 해설은 건너뜀(두 번 해설 방지)
   cur?: number; // #1358 마지막으로 접은 SNA 이벤트 번호(cursor) — 앱이 꺼진 동안 쌓인 것을 다시 열 때 이 뒤부터 받아 채움
   stopping?: boolean; // 멈춤을 눌렀음 — 실측: 끊기면 interrupted 대신 error("Unknown error")가 옴 → 멈춤으로 표시
-  pending: Map<string, (ok: boolean, why?: string) => void>; // 사람 답을 기다리는 권한 카드(permId별 — 병렬 도구가 둘 다 물어도 각자 카드)
+  pending: Map<string, (ok: boolean, why?: string, answers?: unknown) => void>; // 사람 답을 기다리는 권한 카드(permId별 — 병렬 도구가 둘 다 물어도 각자 카드)
   declinedSending?: Set<string[]>; // 보내는 중인 거절 이유(보내기마다 한 묶음) — 끝나기 전 앱이 꺼져도 디스크엔 남게, 겹친 보내기가 서로 지우지 않게(리뷰)
   declined?: string[]; // #1465 Claude 말고 다른 AI — 거절 이유를 다음 메시지 앞에 실음(권한 답에 이유를 못 실음)
   handedOff?: boolean; // 터미널로 넘김 — 같은 대화를 두 프로세스가 쓰지 않게 채팅에서 보내기 막음
@@ -455,48 +456,64 @@ const unattended = (c: Chat) => c.origin === "automation" || c.origin === "reque
 const UNATTENDED_REASON = "No one is watching this run, so actions that need approval are refused. Do what you can without it, and say in your answer what you needed and why.";
 // 정책 → 허용이면 바로, 아니면 채팅에 카드(최대 10분, 넘으면 거절). 채팅은 사람이 직접 모는 자리라 Crew의 '사람만'(push 등)도 묻기로.
 function ask(c: Chat, tool: string, input: Record<string, unknown>): Promise<boolean> { return askWhy(c, tool, input).then((r) => r.ok); }
-// ok + 사람이 적은 거절 이유(#1465)
-function askWhy(c: Chat, tool: string, input: Record<string, unknown>): Promise<{ ok: boolean; why?: string }> {
+// #1469 Claude가 묻는 질문·계획 승인 — 정책·전부 허용 모드로 넘기지 않고 늘 사람에게(답·승인이 곧 결과)
+const askKind = (c: Chat, tool: string): "question" | "plan" | undefined => (c.provider !== "claude-code" ? undefined : tool === "AskUserQuestion" ? "question" : tool === "ExitPlanMode" ? "plan" : undefined);
+// ok + 사람이 적은 거절 이유(#1465) + 질문 답(#1469)
+type AskResult = { ok: boolean; why?: string; answers?: Answers };
+function askWhy(c: Chat, tool: string, input: Record<string, unknown>): Promise<AskResult> {
   const res0 = (ok: boolean) => Promise.resolve({ ok });
+  const kind = askKind(c, tool);
   // #1406 자동화 실행 대화(지켜보는 사람 없음, 외부 글을 읽음)는 자동화를 만들·바꾸·돌리지 못함 — 지시문 문구만으론 못 믿음(리뷰)
   // 한계: Claude 훅·권한 요청을 거치는 도구만. 권한을 안 묻고 MCP를 부르는 AI는 지시문만 지킴.
   if ((c.origin === "automation" || c.origin === "request") && /(bot_automation_(add|set|remove|run)|bot_offer)$/.test(tool)) return res0(false); // #1426 새 봇 제안도(주인이 안 보는 대화) // #1424 요청 대화도(남이 쓴 글로 움직임)
   if (isBotHome(c.root) && !mcpAllowed(tool, readMcp(basename(c.root)))) return res0(false); // #1440 봇별 MCP 허용 목록 — 전부 허용 모드보다 먼저, 묻지 않고 거절
   if (c.origin === "look") return res0(readOnlyAllowed(tool, input)); // #1414 둘러보기 = 읽기만(묻지도 않음 — 지켜보는 사람 없음)
   if (c.origin === "slack") return res0(slackAllowed(tool, input, c.root)); // #1434 Slack 요청 = 봇 폴더 읽기·할 일 목록만(답이 Slack에 올라감, 리뷰) // #1414 둘러보기 = 읽기만(묻지도 않음 — 지켜보는 사람 없음)
-  if (c.mode === "full") return res0(true); // 전부 허용 모드
-  if (decide(tool, input, c.cwd, readPerms()) === "allow") return res0(true);
+  if (kind === "question" && unattended(c)) return res0(false); // 답할 사람 없음 — 이유(스스로 정하고 적으라)는 훅 답으로
+  if (kind === "plan" && unattended(c)) return res0(true); // 지켜보는 사람 없는 대화는 계획 모드로 안 돎 — 예전처럼 통과
+  if (!kind && c.mode === "full") return res0(true); // 전부 허용 모드
+  if (!kind && decide(tool, input, c.cwd, readPerms()) === "allow") return res0(true);
   if (unattended(c)) return res0(false); // #1453 자동화·요청 대화는 지켜보는 사람이 없어 카드가 10분 매달렸다 거절됨 → 바로 거절(이유는 훅 답으로 — 결과에 적게)
   const permId = randomUUID();
-  const i = pushItem(c, { k: "perm", id: permId, tool, input: JSON.stringify(input).slice(0, 2000), state: "pending" });
+  const i = pushItem(c, { k: "perm", id: permId, tool, input: JSON.stringify(input).slice(0, kind ? 40_000 : 2000), state: "pending", ...(kind ? { kind } : {}) }); // 질문·계획은 카드에 통째로 보여야 함
   persist(c);
-  return new Promise<{ ok: boolean; why?: string }>((res) => {
+  const qs = kind === "question" ? parseQuestions(input) : [];
+  return new Promise<AskResult>((res) => {
     const timer = setTimeout(() => done(false), 10 * 60_000);
-    const done = (ok: boolean, why?: string) => {
+    const done = (ok0: boolean, why?: string, raw?: unknown) => {
       clearTimeout(timer);
       c.pending.delete(permId);
+      const answers = ok0 && kind === "question" ? pickAnswers(qs, raw) : null;
+      const ok = kind === "question" ? !!answers : ok0; // 답 없는 '답하기'는 건너뛰기와 같음(빈 답으로 도구가 돌지 않게)
       const it = c.tl.items[i];
-      if (it?.k === "perm" && it.id === permId) { setItem(c, i, { ...it, state: ok ? "allowed" : "denied", ...(!ok && why ? { why } : {}) }); persist(c); }
+      if (it?.k === "perm" && it.id === permId) { setItem(c, i, { ...it, state: ok ? "allowed" : "denied", ...(!ok && why ? { why } : {}), ...(answers ? { answers } : {}) }); persist(c); }
+      if (ok && kind === "plan" && c.mode === "plan") { c.mode = "default"; persist(c, true); } // 계획 승인 = CLI가 계획 모드를 나감 → 다음 시작도 기본 모드
       if (!ok && why && c.provider !== "claude-code") { (c.declined ??= []).push(`${tool}: ${why}`); persist(c); } // 다른 AI는 다음 메시지 앞에
-      res({ ok, ...(!ok && why ? { why } : {}) });
+      res({ ok, ...(!ok && why ? { why } : {}), ...(answers ? { answers } : {}) });
     };
     c.pending.set(permId, done);
   });
 }
-export function answerPermission(root: string, id: string, permId: string, allow: boolean, why?: string): boolean {
+export function answerPermission(root: string, id: string, permId: string, allow: boolean, why?: string, answers?: unknown): boolean {
   const c = g.chats.get(id);
   const done = c?.root === root ? c.pending.get(permId) : undefined;
   if (!done) return false;
-  done(allow, why?.trim().slice(0, 2000) || undefined);
+  done(allow, why?.trim().slice(0, 2000) || undefined, answers);
   return true;
 }
 // Claude 훅 창구 — 탭마다 무작위 토큰으로만 통과
-export async function hookDecision(id: string, token: string, tool: string, input: Record<string, unknown>): Promise<{ decision: "allow" | "deny"; reason?: string }> {
+export async function hookDecision(id: string, token: string, tool: string, input: Record<string, unknown>): Promise<{ decision: "allow" | "deny"; reason?: string; updatedInput?: Record<string, unknown> }> {
   const c = g.chats.get(id) ?? findChat(id); // #1358 앱이 다시 뜬 직후엔 그 레포 채팅을 아직 안 읽었을 수 있음(읽기는 레포를 열 때) — 훅이 먼저 오면 찾아 읽음
   if (!c || c.token !== token) return { decision: "deny", reason: "unknown chat" };
   const r = await askWhy(c, tool, input);
-  return r.ok ? { decision: "allow" } : { decision: "deny", reason: unattended(c) ? UNATTENDED_REASON : r.why ? `The user denied this action and said: ${r.why}` : "The user denied this action" }; // #1465 사람이 적은 이유
+  if (r.ok) return r.answers ? { decision: "allow", updatedInput: { ...input, answers: r.answers } } : { decision: "allow" }; // #1469 질문 답은 도구 입력에 실어 CLI가 결과로 돌려줌
+  const kind = askKind(c, tool);
+  if (unattended(c)) return { decision: "deny", reason: kind === "question" ? UNATTENDED_QUESTION : UNATTENDED_REASON };
+  if (kind === "plan") return { decision: "deny", reason: r.why ? `The user asked you to keep planning and said:\n${r.why}` : "The user asked you to keep planning. Revise the plan and call ExitPlanMode again." };
+  if (kind === "question") return { decision: "deny", reason: r.why ? `The user skipped your question and said:\n${r.why}` : "The user skipped your question. Decide yourself, and say what you assumed." };
+  return { decision: "deny", reason: r.why ? `The user denied this action and said: ${r.why}` : "The user denied this action" }; // #1465 사람이 적은 이유
 }
+const UNATTENDED_QUESTION = "No one is watching this run, so no one can answer questions. Decide yourself, and say in your answer what you assumed and why.";
 
 // 채팅 id로 저장 파일을 찾아 그 레포 채팅을 읽음(훅이 화면보다 먼저 올 때)
 function findChat(id: string): Chat | undefined {
