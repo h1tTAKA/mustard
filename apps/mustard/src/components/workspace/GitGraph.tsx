@@ -63,7 +63,8 @@ export default function GitGraph({ root, onOpenDiff, onFocusBranch, onOpenChange
   const [branch, setBranch] = useState("");
   const [detached, setDetached] = useState<{ sha: string; label: string } | null>(null); // #1025 분리 HEAD 표시
   const [op, setOp] = useState<PausedOp | null>(null); // #1455 멈춘 rebase·merge·cherry-pick·revert·am
-  useEffect(() => { setOp(null); }, [root]); // eslint-disable-line react-hooks/set-state-in-effect -- 레포가 바뀌면 옛 레포 줄(중단 버튼)을 바로 지움(리뷰)
+  const rootNow = useRef(root); // 늦게 온 옛 레포 응답이 새 레포에 멈춤 줄을 띄우지 않게(리뷰)
+  useEffect(() => { rootNow.current = root; setOp(null); }, [root]); // eslint-disable-line react-hooks/set-state-in-effect -- 레포가 바뀌면 옛 레포 줄(중단 버튼)을 바로 지움(리뷰)
   const [opBusy, setOpBusy] = useState(false);
   const confirm = useConfirm();
   const [loading, setLoading] = useState(false);
@@ -107,8 +108,8 @@ export default function GitGraph({ root, onOpenDiff, onFocusBranch, onOpenChange
       const r = await fetch("/api/repo/git-status", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path: root }) });
       const d = await r.json();
       setChanges(r.ok && d.isGit && Array.isArray(d.files) ? d.files : []);
-      setOp(r.ok && d.isGit && typeof d.op === "string" ? (d.op as PausedOp) : null);
-    } catch { setChanges([]); setOp(null); }
+      if (rootNow.current === root) setOp(r.ok && d.isGit && typeof d.op === "string" ? (d.op as PausedOp) : null);
+    } catch { setChanges([]); if (rootNow.current === root) setOp(null); }
     onRefreshed?.(); // 상위(파일트리 도트·챗 승계)도 함께 갱신(#687/#689)
     // refreshNonce: 상위(WorkspaceView)가 파일 워처 변경 시 증가 → 그래프+변경사항 재fetch(#739).
   }, [root, onRefreshed, refreshNonce]);
