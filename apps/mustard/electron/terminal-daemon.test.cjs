@@ -13,8 +13,13 @@ const hostSrc = fs.readFileSync(path.join(here, "terminal-daemon.cjs"), "utf8");
 assert.strictEqual(Number(/const HOST_VERSION = (\d+);/.exec(hostSrc)?.[1]), HOST_VERSION, "껍데기 HOST_VERSION = daemon-version.cjs");
 
 // 패키징 — 데몬이 require하는 파일이 전부 extraResources에(로직이 빠지면 데몬이 안 뜸, 리뷰)
-const yml = fs.readFileSync(path.join(here, "..", "electron-builder.yml"), "utf8");
-for (const f of ["terminal-daemon.cjs", "terminal-daemon-logic.cjs", "daemon-version.cjs", "terminal-env.cjs", "term-buffer.cjs"]) assert.ok(yml.includes(`from: electron/${f}`), `electron-builder.yml에 ${f}`);
+// extraResources 블록 안(다음 최상위 키 전), 주석 줄은 빼고 봄(리뷰)
+const lines = fs.readFileSync(path.join(here, "..", "electron-builder.yml"), "utf8").split("\n");
+const start = lines.findIndex((l) => /^extraResources:/.test(l));
+const end = lines.findIndex((l, i) => i > start && /^[A-Za-z]/.test(l));
+const extra = lines.slice(start + 1, end < 0 ? undefined : end).filter((l) => !/^\s*#/.test(l)).map((l) => l.replace(/\s+#.*$/, "").trim());
+assert.ok(start >= 0, "extraResources 있음");
+for (const f of ["terminal-daemon.cjs", "terminal-daemon-logic.cjs", "daemon-version.cjs", "terminal-env.cjs", "term-buffer.cjs"]) assert.ok(extra.includes(`- from: electron/${f}`), `extraResources에 ${f}`);
 
 let ptyOk = true;
 try { require("node-pty"); } catch { ptyOk = false; }
