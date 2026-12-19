@@ -159,21 +159,19 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
     };
     return () => es.close();
   }, [root, id, shown]);
-  // 숨은 동안 돌던 채팅 — 스트림 대신 5초마다 목록에서 busy·개수만 읽어 탭의 돌기 표시를 맞춤(끝났는데 계속 돌지 않게, 리뷰)
-  const busyRef = useRef(busy);
-  useEffect(() => { busyRef.current = busy; });
+  // 숨은 동안 — 스트림 대신 5초마다 목록에서 busy·개수만 읽어 탭의 돌기 표시를 맞춤(끝났는데 계속 돌거나, 숨은 채 시작했는데 안 돌지 않게, 리뷰)
   useEffect(() => {
     if (shown || items === null) return;
+    let alive = true; // 다시 보이면 늦게 온 응답이 snapshot을 덮지 않게(리뷰)
     const iv = setInterval(() => {
-      if (!busyRef.current) return;
       void fetch(`/api/chat/sessions?root=${encodeURIComponent(root)}`).then((x) => x.json()).then((r) => {
-        const m = r?.ok ? (r.chats as Meta[]).find((c) => c.id === id) : undefined;
+        const m = alive && r?.ok ? (r.chats as Meta[]).find((c) => c.id === id) : undefined;
         if (!m) return;
-        if (!m.busy) { setBusy(false); setBusySince(0); }
+        setBusy(m.busy); setBusySince((s) => (m.busy ? s || Date.now() : 0));
         onMetaRef.current({ busy: m.busy, count: m.count });
       }).catch(() => {});
     }, 5000);
-    return () => clearInterval(iv);
+    return () => { alive = false; clearInterval(iv); };
   }, [shown, items === null, root, id]); // eslint-disable-line react-hooks/exhaustive-deps -- items는 처음 읽었는지만
   useEffect(() => { if (!busy) return; const iv = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(iv); }, [busy]);
   useEffect(() => {
