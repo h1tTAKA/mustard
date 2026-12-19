@@ -20,7 +20,6 @@ interface SubInfo { id: string; agentType: string; description: string; depth: n
 const basename = (p: string) => p.split("/").filter(Boolean).pop() ?? p;
 type OpenApp = { id: string; kind: string; name: string; icon: string | null }; // #1199 다른 앱에서 열기
 export const OPEN_IN_LAST = "openIn.last"; // 마지막으로 연 앱 id(⌘⇧O 단축키도 씀)
-const norm = (p: string) => p.replace(/\/+$/, "");
 // 상대시각(간결) — "3s"/"5m"/"2h"/"4d". committedAt ISO 기준.
 function rel(iso: string): string {
   const then = Date.parse(iso);
@@ -110,10 +109,9 @@ export default function RepoTabHoverCard({ path, left, top, onMouseEnter, onMous
     return () => { alive = false; clearInterval(iv); };
   }, [path, claudeKey]);
 
-  // 에이전트 상태 — /api/agent/status. SSE 푸시(즉시) + 폴백 폴링(1.5s).
+  // 에이전트 상태 — /api/agent/status 1.5초 폴링.
   useEffect(() => {
     let alive = true;
-    const inRepo = (cwd: string) => { const a = norm(cwd), b = norm(path); return a === b || a.startsWith(b + "/"); };
     const load = () => {
       fetch(`/api/agent/status?root=${encodeURIComponent(path)}`).then((r) => r.json()).then((j) => {
         if (!alive) return;
@@ -125,13 +123,8 @@ export default function RepoTabHoverCard({ path, left, top, onMouseEnter, onMous
       }).catch(() => { /* ignore */ });
     };
     void load();
-    let es: EventSource | null = null;
-    try {
-      es = new EventSource("/api/agent/status/stream");
-      es.onmessage = (ev) => { try { const d = JSON.parse(ev.data); if (typeof d?.cwd === "string" && inRepo(d.cwd)) void load(); } catch { /* ignore */ } };
-    } catch { /* EventSource 미지원 → 폴링만 */ }
-    const iv = setInterval(load, 1500);
-    return () => { alive = false; clearInterval(iv); es?.close(); };
+    const iv = setInterval(load, 1500); // 실시간 연결은 안 엶 — 서버당 연결 한도(6)를 나눠 쓰고 1.5초 폴링이면 충분(리뷰)
+    return () => { alive = false; clearInterval(iv); };
   }, [path]);
 
   // 워크트리 — 열 때 + 레포 파일 변경(#739) 시 재조회.

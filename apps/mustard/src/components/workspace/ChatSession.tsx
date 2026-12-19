@@ -131,23 +131,48 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
   const onMetaRef = useRef(onMeta);
   useEffect(() => { onMetaRef.current = onMeta; });
 
+  // 보일 때만 스트림 — 숨은 레포·모드의 채팅까지 연결을 잡으면 브라우저의 서버당 연결 한도(6)가 차서 다른 요청이 안 나감(봇 화면이 빈 채로 멈춤).
+  // 다시 보이면 서버가 처음에 주는 snapshot으로 그대로 복원. 한계: 숨은 동안엔 대기열이 안 보내짐(보이면 이어서).
+  const [rootEl, setRootEl] = useState<HTMLDivElement | null>(null);
+  const [shown, setShown] = useState(false);
   useEffect(() => {
+    if (!rootEl) return;
+    const io = new IntersectionObserver(([e]) => setShown(e.isIntersecting));
+    io.observe(rootEl);
+    return () => io.disconnect();
+  }, [rootEl]);
+  useEffect(() => {
+    if (!shown) return;
     const es = new EventSource(`/api/chat/stream?root=${encodeURIComponent(root)}&id=${encodeURIComponent(id)}`);
     es.onmessage = (e) => {
       let p: { type: string; items?: ChatItem[]; i?: number; item?: ChatItem; streaming?: string; busy?: boolean };
       try { p = JSON.parse(e.data); } catch { return; }
-      if (p.type === "snapshot") { setItems(p.items ?? []); setStreaming(p.streaming ?? ""); setBusy(!!p.busy); if (p.busy) setBusySince(Date.now()); }
+      if (p.type === "snapshot") { setItems(p.items ?? []); setStreaming(p.streaming ?? ""); setBusy(!!p.busy); if (p.busy) setBusySince((s) => s || Date.now()); else setBusySince(0); } // 다시 보여도 돌던 턴의 시간은 이어서(리뷰)
       else if (p.type === "item" && typeof p.i === "number" && p.item) {
         const { i, item } = p;
         setItems((prev) => { const next = (prev ?? []).slice(); next[i] = item; return next; });
         if (item.k === "user") onMetaRef.current({ ...(i === 0 ? { title: item.text.replace(/\s+/g, " ").trim().slice(0, 40) } : {}), count: 1 + i });
       }
       else if (p.type === "delta") setStreaming(p.streaming ?? "");
-      else if (p.type === "busy") { setBusy(!!p.busy); if (p.busy) setBusySince(Date.now()); onMetaRef.current({ busy: !!p.busy }); }
+      else if (p.type === "busy") { setBusy(!!p.busy); setBusySince(p.busy ? Date.now() : 0); onMetaRef.current({ busy: !!p.busy }); }
       else if (p.type === "gone") es.close();
     };
     return () => es.close();
-  }, [root, id]);
+  }, [root, id, shown]);
+  // 숨은 동안 — 스트림 대신 5초마다 목록에서 busy·개수만 읽어 탭의 돌기 표시를 맞춤(끝났는데 계속 돌거나, 숨은 채 시작했는데 안 돌지 않게, 리뷰)
+  useEffect(() => {
+    if (shown || items === null) return;
+    let alive = true; // 다시 보이면 늦게 온 응답이 snapshot을 덮지 않게(리뷰)
+    const iv = setInterval(() => {
+      void fetch(`/api/chat/sessions?root=${encodeURIComponent(root)}`).then((x) => x.json()).then((r) => {
+        const m = alive && r?.ok ? (r.chats as Meta[]).find((c) => c.id === id) : undefined;
+        if (!m) return;
+        setBusy(m.busy); setBusySince((s) => (m.busy ? s || Date.now() : 0));
+        onMetaRef.current({ busy: m.busy, count: m.count });
+      }).catch(() => {});
+    }, 5000);
+    return () => { alive = false; clearInterval(iv); };
+  }, [shown, items === null, root, id]); // eslint-disable-line react-hooks/exhaustive-deps -- items는 처음 읽었는지만
   useEffect(() => { if (!busy) return; const iv = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(iv); }, [busy]);
   useEffect(() => {
     if (items === null || restored.current) return;
@@ -174,12 +199,12 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
   const flushing = useRef(false); // 대기열에서 하나 보냄 → 일 시작(busy)이 올 때까지 다음 것은 기다림(리뷰: 둘이 한 턴에 붙던 문제)
   useEffect(() => { if (busy) flushing.current = false; }, [busy]);
   useEffect(() => {
-    if (busy || paused || flushing.current || !queue.length || items === null) return; // 멈춘 뒤엔 붙잡음(#1451 — 방향이 틀려 멈췄는데 다음 지시가 바로 나가던 것)
+    if (!shown || busy || paused || flushing.current || !queue.length || items === null) return; // 숨은 동안엔 안 보냄(busy가 낡았을 수 있음) // 멈춘 뒤엔 붙잡음(#1451 — 방향이 틀려 멈췄는데 다음 지시가 바로 나가던 것)
     const [head, ...rest] = queue;
     flushing.current = true;
     setQueue(rest); // 쉬게 되면 대기열 맨 앞을 보냄
     void sendNow(head.text, head.images).then(() => { setTimeout(() => { flushing.current = false; }, 15_000); }); // busy가 끝내 안 오면(보내기 실패) 15초 뒤 풀림
-  }, [busy, paused, queue, items, sendNow]);
+  }, [shown, busy, paused, queue, items, sendNow]);
   const stop = () => { if (queue.length) setPaused(true); flushing.current = false; void post("/api/chat/stop", { root, id }); };
   const [whyAt, setWhyAt] = useState({ perm: "", text: "" }); // #1465 거절 이유(선택) — 카드마다(다음 카드에 옛 글이 남지 않게)
   const answerAsk = (permId: string, allow: boolean, why?: string, answers?: Answers, plan = false) => { // #1469 질문·계획 카드
@@ -350,9 +375,9 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
       onSend={onSend} onStop={stop} onOptions={(o) => void setOptions(o)} onAppCommand={appCommand} draft={draft} onDraftTaken={() => setDraft(undefined)} />
   );
 
-  if (items === null) return null;
+  if (items === null) return <div ref={setRootEl} className="h-full min-h-0" />; // 보이는지 재는 자리(첫 snapshot 전)
   return (
-    <div className="relative flex h-full min-h-0 flex-col"
+    <div ref={setRootEl} className="relative flex h-full min-h-0 flex-col"
       onKeyDown={(e) => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "f") { e.preventDefault(); appCommand("find"); } }}>
       {find && (
         <div className="absolute right-4 top-2 z-30 flex items-center gap-1 rounded-full bg-white py-1 pl-3 pr-1 shadow-[0_0_0_1px_rgba(0,0,0,0.06),0_4px_16px_rgba(0,0,0,0.1)] dark:bg-zinc-800 dark:shadow-[inset_0_0_0_1px_rgba(255,255,255,0.08),0_4px_16px_rgba(0,0,0,0.4)]">
