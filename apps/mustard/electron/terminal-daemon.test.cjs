@@ -23,7 +23,7 @@ for (const f of ["terminal-daemon.cjs", "terminal-daemon-logic.cjs", "daemon-ver
 
 // 앱 본체(main.cjs)는 asar 쪽 app/electron/에서 돎 — extraResources로만 들어가는 파일을 "./파일"로 읽으면 패키지 앱이 안 뜸(#1449 실측)
 const mainSrc = fs.readFileSync(path.join(here, "main.cjs"), "utf8");
-for (const f of ["terminal-daemon-logic.cjs", "daemon-version.cjs", "terminal-env.cjs", "term-buffer.cjs"]) assert.ok(!mainSrc.includes(`require("./${f}")`), `main.cjs가 ${f}를 ./로 읽음 — app.isPackaged면 process.resourcesPath/electron에서`);
+for (const f of ["terminal-daemon-logic.cjs", "daemon-version.cjs", "terminal-env.cjs", "term-buffer.cjs"]) assert.ok(!new RegExp(`require\\(\\s*["'\`]\\./${f.replace(/\.cjs$/, "").replace(/[.-]/g, "\\$&")}(\\.cjs)?["'\`]`).test(mainSrc), `main.cjs가 ${f}를 ./로 읽음 — app.isPackaged면 process.resourcesPath/electron에서`); // 따옴표 종류·확장자 생략도(리뷰)
 
 let ptyOk = true;
 try { require("node-pty"); } catch { ptyOk = false; }
