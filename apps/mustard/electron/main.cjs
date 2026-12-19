@@ -1423,7 +1423,7 @@ ipcMain.handle("repo:pickFolder", async (_e, opts) => {
 // ── 터미널 — pty를 detached 데몬(terminal-daemon.cjs)이 소유(#682). 앱 종료에도 세션(프로세스) 생존.
 // 메인은 데몬에 소켓 프록시만. terminal:* IPC 계약(ensure/input/resize/kill/data/exit)은 그대로.
 const PTY_BUFFER_MAX = 200_000; // 재생용 스크롤백 상한(문자)
-const { trimBuffer } = require("./term-buffer.cjs"); // #1449
+const { trimBuffer } = require(app.isPackaged ? join(process.resourcesPath, "electron", "term-buffer.cjs") : "./term-buffer.cjs"); // #1449 — 패키지 앱: extraResources로 뺀 파일은 app/electron/에 없음(daemon-version과 같이)
 const broadcast = (channel, payload) => { for (const w of BrowserWindow.getAllWindows()) { try { w.webContents.send(channel, payload); } catch { /* ignore */ } } };
 
 // 데몬 스크립트 경로 — 패키지는 extraResources(커밋 4), dev는 electron 폴더.
