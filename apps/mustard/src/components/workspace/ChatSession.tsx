@@ -131,7 +131,18 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
   const onMetaRef = useRef(onMeta);
   useEffect(() => { onMetaRef.current = onMeta; });
 
+  // 보일 때만 스트림 — 숨은 레포·모드의 채팅까지 연결을 잡으면 브라우저의 서버당 연결 한도(6)가 차서 다른 요청이 안 나감(봇 화면이 빈 채로 멈춤).
+  // 다시 보이면 서버가 처음에 주는 snapshot으로 그대로 복원. 한계: 숨은 동안엔 대기열이 안 보내짐(보이면 이어서).
+  const [rootEl, setRootEl] = useState<HTMLDivElement | null>(null);
+  const [shown, setShown] = useState(false);
   useEffect(() => {
+    if (!rootEl) return;
+    const io = new IntersectionObserver(([e]) => setShown(e.isIntersecting));
+    io.observe(rootEl);
+    return () => io.disconnect();
+  }, [rootEl]);
+  useEffect(() => {
+    if (!shown) return;
     const es = new EventSource(`/api/chat/stream?root=${encodeURIComponent(root)}&id=${encodeURIComponent(id)}`);
     es.onmessage = (e) => {
       let p: { type: string; items?: ChatItem[]; i?: number; item?: ChatItem; streaming?: string; busy?: boolean };
@@ -147,7 +158,7 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
       else if (p.type === "gone") es.close();
     };
     return () => es.close();
-  }, [root, id]);
+  }, [root, id, shown]);
   useEffect(() => { if (!busy) return; const iv = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(iv); }, [busy]);
   useEffect(() => {
     if (items === null || restored.current) return;
@@ -350,9 +361,9 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
       onSend={onSend} onStop={stop} onOptions={(o) => void setOptions(o)} onAppCommand={appCommand} draft={draft} onDraftTaken={() => setDraft(undefined)} />
   );
 
-  if (items === null) return null;
+  if (items === null) return <div ref={setRootEl} className="h-full min-h-0" />; // 보이는지 재는 자리(첫 snapshot 전)
   return (
-    <div className="relative flex h-full min-h-0 flex-col"
+    <div ref={setRootEl} className="relative flex h-full min-h-0 flex-col"
       onKeyDown={(e) => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "f") { e.preventDefault(); appCommand("find"); } }}>
       {find && (
         <div className="absolute right-4 top-2 z-30 flex items-center gap-1 rounded-full bg-white py-1 pl-3 pr-1 shadow-[0_0_0_1px_rgba(0,0,0,0.06),0_4px_16px_rgba(0,0,0,0.1)] dark:bg-zinc-800 dark:shadow-[inset_0_0_0_1px_rgba(255,255,255,0.08),0_4px_16px_rgba(0,0,0,0.4)]">
