@@ -1,38 +1,44 @@
 "use client";
-// 봇 홈 오른쪽 칸 [할 일](#1404 H5) — 봇이 만든 티켓(#번호) 목록 → 열면 상세(활동 시간순·상태 바꾸기·댓글).
-// 티켓은 봇이 도구(bot_item_*)로 만들고, 주인은 여기서 보고 상태를 바꾸거나 댓글을 남김(댓글은 봇 대화로도 감 — 서버).
-// 보이는 동안 몇 초마다 다시 읽음(봇이 대화 중에 바꿈). 좁은 폭(w-72) 기준.
+// 봇 홈 오른쪽 칸 [할 일](#1404 H5 → #1490) — 봇 티켓(#번호)을 묶어서 보여 줌: 나를 기다림(권한·질문 카드 포함) → 하는 중 → 기다리는 중 → 할 일 → 미룸 → 끝남.
+// 티켓은 봇이 도구(bot_item_*)로 만들거나 주인이 위 칸에 적어 맡김(봇 대화로도 감 — 서버). 줄을 누르면 상세(BotItemDetail).
+// 보이는 동안 몇 초마다 다시 읽음(봇이 대화 중에 바꿈). 좁은 폭(w-80) 기준.
 import { useEffect, useRef, useState } from "react";
-import { IconArrowUp, IconCheck, IconChevronLeft } from "@tabler/icons-react";
+import { IconAlarm, IconBolt, IconCheck, IconChevronDown, IconDots, IconMessageCircleQuestion, IconPlus, IconSearch, IconX } from "@tabler/icons-react";
 import { useT, useToast } from "@mustard/core";
-import { fmtDateTime } from "@/lib/relTime";
-import type { BotItem, ItemStatus } from "@/lib/crew/crewBotItems";
+import { relTime } from "@/lib/relTime";
+import type { BotItem } from "@/lib/crew/crewBotItems";
+import type { BotAct } from "@/lib/crew/crewBotActivity";
+import BotItemDetail from "./BotItemDetail";
+import BotMenu, { type MenuAt, type MenuItem } from "./BotMenu";
 import { Pending, ReadFailed, useRead } from "./botRead";
+import { FOLDED, GROUPS, groupItems, isClosed, type Group } from "./itemGroups";
+import { Dot, itemMenu, snoozeMenu, when, type Post } from "./itemUi";
 
-const POLL_MS = 4_000;
-const STATUSES: ItemStatus[] = ["open", "in-progress", "waiting", "needs-you", "done", "canceled"];
-const closed = (s: ItemStatus) => s === "done" || s === "canceled";
-// 상태 점 — 글자 없이도 구분되게 모양·색 둘 다(끝 = 체크)
-const DOT: Record<ItemStatus, string> = {
-  open: "border border-zinc-400 dark:border-zinc-500",
-  "in-progress": "bg-mustard-500",
-  waiting: "bg-sky-500",
-  "needs-you": "bg-rose-500",
-  done: "",
-  canceled: "bg-zinc-300 dark:bg-zinc-600",
-};
-const Dot = ({ s }: { s: ItemStatus }) => s === "done"
-  ? <IconCheck size={12} stroke={2.6} className="shrink-0 text-emerald-500" aria-hidden />
-  : <span className={`mx-[2px] h-2 w-2 shrink-0 rounded-full ${DOT[s]}`} aria-hidden />;
-const when = (at: number) => fmtDateTime(new Date(at).toISOString());
+const POLL_MS = 4_000, PAGE = 20;
+const SEARCH_FROM = 6; // 이만큼 쌓이면 검색 칸이 보임
+const lastOpen = new Map<string, number>(); // 봇마다 보고 있던 티켓 — 탭·봇을 오가도 이어서(앱을 켜 둔 동안)
+const ACT = "flex h-6 w-6 items-center justify-center rounded-md text-zinc-500 transition hover:bg-zinc-200 hover:text-zinc-800 dark:text-zinc-400 dark:hover:bg-zinc-700 dark:hover:text-zinc-100";
 
-export default function BotItems({ botId, botName, active }: { botId: string; botName: string; active: boolean }) {
+export default function BotItems({ botId, botName, active, act, onOpenChat, onOpenAuto }: {
+  botId: string; botName: string; active: boolean; act?: BotAct;
+  onOpenChat: (chatId: string, isHome: boolean) => void; // 답을 기다리는 카드가 있는 대화로
+  onOpenAuto: () => void;
+}) {
   const t = useT();
   const toast = useToast();
   const { data: items, error, reload } = useRead<BotItem[]>(`/api/crew/bots/items?bot=${encodeURIComponent(botId)}`, (j) => j.items, { active, every: POLL_MS });
-  const [open, setOpen] = useState<number | null>(null); // 연 티켓 번호
+  const [open, setOpenState] = useState<number | null>(() => lastOpen.get(botId) ?? null);
+  const setOpen = (n: number | null) => { if (n === null) lastOpen.delete(botId); else lastOpen.set(botId, n); setOpenState(n); };
+  const [flip, setFlip] = useState<Partial<Record<Group, boolean>>>({}); // 사람이 접거나 편 묶음
+  const [more, setMore] = useState<Partial<Record<Group, number>>>({});
+  const [q, setQ] = useState("");
+  const [draft, setDraft] = useState("");
+  const [menu, setMenu] = useState<{ at: MenuAt; label: string; items: MenuItem[] } | null>(null);
+  const adding = useRef(false);
+  const [now, setNow] = useState(Date.now); // 미룬 때가 지났는지·몇 분 전 표시용
+  useEffect(() => { const id = setInterval(() => setNow(Date.now()), 20_000); return () => clearInterval(id); }, []);
 
-  const post = async (body: Record<string, unknown>): Promise<boolean> => {
+  const post: Post = async (body) => {
     try {
       const j = await fetch("/api/crew/bots/items", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ bot: botId, ...body }), signal: AbortSignal.timeout(15_000) }).then((r) => r.json());
       if (!j?.ok) throw new Error(j?.error);
@@ -40,101 +46,103 @@ export default function BotItems({ botId, botName, active }: { botId: string; bo
       return true;
     } catch { toast(t("bots.items.saveFailed"), "error"); reload(); return false; }
   };
+  const add = async () => {
+    const title = draft.trim();
+    if (!title || adding.current) return;
+    adding.current = true;
+    if (await post({ op: "add", title })) setDraft("");
+    adding.current = false;
+  };
 
-  const item = open !== null ? items?.find((i) => i.n === open) : undefined;
-  if (item) return <ItemDetail item={item} botName={botName} onBack={() => setOpen(null)} post={post} />;
   if (!items) return <Pending error={error} text={t("bots.items.loadFailed")} onRetry={reload} />;
-  if (!items.length) return <p className="px-4 py-5 text-[12.5px] leading-relaxed text-zinc-400 dark:text-zinc-500">{t("bots.items.empty")}</p>;
-  // 하는 중인 것 먼저(최근 바뀐 순), 끝난 것은 아래 흐리게
-  const sorted = [...items].sort((a, b) => Number(closed(a.status)) - Number(closed(b.status)) || b.updatedAt - a.updatedAt);
+  const groups = groupItems(items, now, q);
+  const item = open !== null ? items.find((i) => i.n === open) : undefined;
+  if (item) {
+    // 이전·다음은 목록에 보이는 순서. 검색에 안 걸리는 티켓이면 전체 순서로
+    const order = (g: Record<Group, BotItem[]>) => GROUPS.flatMap((k) => g[k]).map((i) => i.n);
+    const shown = order(groups), list = shown.includes(item.n) ? shown : order(groupItems(items, now)), at = list.indexOf(item.n);
+    return <BotItemDetail key={item.n} item={item} now={now} botName={botName} prev={list[at - 1]} next={list[at + 1]} onGo={setOpen} onBack={() => setOpen(null)} post={post} />;
+  }
+
+  const asks = q ? [] : act?.asks ?? [];
+  const found = GROUPS.some((g) => groups[g].length);
+  const openAt = (e: React.MouseEvent, label: string, list: MenuItem[]) => { const r = e.currentTarget.getBoundingClientRect(); setMenu({ at: { x: r.right - 200, y: r.bottom + 4 }, label, items: list }); };
+  const row = (i: BotItem, g: Group) => (
+    <li key={i.n} className="group/item relative" onContextMenu={(e) => { e.preventDefault(); setMenu({ at: { x: e.clientX, y: e.clientY }, label: `#${i.n}`, items: itemMenu(t, i, post) }); }}>
+      <button type="button" onClick={() => setOpen(i.n)}
+        className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left transition hover:bg-zinc-100 dark:hover:bg-zinc-800 ${g === "closed" || g === "snoozed" ? "opacity-60" : ""}`}>
+        <Dot s={i.status} />
+        <span className="shrink-0 font-mono text-[11.5px] text-zinc-400 dark:text-zinc-500">#{i.n}</span>
+        <span className={`min-w-0 flex-1 truncate text-[12.5px] text-zinc-800 dark:text-zinc-100 ${i.status === "canceled" ? "line-through" : ""}`} title={i.title}>{i.title}</span>
+        <span className="shrink-0 text-[11px] tabular-nums text-zinc-400 group-focus-within/item:opacity-0 group-hover/item:opacity-0 dark:text-zinc-500">{g === "snoozed" ? when(i.snoozedUntil!) : relTime(new Date(i.updatedAt).toISOString())}</span>
+      </button>
+      {/* 바로 하기 — 가리키거나 탭으로 들어오면 보임 */}
+      <span className="pointer-events-none absolute right-1 top-1/2 flex -translate-y-1/2 items-center rounded-md bg-zinc-100 opacity-0 group-focus-within/item:pointer-events-auto group-focus-within/item:opacity-100 group-hover/item:pointer-events-auto group-hover/item:opacity-100 dark:bg-zinc-800">
+        {!isClosed(i) && <>
+          <button type="button" className={ACT} onClick={() => void post({ op: "set", n: i.n, status: "done" })} title={t("bots.items.markDone")} aria-label={`#${i.n} ${t("bots.items.markDone")}`}><IconCheck size={14} stroke={2} aria-hidden /></button>
+          <button type="button" className={ACT} onClick={(e) => openAt(e, t("bots.items.snooze"), snoozeMenu(t, i, post))} title={t("bots.items.snooze")} aria-label={`#${i.n} ${t("bots.items.snooze")}`} aria-haspopup="menu"><IconAlarm size={14} stroke={2} aria-hidden /></button>
+        </>}
+        <button type="button" className={ACT} onClick={(e) => openAt(e, `#${i.n}`, itemMenu(t, i, post))} title={t("bots.items.more")} aria-label={`#${i.n} ${t("bots.items.more")}`} aria-haspopup="menu"><IconDots size={14} stroke={2} aria-hidden /></button>
+      </span>
+    </li>
+  );
+
   return (<>
     {error && <ReadFailed text={t("bots.items.loadFailed")} onRetry={reload} className="border-b border-zinc-200 px-3 py-2 dark:border-zinc-800" />}
-    <ul className="nunopi-scroll flex min-h-0 flex-1 flex-col overflow-y-auto px-2 py-2">
-      {sorted.map((i) => (
-        <li key={i.n}>
-          <button type="button" onClick={() => setOpen(i.n)}
-            className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left transition hover:bg-zinc-100 dark:hover:bg-zinc-800 ${closed(i.status) ? "opacity-55" : ""}`}>
-            <Dot s={i.status} />
-            <span className="shrink-0 font-mono text-[11.5px] text-zinc-400 dark:text-zinc-500">#{i.n}</span>
-            <span className={`min-w-0 flex-1 truncate text-[12.5px] text-zinc-800 dark:text-zinc-100 ${i.status === "canceled" ? "line-through" : ""}`} title={i.title}>{i.title}</span>
-            <span className={`shrink-0 text-[11px] ${i.status === "needs-you" ? "font-medium text-rose-600 dark:text-rose-400" : "text-zinc-400 dark:text-zinc-500"}`}>{t(`bots.items.status.${i.status}`)}</span>
-          </button>
-        </li>
-      ))}
-    </ul>
-  </>);
-}
-
-function ItemDetail({ item, botName, onBack, post }: { item: BotItem; botName: string; onBack: () => void; post: (b: Record<string, unknown>) => Promise<boolean> }) {
-  const t = useT();
-  const [draft, setDraft] = useState("");
-  const [sending, setSending] = useState(false);
-  const busy = useRef(false); // 다시 그리기 전에 Enter를 두 번 눌러도 한 번만 보냄(state는 그 사이 옛 값, 리뷰)
-  const endRef = useRef<HTMLDivElement>(null);
-  // 새 활동이 오면 맨 아래(최신)로 — 대화처럼 아래가 최신
-  useEffect(() => { endRef.current?.scrollIntoView({ block: "end" }); }, [item.n, item.activity.length]);
-  const send = async () => {
-    const text = draft.trim();
-    if (!text || busy.current) return;
-    busy.current = true; setSending(true);
-    if (await post({ op: "comment", n: item.n, text })) setDraft("");
-    busy.current = false; setSending(false);
-  };
-  const setStatus = (status: string) => { if (status !== item.status) void post({ op: "set", n: item.n, status }); };
-  return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex flex-col gap-2 border-b border-zinc-200 px-3 py-3 dark:border-zinc-800">
-        <button type="button" onClick={onBack}
-          className="inline-flex items-center gap-0.5 self-start rounded-md py-0.5 pr-1.5 text-[11.5px] text-zinc-500 transition hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200">
-          <IconChevronLeft size={14} stroke={2} aria-hidden /> {t("bots.tab.items")}
-        </button>
-        <div className="text-[13.5px] font-semibold leading-snug text-zinc-900 [overflow-wrap:anywhere] dark:text-zinc-50">
-          <span className="mr-1.5 font-mono text-[12px] font-normal text-zinc-400 dark:text-zinc-500">#{item.n}</span>{item.title}
-        </div>
-        <div className="flex items-center gap-2">
-          <Dot s={item.status} />
-          <select value={item.status} onChange={(e) => setStatus(e.target.value)} aria-label={t("bots.items.statusLabel")}
-            className="h-7 w-32 shrink-0 rounded-md border border-zinc-200 bg-white px-1.5 text-[12px] text-zinc-700 outline-none focus:border-mustard-500 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200">
-            {STATUSES.map((s) => <option key={s} value={s}>{t(`bots.items.status.${s}`)}</option>)}
-          </select>
-          <span className="min-w-0 truncate text-[11px] text-zinc-400 dark:text-zinc-500">{when(item.updatedAt)}</span>
-        </div>
-        {item.doneMeans && (
-          <p className="text-[11.5px] leading-relaxed text-zinc-500 [overflow-wrap:anywhere] dark:text-zinc-400">
-            <span className="font-medium">{t("bots.items.doneMeans")}</span> {item.doneMeans}
-          </p>
-        )}
-      </div>
-      <ol className="nunopi-scroll flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-3 py-3">
-        {item.activity.map((a, i) => (
-          <li key={i} className="flex flex-col gap-0.5 border-l-2 border-zinc-200 pl-2.5 dark:border-zinc-700">
-            <div className="flex items-baseline gap-1.5 text-[11px] text-zinc-400 dark:text-zinc-500">
-              <span className="min-w-0 truncate font-medium text-zinc-500 dark:text-zinc-400">{a.by === "owner" ? t("bots.items.me") : botName}</span>
-              <span className="shrink-0">{when(a.at)}</span>
-            </div>
-            {a.kind === "created" && <p className="text-[12px] text-zinc-500 dark:text-zinc-400">{t("bots.items.created")}</p>}
-            {a.kind === "status" && a.status && <p className="text-[12px] text-zinc-500 dark:text-zinc-400">{t("bots.items.statusTo", { status: t(`bots.items.status.${a.status}`) })}</p>}
-            {a.kind === "edit" && (
-              <p className="text-[12px] text-zinc-500 [overflow-wrap:anywhere] dark:text-zinc-400">
-                {a.title !== undefined && t("bots.items.editTitle", { title: a.title })}
-                {a.title !== undefined && a.doneMeans !== undefined && " · "}
-                {a.doneMeans !== undefined && (a.doneMeans ? t("bots.items.editDone", { done: a.doneMeans }) : t("bots.items.editDoneCleared"))}
-              </p>
-            )}
-            {a.text && <p className="whitespace-pre-wrap text-[12.5px] leading-relaxed text-zinc-700 [overflow-wrap:anywhere] dark:text-zinc-200">{a.text}</p>}
-          </li>
-        ))}
-        <div ref={endRef} />
-      </ol>
-      <div className="flex items-end gap-1.5 border-t border-zinc-200 p-2 dark:border-zinc-800">
-        <textarea value={draft} onChange={(e) => setDraft(e.target.value)} rows={2} placeholder={t("bots.items.commentPh")}
-          onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }} // 한글 조합 중 Enter는 글자 확정
-          className="min-w-0 flex-1 resize-none rounded-lg border border-zinc-200 bg-white px-2 py-1.5 text-[12.5px] text-zinc-800 outline-none placeholder:text-zinc-400 focus:border-mustard-500 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100" />
-        <button type="button" onClick={() => void send()} disabled={!draft.trim() || sending} title={t("bots.items.send")} aria-label={t("bots.items.send")}
-          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-mustard-500 text-brown-900 transition hover:bg-mustard-400 disabled:opacity-40">
-          <IconArrowUp size={15} stroke={2.4} aria-hidden />
-        </button>
-      </div>
+    <div className="flex shrink-0 flex-col gap-1 px-2 pt-2">
+      <label className="flex h-8 items-center gap-2 rounded-lg border border-zinc-200 bg-white px-2 transition focus-within:border-mustard-500 dark:border-zinc-700 dark:bg-zinc-900">
+        <IconPlus size={14} stroke={2} className="shrink-0 text-zinc-400" aria-hidden />
+        <input value={draft} onChange={(e) => setDraft(e.target.value)} maxLength={200} placeholder={t("bots.items.addPh", { name: botName })} aria-label={t("bots.items.addPh", { name: botName })}
+          onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); void add(); } }} // 한글 조합 중 Enter는 글자 확정
+          className="min-w-0 flex-1 bg-transparent text-[12.5px] text-zinc-800 outline-none placeholder:text-zinc-400 dark:text-zinc-100 dark:placeholder:text-zinc-500" />
+      </label>
+      {(items.length >= SEARCH_FROM || q) && (
+        <label className="flex h-7 items-center gap-2 rounded-lg px-2 text-zinc-400 focus-within:bg-zinc-100 dark:focus-within:bg-zinc-800">
+          <IconSearch size={14} stroke={2} className="shrink-0" aria-hidden />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("bots.items.searchPh")} aria-label={t("bots.items.searchPh")}
+            onKeyDown={(e) => { if (e.key === "Escape" && q) { e.stopPropagation(); setQ(""); } }}
+            className="min-w-0 flex-1 bg-transparent text-[12.5px] text-zinc-800 outline-none placeholder:text-zinc-400 dark:text-zinc-100 dark:placeholder:text-zinc-500" />
+          {q && <button type="button" onClick={() => setQ("")} aria-label={t("bots.items.searchClear")} className="shrink-0 hover:text-zinc-700 dark:hover:text-zinc-200"><IconX size={13} stroke={2} aria-hidden /></button>}
+        </label>
+      )}
     </div>
-  );
+    <div className="nunopi-scroll flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-2 py-2">
+      {!items.length && !asks.length && <p className="px-2 py-1 text-[12.5px] leading-relaxed text-zinc-400 dark:text-zinc-500">{t("bots.items.empty")}</p>}
+      {q && !found && <p className="px-2 py-1 text-[12.5px] text-zinc-400 dark:text-zinc-500">{t("bots.items.noMatch")}</p>}
+      {!q && items.length > 0 && !asks.length && !groups.needs.length && <p role="status" className="px-2 text-[12px] text-zinc-400 dark:text-zinc-500">{t("bots.items.allClear")}</p>}
+      {GROUPS.map((g) => {
+        const list = groups[g], cards = g === "needs" ? asks : [], total = list.length + cards.length;
+        if (!total) return null;
+        const shut = q ? false : flip[g] ?? FOLDED.includes(g), max = more[g] ?? PAGE; // 찾는 중엔 다 펴서 보여 줌
+        return (
+          <section key={g}>
+            <button type="button" onClick={() => setFlip((f) => ({ ...f, [g]: !shut }))} aria-expanded={!shut} disabled={!!q}
+              className="flex h-6 w-full items-center gap-1 rounded-md px-1 text-[11.5px] font-medium text-zinc-500 transition hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200">
+              <IconChevronDown size={12} stroke={2.2} className={`shrink-0 transition-transform ${shut ? "-rotate-90" : ""}`} aria-hidden />
+              {t(`bots.items.group.${g}`)}<span className="tabular-nums text-zinc-400 dark:text-zinc-500">{total}</span>
+            </button>
+            {!shut && <ul>
+              {cards.map((a, k) => (
+                <li key={`ask-${a.chatId}-${k}`}>
+                  <button type="button" onClick={() => onOpenChat(a.chatId, !a.origin)} className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left transition hover:bg-zinc-100 dark:hover:bg-zinc-800">
+                    <IconMessageCircleQuestion size={14} stroke={2} className="shrink-0 text-amber-600 dark:text-amber-400" aria-hidden />
+                    <span className="min-w-0 flex-1 truncate text-[12.5px] text-zinc-800 dark:text-zinc-100" title={a.title}>{t(a.kind === "question" ? "bots.line.question" : a.kind === "plan" ? "bots.line.plan" : "bots.line.perm")}</span>
+                    <span className="max-w-[45%] shrink-0 truncate text-[11px] text-zinc-400 dark:text-zinc-500">{a.kind ? a.title : a.tool}</span>
+                  </button>
+                </li>
+              ))}
+              {list.slice(0, max).map((i) => row(i, g))}
+              {list.length > max && <li><button type="button" onClick={() => setMore((m) => ({ ...m, [g]: max + PAGE }))} className="px-2 py-1 text-[11.5px] font-medium text-zinc-500 transition hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200">{t("bots.items.showMore", { n: list.length - max })}</button></li>}
+            </ul>}
+          </section>
+        );
+      })}
+    </div>
+    {act?.next && (
+      <button type="button" onClick={onOpenAuto} className="flex shrink-0 items-center gap-2 border-t border-zinc-200 px-3 py-2 text-left text-[11.5px] text-zinc-500 transition hover:text-zinc-800 dark:border-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200">
+        <IconBolt size={13} stroke={2} className="shrink-0" aria-hidden /><span className="min-w-0 truncate">{t("bots.line.next", { when: when(act.next.at), name: act.next.name })}</span>
+      </button>
+    )}
+    {menu && <BotMenu at={menu.at} label={menu.label} items={menu.items} onClose={() => setMenu(null)} />}
+  </>);
 }
