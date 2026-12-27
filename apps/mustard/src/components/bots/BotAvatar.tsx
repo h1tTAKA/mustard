@@ -18,3 +18,14 @@ export default function BotAvatar({ name, color, size = 32, status, ring = "ring
     </span>
   );
 }
+
+// 그룹 방 그림(#1494) — 멤버 아바타를 겹쳐서 최대 3개
+export function BotStack({ bots, size = 32, ring = "ring-white dark:ring-[var(--s-pane)]" }: { bots: { id: string; name: string; color: string }[]; size?: number; ring?: string }) {
+  return (
+    <span className="flex shrink-0" aria-hidden>
+      {bots.slice(0, 3).map((b, i) => (
+        <span key={b.id} className={`inline-flex ring-2 ${ring}`} style={{ marginLeft: i ? -size * 0.3 : 0, borderRadius: Math.round(size * 0.27) }}><BotAvatar name={b.name} color={b.color} size={size} /></span>
+      ))}
+    </span>
+  );
+}

@@ -3,7 +3,7 @@
 // 좁은 폭: 본문 폭을 재서 오른쪽 칸(900px 미만) → 왼쪽 칸(560px 미만) 순으로 붙박이에서 빠짐.
 // 빠진 칸은 헤더 토글로 가운데 위에 덮어 열고, 가운데를 누르면 닫힘. 붙박이 칸의 토글은 그냥 접기/펴기.
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { IconBell, IconBellOff, IconCopy, IconFileExport, IconMail, IconMailOpened, IconPencil, IconPinned, IconPinnedOff, IconPlayerPause, IconPlayerPlay, IconPlus, IconSettings, IconTrash, IconLayoutSidebarLeftExpand, IconLayoutSidebarLeftCollapse, IconLayoutSidebarRightExpand, IconLayoutSidebarRightCollapse } from "@tabler/icons-react";
+import { IconBell, IconBellOff, IconCopy, IconFileExport, IconMail, IconMailOpened, IconPencil, IconPinned, IconPinnedOff, IconPlayerPause, IconPlayerPlay, IconPlus, IconRobot, IconSettings, IconTrash, IconLayoutSidebarLeftExpand, IconLayoutSidebarLeftCollapse, IconLayoutSidebarRightExpand, IconLayoutSidebarRightCollapse } from "@tabler/icons-react";
 import { useConfirm, useT, useToast } from "@mustard/core";
 import { useFullscreen } from "@mustard/nunopi";
 import type { BotActivity } from "./useBotActivity";
@@ -164,9 +164,13 @@ export default function BotHome({ modeSwitch, active, projects, onOpenProject, a
     {!!bot.paused && <PausedBanner onResume={() => void pause(bot, false)} />}
     <BotChat key={bot.id} bot={bot} view={view?.botId === bot.id ? view.chatId : null} onCloseView={() => setView(null)} prefill={prefill?.botId === bot.id ? prefill : undefined} onPrefillTaken={() => setPrefill(null)} fresh={fresh} />{/* #1401 Home Chat */}
   </>) : bots && bots.length === 0 ? (
-    // 봇 없음 — 가운데는 조용히 한 줄 + [새 봇](만들기는 창으로)
+    // 봇 없음 — 처음 보는 화면: 무엇인지 + [새 봇](만들기는 창으로)
     <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
-      <p className="text-[13px] text-zinc-400 dark:text-zinc-500">{t("bots.noBots")}</p>
+      <span className="flex size-12 items-center justify-center rounded-full bg-mustard-500/10 text-mustard-600 dark:bg-mustard-400/10 dark:text-mustard-400"><IconRobot size={24} stroke={1.6} aria-hidden /></span>
+      <div className="flex flex-col gap-1">
+        <p className="text-sm font-medium text-zinc-800 dark:text-zinc-100">{t("bots.emptyCard.title")}</p>
+        <p className="max-w-sm text-balance text-xs text-zinc-500 dark:text-zinc-400">{t("bots.emptyCard.desc")}</p>
+      </div>
       <button type="button" onClick={openNew}
         className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-mustard-500 px-3.5 text-[12.5px] font-semibold text-brown-900 transition hover:bg-mustard-400">
         <IconPlus size={14} stroke={2.2} aria-hidden /> {t("bots.new.title")}
@@ -197,7 +201,8 @@ export default function BotHome({ modeSwitch, active, projects, onOpenProject, a
         : tab === "files" ? <BotFiles key={bot.id} botId={bot.id} home={bot.home} active={active} />
         : <BotInfo bot={bot} onDelete={() => void askRemove(bot)} onExport={() => setExporting(bot.id)} muted={!!activity?.muted[bot.id]} onMute={activity ? () => activity.toggleMute(bot.id) : undefined} />}
     </>
-  ) : error ? <ReadFailed text={t("bots.loadFailed")} onRetry={reload} /> : bots ? null : <Skeleton rows={6} className="px-4 py-5" />; // 봇 없음엔 비움
+  ) : bots || error ? null : <Skeleton rows={6} className="px-4 py-5" />; // 봇이 없거나 못 읽었으면 칸을 안 그림(가운데가 말함)
+  const rightShown = rightOn && !!right; // 열 것이 없으면(봇 없음·못 읽음) 닫힌 것으로 보이고 토글도 꺼짐(리뷰)
   const over = "absolute inset-y-0 z-20 shadow-lg";
   // 덮어 연 칸은 Esc로 닫힘(리뷰)
   useEffect(() => {
@@ -214,10 +219,11 @@ export default function BotHome({ modeSwitch, active, projects, onOpenProject, a
           {leftOn ? <IconLayoutSidebarLeftCollapse size={18} stroke={2} aria-hidden /> : <IconLayoutSidebarLeftExpand size={18} stroke={2} aria-hidden />}
         </button>
         <div className="flex min-w-0 flex-1 items-center">
-          {!rightOn && !group && bot && <BotTitle name={botName(t, bot)} color={bot.color} act={act} />}
+          {!rightShown && group && <span className="min-w-0 truncate pl-1 text-[13px] font-semibold text-zinc-800 dark:text-zinc-100">{group.name}</span>}
+          {!rightShown && !group && bot && <BotTitle name={botName(t, bot)} color={bot.color} act={act} />}
         </div>
-        <button type="button" onClick={toggleRight} aria-pressed={rightOn} title={t("bots.rightPanel")} aria-label={t("bots.rightPanel")} className={TOGGLE}>
-          {rightOn ? <IconLayoutSidebarRightCollapse size={18} stroke={2} aria-hidden /> : <IconLayoutSidebarRightExpand size={18} stroke={2} aria-hidden />}
+        <button type="button" onClick={toggleRight} disabled={!right} aria-pressed={rightShown} title={t("bots.rightPanel")} aria-label={t("bots.rightPanel")} className={`${TOGGLE} disabled:pointer-events-none disabled:opacity-40`}>
+          {rightShown ? <IconLayoutSidebarRightCollapse size={18} stroke={2} aria-hidden /> : <IconLayoutSidebarRightExpand size={18} stroke={2} aria-hidden />}
         </button>
       </header>
       <div ref={bodyRef} className="relative flex min-h-0 flex-1">
@@ -226,8 +232,8 @@ export default function BotHome({ modeSwitch, active, projects, onOpenProject, a
             {left}
           </aside>
         )}
-        <main className="flex min-w-0 flex-1 flex-col" onPointerDown={() => { setLeftOver(false); setRightOver(false); }}>{center}</main>
-        {rightOn && (
+        <main className="flex min-w-0 flex-1 flex-col bg-white dark:bg-[var(--s-pane)]" onPointerDown={() => { setLeftOver(false); setRightOver(false); }}>{center}</main>
+        {rightShown && (
           <aside className={`flex w-80 shrink-0 flex-col border-l border-zinc-200 bg-white dark:border-zinc-800 dark:bg-[var(--s-pane)] ${rightDocked ? "" : `${over} right-0`}`}>
             {right}
           </aside>

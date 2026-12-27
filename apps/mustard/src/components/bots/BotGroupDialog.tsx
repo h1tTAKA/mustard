@@ -2,7 +2,7 @@
 // 그룹 방 만들기 창 + 오른쪽 그룹 정보(#1432 H13) — 같은 칸: 이름 · 멤버(2~12) · 답하는 방식(@부른 봇만 / 모두). 정보엔 [지우기].
 import { useEffect, useState } from "react";
 import { useConfirm, useT, useToast } from "@mustard/core";
-import BotAvatar from "./BotAvatar";
+import BotAvatar, { BotStack } from "./BotAvatar";
 import { botName, type Bot } from "./useBots";
 import type { Group } from "./BotGroupChat";
 
@@ -87,19 +87,27 @@ export function BotGroupInfo({ group, bots, onChanged, onDeleted }: { group: Pic
     catch { toast(t("bots.group.saveFailed"), "error"); }
   };
   const remove = async () => {
-    if (!(await confirm({ title: group.name, message: t("bots.group.deleteConfirm"), confirmText: t("bots.delete"), tone: "danger" }))) return;
+    if (!(await confirm({ title: group.name, message: t("bots.group.deleteConfirm"), confirmText: t("bots.group.delete"), tone: "danger" }))) return;
     try { const j = await post({ op: "delete", id: group.id }); if (!j?.ok) throw new Error(j?.error); onDeleted(); }
     catch { toast(t("bots.group.saveFailed"), "error"); }
   };
-  return (
+  const members = init.bots.flatMap((id) => { const b = bots.find((x) => x.id === id); return b ? [{ id, name: botName(t, b), color: b.color }] : []; });
+  return (<>
+    <div className="flex shrink-0 items-center gap-2.5 border-b border-zinc-200 px-3 pb-3 pt-3 dark:border-zinc-800">
+      <BotStack bots={members} size={30} />
+      <div className="min-w-0 flex-1">
+        <h2 className="truncate text-[13.5px] font-semibold leading-tight text-zinc-900 dark:text-zinc-50" title={init.name}>{init.name}</h2>
+        <p className="truncate text-[11.5px] leading-tight text-zinc-500 dark:text-zinc-400" title={members.map((m) => m.name).join(", ")}>{members.map((m) => m.name).join(", ")}</p>
+      </div>
+    </div>
     <div className="nunopi-scroll flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-5">
       <Fields bots={bots} f={f} set={setF} />
       <div className="flex items-center gap-2">
         <button type="button" onClick={() => void save()} disabled={!dirty || !ok(f)}
           className="h-7 rounded-md bg-mustard-500 px-3 text-[12px] font-semibold text-brown-900 transition hover:bg-mustard-400 disabled:opacity-40">{t("bots.group.save")}</button>
         <div className="flex-1" />
-        <button type="button" onClick={() => void remove()} className="h-7 rounded-md px-2.5 text-[12px] font-medium text-rose-600 hover:bg-rose-500/10 dark:text-rose-400">{t("bots.delete")}</button>
+        <button type="button" onClick={() => void remove()} className="h-7 rounded-md px-2.5 text-[12px] font-medium text-rose-600 hover:bg-rose-500/10 dark:text-rose-400">{t("bots.group.delete")}</button>
       </div>
     </div>
-  );
+  </>);
 }
