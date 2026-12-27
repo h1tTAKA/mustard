@@ -17,7 +17,7 @@ export default function HandToBot({ root, tab = "", agent = null, item, pos, onC
   useEffect(() => { closeRef.current = onClose; });
   useEffect(() => {
     let alive = true;
-    fetch("/api/crew/bots").then((r) => r.json()).then((j) => { if (alive) { const list: Bot[] = j?.ok ? j.bots : []; setBots(list); setPick((p) => p ?? list[0]?.id ?? null); } }).catch(() => { if (alive) setBots([]); });
+    fetch("/api/crew/bots").then((r) => r.json()).then((j) => { if (alive) { const list: Bot[] = j?.ok ? j.bots : []; setBots(list); setPick((p) => p ?? list.find((b) => !b.paused)?.id ?? null); } }).catch(() => { if (alive) setBots([]); });
     const esc = (e: KeyboardEvent) => { if (e.key === "Escape") closeRef.current(); };
     document.addEventListener("keydown", esc);
     return () => { alive = false; document.removeEventListener("keydown", esc); };
@@ -47,10 +47,11 @@ export default function HandToBot({ root, tab = "", agent = null, item, pos, onC
         {!bots ? null : !bots.length ? <p className="text-[12px] text-zinc-400 dark:text-zinc-500">{t("handToBot.noBots")}</p> : (
           <div className="nunopi-scroll flex max-h-40 flex-col gap-px overflow-y-auto">
             {bots.map((b) => (
-              <label key={b.id} className="flex cursor-pointer items-center gap-2 rounded-md px-1.5 py-1 hover:bg-zinc-100 dark:hover:bg-zinc-800">
-                <input type="radio" name="hand-to-bot" checked={pick === b.id} onChange={() => setPick(b.id)} />
+              <label key={b.id} className={`flex ${b.paused ? "opacity-50" : "cursor-pointer"} items-center gap-2 rounded-md px-1.5 py-1 hover:bg-zinc-100 dark:hover:bg-zinc-800`}>
+                <input type="radio" name="hand-to-bot" checked={pick === b.id} disabled={!!b.paused} onChange={() => setPick(b.id)} />
                 <BotAvatar name={botName(t, b)} color={b.color} size={18} />
                 <span className="min-w-0 truncate text-[12.5px] text-zinc-700 dark:text-zinc-200">{botName(t, b)}</span>
+                {!!b.paused && <span className="ml-auto shrink-0 text-[11px] text-zinc-400">{t("bots.paused")}</span>}
               </label>
             ))}
           </div>
