@@ -214,6 +214,7 @@ export default function BotHome({ modeSwitch, active, projects, onOpenProject, a
           {leftOn ? <IconLayoutSidebarLeftCollapse size={18} stroke={2} aria-hidden /> : <IconLayoutSidebarLeftExpand size={18} stroke={2} aria-hidden />}
         </button>
         <div className="flex min-w-0 flex-1 items-center">
+          {!rightOn && group && <span className="min-w-0 truncate pl-1 text-[13px] font-semibold text-zinc-800 dark:text-zinc-100">{group.name}</span>}
           {!rightOn && !group && bot && <BotTitle name={botName(t, bot)} color={bot.color} act={act} />}
         </div>
         <button type="button" onClick={toggleRight} aria-pressed={rightOn} title={t("bots.rightPanel")} aria-label={t("bots.rightPanel")} className={TOGGLE}>
