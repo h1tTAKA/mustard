@@ -53,6 +53,14 @@ assert.ok(CENTER_SCRIPT('"); alert(1); ("').includes('"\\"); alert(1); (\\""'), 
   assert.ok(con.content[0].text.includes("[error] boom  (app.js:3)") && !con.content[0].text.includes("legacy"));
   assert.ok((await ctl.call("browser_console", {}, "/r/app")).content[0].text.includes("[info] legacy"), "옛 시그니처");
 
+  // #1492 이동 결과에 HTTP 오류·연결 실패를 알림
+  const nav = async () => (await ctl.call("browser_navigate", { url: "localhost:3000" }, "/r/app")).content[0].text;
+  fake.handlers["did-navigate"]({}, "u", 404); assert.ok((await nav()).includes("HTTP 404"));
+  assert.ok((await ctl.call("browser_status", {}, "/r/app")).content[0].text.includes("HTTP 404"));
+  fake.handlers["did-fail-load"]({}, -102, "ERR_CONNECTION_REFUSED", "u", true); assert.ok((await nav()).includes("ERR_CONNECTION_REFUSED"));
+  fake.handlers["did-navigate"]({}, "u", 200); fake.handlers["did-fail-load"]({}, -3, "ERR_ABORTED", "u", true); fake.handlers["did-fail-load"]({}, -102, "x", "u", false);
+  assert.ok(!(await nav()).includes("—"), "멀쩡하면 아무 말 안 함");
+
   assert.ok((await ctl.call("browser_click", { selector: "#go" }, "/r/app")).content[0].text.includes("(10, 20)"));
   assert.deepStrictEqual(events.slice(0, 2), ["mouseDown", "mouseUp"]);
   await ctl.call("browser_type", { selector: "#q", text: "hello", submit: true }, "/r/app");
