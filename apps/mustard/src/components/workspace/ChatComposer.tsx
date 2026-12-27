@@ -159,10 +159,10 @@ export default function ChatComposer({ root, meta, providers, busy, history, ctx
     if (wasOn) stopDict(); else void startDict();
   });
 
-  // 처음 뜰 때 — 늦게 떠도 사람이 다른 칸에 쓰는 중이거나 창이 열려 있으면 안 뺏음(그룹 이름이 뒤쪽 채팅에 쳐지던 것, #1494)
+  // 처음 뜰 때 — 늦게 떠도 사람이 다른 칸에 쓰는 중이거나 창이 열려 있으면 안 뺏음. 터미널은 예외(늘 숨은 입력칸을 쥐고 있어 단축키로 연 새 채팅에 커서가 안 감)(그룹 이름이 뒤쪽 채팅에 쳐지던 것, #1494)
   useEffect(() => {
     const at = document.activeElement as HTMLElement | null;
-    const typing = !!at && at !== taRef.current && at.offsetParent !== null && (at.matches("input, textarea, select") || at.isContentEditable);
+    const typing = !!at && at !== taRef.current && at.offsetParent !== null && !at.closest(".xterm") && (at.matches("input, textarea, select") || at.isContentEditable);
     if (!typing && !document.querySelector('[role="dialog"][aria-modal="true"]')) taRef.current?.focus();
   }, [meta.id]);
   // 편집(내 말 다시 쓰기)·대기열 편집으로 넘어온 글

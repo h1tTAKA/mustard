@@ -4,6 +4,7 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { allLocaleValues } from "@mustard/core/messages";
 import { botsDir, listBots } from "./crewBots.ts";
 
 export type GroupMsg = { id: string; from: string; text: string; at: number; tone?: "warn" }; // from = "owner" 또는 봇 id
@@ -56,16 +57,20 @@ export function applyGroupOp(o: GroupOp, now = Date.now()): Group | null {
 }
 
 // 멘션 — 코드블록·인라인 코드·인용 줄은 멘션 아님. 이름 뒤 한글은 조사로 봄(@리뷰 봇한테, 리뷰). 긴 이름부터(“Release Bot”이 “Release”보다 먼저), id로도. 결과는 멤버 중 부른 봇 id.
-export function mentioned(text: string, members: { id: string; name: string }[]): string[] {
+// names = 화면에 보이는 이름들(내장 봇은 언어마다 달라 전부). 이름이 같은 봇은 같이 부름. 앞이 영문·숫자면 메일 주소라 아님.
+export function mentioned(text: string, members: { id: string; names: string[] }[]): string[] {
   let t = text.replace(/```[\s\S]*?```/g, " ").replace(/`[^`\n]*`/g, " ").split("\n").filter((l) => !/^\s*>/.test(l)).join("\n");
-  const out: string[] = [];
-  const keys = members.flatMap((m) => [{ id: m.id, key: m.name }, { id: m.id, key: m.id }]).filter((k) => k.key).sort((a, b) => b.key.length - a.key.length);
-  for (const k of keys) {
-    const re = new RegExp(`@${k.key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?=$|[\\s.,!?:;)'"、。，！？]|[가-힣])`, "gi");
-    if (re.test(t)) { if (!out.includes(k.id)) out.push(k.id); t = t.replace(re, " "); } // 찾은 건 지움 — 짧은 이름이 같은 자리를 또 잡지 않게
+  const out = new Set<string>();
+  const keys = new Map<string, string[]>();
+  for (const m of members) for (const k of new Set([...m.names, m.id].filter(Boolean).map((x) => x.toLowerCase()))) keys.set(k, [...(keys.get(k) ?? []), m.id]);
+  for (const [key, ids] of [...keys].sort((x, y) => y[0].length - x[0].length)) {
+    const re = new RegExp(`(?<![A-Za-z0-9._%+-])@${key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?=$|[\\s.,!?:;)'"、。，！？]|[가-힣])`, "gi");
+    const next = t.replace(re, " "); // 찾은 건 지움 — 짧은 이름이 같은 자리를 또 잡지 않게
+    if (next !== t) { ids.forEach((i) => out.add(i)); t = next; }
   }
-  return out;
+  return [...out];
 }
+const namesOf = (b: { id: string; name: string; builtin?: boolean }) => b.name ? [b.name] : b.builtin ? allLocaleValues(`crew.role.${b.id}`) : []; // 이름 없는 내장 봇은 화면에서 번역 이름으로 보임(리뷰)
 
 // 주인 글 → 저장하고 답할 봇(멘션, all이면 멤버 전부). 앞선 글 10개는 요청에 같이 넣을 맥락으로.
 export function postOwner(id: string, text: unknown, now = Date.now()): { msg: GroupMsg; targets: string[]; context: GroupMsg[]; group: Group } {
@@ -76,7 +81,7 @@ export function postOwner(id: string, text: unknown, now = Date.now()): { msg: G
   if (!t) throw new Error("text is empty");
   if (t.length > TEXT_MAX) throw new Error(`text can be at most ${TEXT_MAX} characters`);
   const g = live(g0);
-  const members = listBots().filter((b) => g.bots.includes(b.id)).map((b) => ({ id: b.id, name: b.name || b.id }));
+  const members = listBots().filter((b) => g.bots.includes(b.id)).map((b) => ({ id: b.id, names: namesOf(b) }));
   const called = mentioned(t, members);
   const targets = called.length ? called : g.reply === "all" ? g.bots : [];
   const context = g0.msgs.slice(-CONTEXT);
