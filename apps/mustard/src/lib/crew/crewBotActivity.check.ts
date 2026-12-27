@@ -13,4 +13,6 @@ assert.equal(L({ k: "text", text: "가".repeat(500) })!.text.length, 141);
 assert.equal(L({ k: "text", text: "snake_case_name 3 * 4 _기울임_ **굵게**" })!.text, "snake_case_name 3 * 4 기울임 굵게", "이름 속 밑줄·곱하기는 그대로");
 assert.deepEqual(pendingAsks("c", "제목", "automation", [{ k: "perm", id: "1", tool: "Bash", input: "", state: "pending" }, { k: "perm", id: "2", tool: "X", input: "", state: "allowed" }, { k: "perm", id: "3", tool: "Q", input: "", state: "pending", kind: "question" }]),
   [{ chatId: "c", title: "제목", tool: "Bash", origin: "automation" }, { chatId: "c", title: "제목", tool: "Q", kind: "question", origin: "automation" }]);
+const t0 = Date.now(); L({ k: "text", text: `a${"_".repeat(200_000)}b` }, { k: "text", text: `${"[".repeat(200_000)}` });
+assert.ok(Date.now() - t0 < 1000, "긴 글에도 안 느려짐");
 console.log("crewBotActivity ok");

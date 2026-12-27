@@ -10,12 +10,13 @@ export type BotAct = {
 };
 
 // 마지막 말 한 줄 — 앱이 넣은 머리말 글("[Mustard: …")과 도구 줄은 건너뜀. 마크다운 표시는 지움.
+const SCAN = 4000; // 긴 글은 앞만 봄 — 몇 초마다 도는 자리라(리뷰)
 export function lastLine(items: ChatItem[], max = 140): { text: string; me: boolean } | undefined {
   for (let i = items.length - 1; i >= 0; i--) {
     const it = items[i];
     if (it.k !== "user" && it.k !== "text") continue;
     if (it.k === "user" && it.text.trimStart().startsWith("[Mustard:")) continue;
-    const text = it.text.replace(/```[\s\S]*?(```|$)/g, " ").replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/^\s*(#{1,6}|[-*+]|\d+\.|>)\s+/gm, "").replace(/`+|~~|(?<!\s)\*+|\*+(?!\s)|(?<!\w)_+(?=\S)|(?<=\S)_+(?!\w)/g, "").replace(/\s+/g, " ").trim();
+    const text = it.text.slice(0, SCAN).replace(/```[\s\S]*?(```|$)/g, " ").replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/^\s*(#{1,6}|[-*+]|\d+\.|>)\s+/gm, "").replace(/`+|~~|(?<!\s)\*+|\*+(?!\s)|(?<!\w)_+(?=\S)|(?<=[^\s_])_+(?!\w)/g, "").replace(/\s+/g, " ").trim();
     if (text) return { text: text.length > max ? `${text.slice(0, max)}…` : text, me: it.k === "user" };
   }
   return undefined;

@@ -176,6 +176,14 @@ assert.throws(() => hookIn(hb, h.id, key, "t", 2300), /paused/);
 requeueInbox(hb, h.id, [{ at: 2, text: "kept" }]);
 assert.deepStrictEqual(takeInbox(hb, h.id).map((x) => x.text), ["kept"], "꺼져도 되돌린 건 남음");
 
+// #1488 멈춘 봇은 웹훅으로도 안 깨어나고 줄도 안 섬
+applyAutomationOp(hb, { op: "set", id: h.id, enabled: true }, 3000);
+applyBotOp({ op: "pause", id: hb, on: true });
+assert.throws(() => hookIn(hb, h.id, key, "t", 3100), /bot is paused/);
+assert.throws(() => hookIn(hb, h.id, "wrong", "t", 3100), /not found/, "key가 틀리면 멈춤도 안 알려 줌");
+applyBotOp({ op: "pause", id: hb, on: false });
+assert.doesNotThrow(() => hookIn(hb, h.id, key, "t", 3200), "다시 시작하면 받음");
+
 writeFileSync(join(botHome(bot), "automations.json"), "{broken");
 assert.throws(() => applyAutomationOp(bot, { op: "add", name: "x", prompt: "p", when: { kind: "every", hours: 1 } }), /unreadable/);
 console.log("crewBotAutomations OK");

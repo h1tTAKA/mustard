@@ -81,7 +81,7 @@ function Rename({ name, color, onDone }: { name: string; color: string; onDone: 
     <div className="flex items-center gap-2.5 rounded-lg bg-white px-2 py-1.5 ring-1 ring-inset ring-mustard-500 dark:bg-zinc-800">
       <BotAvatar name={v || name} color={color} size={32} />
       <input autoFocus value={v} maxLength={60} aria-label={t("bots.rename")} onFocus={(e) => e.currentTarget.select()} onChange={(e) => setV(e.target.value)} onBlur={() => end(true)}
-        onKeyDown={(e) => { if (e.nativeEvent.isComposing) return; if (e.key === "Enter") end(true); else if (e.key === "Escape") { e.stopPropagation(); end(false); } }}
+        onKeyDown={(e) => { if (e.nativeEvent.isComposing || e.keyCode === 229) return; if (e.key === "Enter") end(true); else if (e.key === "Escape") { e.stopPropagation(); end(false); } }}
         className="min-w-0 flex-1 bg-transparent text-[13px] font-semibold text-zinc-900 outline-none dark:text-zinc-50" />
     </div>
   );
