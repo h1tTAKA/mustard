@@ -9,6 +9,8 @@ export const runtime = "nodejs";
 const MAX_DEPTH = 3, MAX_ENTRIES = 300, MAX_BYTES = 200_000;
 const err = (e: unknown, status = 400) => Response.json({ ok: false, error: String((e as Error)?.message ?? e) }, { status });
 const hidden = (name: string) => name.startsWith(".") || name.endsWith(".tmp");
+// 앱이 쓰는 내부 기록 — 목록에서만 뺌(사람이 볼 것은 ABOUT·기억·스킬·봇이 만든 파일, #1490)
+const INTERNAL = new Set(["items.json", "automations.json", "requests.json", "offers.json", "suggestions.json", "look.json", "tidy.json", "tools.json"]);
 type Entry = { path: string; dir: boolean; size: number; mtime: number };
 
 function list(root: string): { entries: Entry[]; more: boolean } {
@@ -16,7 +18,7 @@ function list(root: string): { entries: Entry[]; more: boolean } {
   let more = false;
   const walk = (dir: string, depth: number) => {
     let names: string[] = [];
-    try { names = readdirSync(dir).filter((n) => !hidden(n)).sort(); } catch { return; }
+    try { names = readdirSync(dir).filter((n) => !hidden(n) && !(depth === 1 && INTERNAL.has(n))).sort(); } catch { return; }
     for (const n of names) {
       if (entries.length >= MAX_ENTRIES) { more = true; return; }
       const p = join(dir, n);

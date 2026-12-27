@@ -5,7 +5,7 @@
 // listChats가 처음 읽는 봇 폴더는 살아 있는 세션에 다시 붙음(#1358) — 일하는 중을 알려면 필요(의도).
 // 한계: 봇마다 대화 목록·할 일·자동화 파일을 매번 읽음 — 봇이 수십 개로 늘면 파일 시각으로 캐시.
 import { listBots, botHome } from "@/lib/crew/crewBots";
-import { listItems } from "@/lib/crew/crewBotItems";
+import { listItems, snoozed } from "@/lib/crew/crewBotItems";
 import { listAutomations, nextRun } from "@/lib/crew/crewBotAutomations";
 import { lastLine, pendingAsks, type BotAct } from "@/lib/crew/crewBotActivity";
 import { listChats, chatState } from "@/lib/chat/chatSessions";
@@ -21,7 +21,7 @@ export async function GET(): Promise<Response> {
       const asks = chats.flatMap((c) => pendingAsks(c.id, c.title, c.origin, items(c.id))); // 일하는 중 표시와 따로 봄(권한 대기를 쉬는 것으로 볼 수 있어, 리뷰)
       const mine = chats.filter((c) => !c.origin).sort((x, y) => y.updatedAt - x.updatedAt);
       let needs = -1, needItems: BotAct["needItems"] = [];
-      try { const n = listItems(b.id).filter((i) => i.status === "needs-you").sort((x, y) => y.updatedAt - x.updatedAt); needs = n.length; needItems = n.slice(0, 5).map((i) => ({ n: i.n, title: i.title })); }
+      try { const n = listItems(b.id).filter((i) => i.status === "needs-you" && !snoozed(i, now)).sort((x, y) => y.updatedAt - x.updatedAt); needs = n.length; needItems = n.slice(0, 5).map((i) => ({ n: i.n, title: i.title })); }
       catch { /* 못 읽음 — 다음에 다시 읽혀도 '늘었다'로 알리지 않게 -1 */ }
       let next: BotAct["next"], running: string | undefined;
       try {
