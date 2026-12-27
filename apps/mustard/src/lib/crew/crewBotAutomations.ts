@@ -210,6 +210,7 @@ export function hookIn(bot: string, id: string, key: string, text: string, now =
   const want = a?.when.kind === "hook" ? Buffer.from(a.when.key) : null, got = Buffer.from(key);
   if (!a || !want || want.length !== got.length || !timingSafeEqual(want, got)) throw new Error("not found"); // 없는 것과 key 틀림을 구분하지 않음
   if (!a.enabled) throw new Error("this automation is paused");
+  if (listBots().find((b) => b.id === bot)?.paused) throw new Error("this bot is paused by its owner"); // #1488 줄도 안 세움 — 부른 스크립트가 바로 앎
   if (a.runs.filter((r) => r.at > now - 3600_000).length + (a.inbox?.length ?? 0) >= HOOK_PER_HOUR) throw new Error("too many calls this hour");
   if (!a.runs.some((r) => r.status === "running")) return "start";
   if ((a.inbox?.length ?? 0) >= HOOK_INBOX) throw new Error("busy: 5 calls already waiting");

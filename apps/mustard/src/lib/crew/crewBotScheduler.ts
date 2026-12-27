@@ -131,6 +131,8 @@ export async function launchWait(bot: Bot, a: Automation, due: number, now: numb
 
 // 실행 시작(due = null이면 주인이 "지금 실행" — 슬롯·한 번 소모 안 함)
 export async function launch(bot: Bot, a: Automation, due: number | null, now = Date.now(), events?: BotEvent[], checkErr?: string): Promise<{ ok: boolean; error?: string }> {
+  // #1488 멈춤 — 조회·확인하는 몇 초 사이 멈췄을 수 있어 시작 직전에 한 번 더(주인의 "지금 실행"만 됨). 실행 기록 전이라 실패로 안 세고, 다시 시작하면 평소 규칙대로 이어짐
+  if (due !== null && listBots().find((b) => b.id === bot.id)?.paused) return { ok: false, error: "this bot is paused by its owner" };
   const r = beginRun(bot.id, a.id, due, now);
   if (!r) return { ok: false, error: "no automation" };
   const home = botHome(bot.id);
