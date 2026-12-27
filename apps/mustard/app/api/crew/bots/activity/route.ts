@@ -1,27 +1,41 @@
-// #1470 봇 활동 — 봇 목록 줄 상태 점·활동순 정렬·알림용. GET → { act: { [봇 id]: { busy, ask, needs, at } } }
-// busy = 그 봇 대화 중 하나라도 일하는 중, ask = 사람 답을 기다리는 권한 카드, needs = '나 필요' 할 일 수(-1 = 못 읽음), at = 주인 대화(Home Chat)가 마지막으로 바뀐 때.
+// #1470 봇 활동 — 봇 목록·오른쪽 머리줄·알림이 같이 쓰는 지금 상태. GET → { act: { [봇 id]: BotAct } } (모양은 crewBotActivity)
+// busy = 그 봇 대화 중 하나라도 일하는 중, asks = 사람 답을 기다리는 카드(어느 대화인지), needs = '나 필요' 할 일 수(-1 = 못 읽음),
+// at·last = 주인 대화(Home Chat)가 마지막으로 바뀐 때·마지막 말, next·running = 다음·지금 도는 자동화(#1488).
 // 안 읽음·답 마침은 주인 대화만 봄(자동화 결과는 주인 대화에 노트로 들어와 거기서 잡힘).
 // listChats가 처음 읽는 봇 폴더는 살아 있는 세션에 다시 붙음(#1358) — 일하는 중을 알려면 필요(의도).
-// 한계: 봇마다 대화 목록·할 일 파일을 매번 읽음 — 봇이 수십 개로 늘면 파일 시각으로 캐시.
+// 한계: 봇마다 대화 목록·할 일·자동화 파일을 매번 읽음 — 봇이 수십 개로 늘면 파일 시각으로 캐시.
 import { listBots, botHome } from "@/lib/crew/crewBots";
 import { listItems } from "@/lib/crew/crewBotItems";
+import { listAutomations, nextRun } from "@/lib/crew/crewBotAutomations";
+import { lastLine, pendingAsks, type BotAct } from "@/lib/crew/crewBotActivity";
 import { listChats, chatState } from "@/lib/chat/chatSessions";
 
 export const runtime = "nodejs";
-export type BotAct = { busy: boolean; ask: boolean; needs: number; at: number; name?: string; builtin?: boolean }; // name·builtin = 알림 제목(봇 화면을 안 열어도)
 
 export async function GET(): Promise<Response> {
   try {
-    const act: Record<string, BotAct> = {};
+    const act: Record<string, BotAct> = {}, now = Date.now();
     for (const b of listBots()) {
       const home = botHome(b.id), chats = listChats(home);
-      let needs = -1;
-      try { needs = listItems(b.id).filter((i) => i.status === "needs-you").length; } catch { /* 못 읽음 — 다음에 다시 읽혀도 '늘었다'로 알리지 않게 -1 */ }
+      const items = (id: string) => chatState(home, id)?.items ?? [];
+      const asks = chats.flatMap((c) => pendingAsks(c.id, c.title, c.origin, items(c.id))); // 일하는 중 표시와 따로 봄(권한 대기를 쉬는 것으로 볼 수 있어, 리뷰)
+      const mine = chats.filter((c) => !c.origin).sort((x, y) => y.updatedAt - x.updatedAt);
+      let needs = -1, needItems: BotAct["needItems"] = [];
+      try { const n = listItems(b.id).filter((i) => i.status === "needs-you").sort((x, y) => y.updatedAt - x.updatedAt); needs = n.length; needItems = n.slice(0, 5).map((i) => ({ n: i.n, title: i.title })); }
+      catch { /* 못 읽음 — 다음에 다시 읽혀도 '늘었다'로 알리지 않게 -1 */ }
+      let next: BotAct["next"], running: string | undefined;
+      try {
+        for (const a of listAutomations(b.id)) {
+          if (a.runs.some((r) => r.status === "running")) running ??= a.name;
+          const at = b.paused ? null : nextRun(a, now);
+          if (at !== null && (!next || at < next.at)) next = { name: a.name, at };
+        }
+      } catch { /* 깨진 파일 — 자동화 탭이 알림 */ }
+      const last = mine[0] && lastLine(items(mine[0].id));
       act[b.id] = {
-        busy: chats.some((c) => c.busy),
-        ask: chats.some((c) => chatState(home, c.id)?.items.some((it) => it.k === "perm" && it.state === "pending")), // 일하는 중 표시와 따로 봄(권한 대기를 쉬는 것으로 볼 수 있어, 리뷰)
-        needs,
-        at: Math.max(0, ...chats.filter((c) => !c.origin).map((c) => c.updatedAt)),
+        busy: chats.some((c) => c.busy), ask: asks.length > 0, asks, needs, needItems,
+        at: mine[0]?.updatedAt ?? 0,
+        ...(last ? { last } : {}), ...(next ? { next } : {}), ...(running ? { running } : {}), ...(b.paused ? { paused: b.paused } : {}),
         ...(b.name ? { name: b.name } : {}), ...(b.builtin ? { builtin: true } : {}),
       };
     }
