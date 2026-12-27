@@ -11,9 +11,8 @@ import { Dot, itemMenu, when, type Post } from "./itemUi";
 
 const BTN = "flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-800 disabled:opacity-30 disabled:hover:bg-transparent dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-200";
 
-export default function BotItemDetail({ item, now, botName, prev, next, onGo, onBack, post }: { item: BotItem; now: number; botName: string; prev?: number; next?: number; onGo: (n: number) => void; onBack: () => void; post: Post }) {
+export default function BotItemDetail({ item, now, draft, onDraft, botName, prev, next, onGo, onBack, post }: { item: BotItem; now: number; draft: string; onDraft: (v: string) => void; botName: string; prev?: number; next?: number; onGo: (n: number) => void; onBack: () => void; post: Post }) {
   const t = useT();
-  const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const [menu, setMenu] = useState<MenuAt | null>(null);
   const busy = useRef(false); // 다시 그리기 전에 Enter를 두 번 눌러도 한 번만 보냄(state는 그 사이 옛 값, 리뷰)
@@ -24,7 +23,7 @@ export default function BotItemDetail({ item, now, botName, prev, next, onGo, on
     const text = draft.trim();
     if (!text || busy.current) return;
     busy.current = true; setSending(true);
-    if (await post({ op: "comment", n: item.n, text })) setDraft("");
+    if (await post({ op: "comment", n: item.n, text })) onDraft("");
     busy.current = false; setSending(false);
   };
   const setStatus = (status: string) => { if (status !== item.status) void post({ op: "set", n: item.n, status }); };
@@ -82,7 +81,7 @@ export default function BotItemDetail({ item, now, botName, prev, next, onGo, on
         <div ref={endRef} />
       </ol>
       <div className="flex items-end gap-1.5 border-t border-zinc-200 p-2 dark:border-zinc-800">
-        <textarea value={draft} onChange={(e) => setDraft(e.target.value)} rows={2} placeholder={t("bots.items.commentPh")} aria-label={t("bots.items.commentPh")}
+        <textarea value={draft} onChange={(e) => onDraft(e.target.value)} rows={2} placeholder={t("bots.items.commentPh")} aria-label={t("bots.items.commentPh")}
           onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }} // 한글 조합 중 Enter는 글자 확정
           className="min-w-0 flex-1 resize-none rounded-lg border border-zinc-200 bg-white px-2 py-1.5 text-[12.5px] text-zinc-800 outline-none placeholder:text-zinc-400 focus:border-mustard-500 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100" />
         <button type="button" onClick={() => void send()} disabled={!draft.trim() || sending} title={t("bots.items.send")} aria-label={t("bots.items.send")}

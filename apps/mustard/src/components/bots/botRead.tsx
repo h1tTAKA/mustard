@@ -21,16 +21,17 @@ export const within = <T,>(p: Promise<T>, ms = 20_000): Promise<T | null> => Pro
 export function useRead<T>(url: string, pick: (j: any) => T, { active = true, every }: { active?: boolean; every?: number } = {}) { // eslint-disable-line @typescript-eslint/no-explicit-any
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState(false);
+  const raw = useRef(""); // 마지막으로 그린 값 — 몇 초마다 읽어도 같으면 다시 안 그림(긴 티켓·목록, #1490 리뷰)
   const seq = useRef(0), reading = useRef(false), pickRef = useRef(pick);
   useEffect(() => { pickRef.current = pick; });
   const reload = useCallback(() => {
     const my = ++seq.current;
     reading.current = true;
-    void readJson(url).then((j) => { if (my === seq.current) { setData(pickRef.current(j)); setError(false); } }, () => { if (my === seq.current) setError(true); })
+    void readJson(url).then((j) => { if (my === seq.current) { const v = pickRef.current(j), s = JSON.stringify(v); if (s !== raw.current) { raw.current = s; setData(v); } setError(false); } }, () => { if (my === seq.current) setError(true); })
       .finally(() => { if (my === seq.current) reading.current = false; });
   }, [url]);
   // 저장 응답으로 바로 바꿀 때 — 먼저 나간 읽기가 뒤늦게 옛 값으로 덮지 않게
-  const put = useCallback((v: T) => { ++seq.current; reading.current = false; setData(v); setError(false); }, []);
+  const put = useCallback((v: T) => { ++seq.current; reading.current = false; raw.current = JSON.stringify(v); setData(v); setError(false); }, []);
   useEffect(() => {
     if (!active) return;
     reload();

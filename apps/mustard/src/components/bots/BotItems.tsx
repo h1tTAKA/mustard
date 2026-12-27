@@ -33,10 +33,11 @@ export default function BotItems({ botId, botName, active, act, onOpenChat, onOp
   const [more, setMore] = useState<Partial<Record<Group, number>>>({});
   const [q, setQ] = useState("");
   const [draft, setDraft] = useState("");
+  const [drafts, setDrafts] = useState<Record<number, string>>({}); // 티켓마다 쓰던 댓글 — 이전/다음으로 넘겨도 남음(리뷰)
   const [menu, setMenu] = useState<{ at: MenuAt; label: string; items: MenuItem[] } | null>(null);
   const adding = useRef(false);
   const [now, setNow] = useState(Date.now); // 미룬 때가 지났는지·몇 분 전 표시용
-  useEffect(() => { const id = setInterval(() => setNow(Date.now()), 20_000); return () => clearInterval(id); }, []);
+  useEffect(() => { const id = setInterval(() => setNow(Date.now()), 5_000); return () => clearInterval(id); }, []);
 
   const post: Post = async (body) => {
     try {
@@ -61,7 +62,7 @@ export default function BotItems({ botId, botName, active, act, onOpenChat, onOp
     // 이전·다음은 목록에 보이는 순서. 검색에 안 걸리는 티켓이면 전체 순서로
     const order = (g: Record<Group, BotItem[]>) => GROUPS.flatMap((k) => g[k]).map((i) => i.n);
     const shown = order(groups), list = shown.includes(item.n) ? shown : order(groupItems(items, now)), at = list.indexOf(item.n);
-    return <BotItemDetail key={item.n} item={item} now={now} botName={botName} prev={list[at - 1]} next={list[at + 1]} onGo={setOpen} onBack={() => setOpen(null)} post={post} />;
+    return <BotItemDetail item={item} draft={drafts[item.n] ?? ""} onDraft={(v) => setDrafts((d) => ({ ...d, [item.n]: v }))} now={now} botName={botName} prev={list[at - 1]} next={list[at + 1]} onGo={setOpen} onBack={() => setOpen(null)} post={post} />;
   }
 
   const asks = q ? [] : act?.asks ?? [];
@@ -100,7 +101,7 @@ export default function BotItems({ botId, botName, active, act, onOpenChat, onOp
         <label className="flex h-7 items-center gap-2 rounded-lg px-2 text-zinc-400 focus-within:bg-zinc-100 dark:focus-within:bg-zinc-800">
           <IconSearch size={14} stroke={2} className="shrink-0" aria-hidden />
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("bots.items.searchPh")} aria-label={t("bots.items.searchPh")}
-            onKeyDown={(e) => { if (e.key === "Escape" && q) { e.stopPropagation(); setQ(""); } }}
+            onKeyDown={(e) => { if (e.key === "Escape" && q && !e.nativeEvent.isComposing) { e.stopPropagation(); setQ(""); } }}
             className="min-w-0 flex-1 bg-transparent text-[12.5px] text-zinc-800 outline-none placeholder:text-zinc-400 dark:text-zinc-100 dark:placeholder:text-zinc-500" />
           {q && <button type="button" onClick={() => setQ("")} aria-label={t("bots.items.searchClear")} className="shrink-0 hover:text-zinc-700 dark:hover:text-zinc-200"><IconX size={13} stroke={2} aria-hidden /></button>}
         </label>
