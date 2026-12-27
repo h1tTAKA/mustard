@@ -97,3 +97,5 @@ export function subscribe(fn: (e: ActivityEvent) => void): () => void {
 export function recent(root: string, limit = 50): ActivityEvent[] {
   return ring.filter((e) => matchesRoot(e.root, root)).slice(-limit).map((e) => ({ ...e })); // 방어 복사(호출부 변이로 링 오염 방지)
 }
+// 모든 레포의 최근 이벤트(#1486 창 공유 스트림의 첫 재생)
+export const recentAll = (): ActivityEvent[] => ring.map((e) => ({ ...e }));

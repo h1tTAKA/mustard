@@ -2,10 +2,11 @@
 // 봇 홈 오른쪽 칸 [자동화](#1406 H6) — 봇이 도구(bot_automation_*)로 만든 자동화 목록 → 열면 상세(언제·다음·할 일 글·최근 실행).
 // 주인은 여기서 지금 실행·멈춤/다시 켜기·삭제, 실행 기록의 [대화]로 그 실행 대화를 가운데에 엶. 만들기는 봇에게 말로(폼 없음).
 // 보이는 동안 몇 초마다 다시 읽음(실행 상태가 바뀜). 좁은 폭(w-72) 기준.
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { IconChevronLeft, IconMessage, IconPlayerPause, IconPlayerPlay, IconTrash } from "@tabler/icons-react";
 import { useConfirm, useT, useToast } from "@mustard/core";
 import { fmtDateTime } from "@/lib/relTime";
+import { Pending, ReadFailed, useRead } from "./botRead";
 import type { Automation, AutomationRun, When } from "@/lib/crew/crewBotAutomations";
 
 type Row = Automation & { nextAt: number | null };
@@ -58,24 +59,8 @@ function stateText(t: T, a: Row): string {
 export default function BotAutomations({ botId, active, onOpenChat }: { botId: string; active: boolean; onOpenChat: (chatId: string) => void }) {
   const t = useT();
   const toast = useToast();
-  const [items, setItems] = useState<Row[] | null>(null); // null = 아직 못 읽음
-  const [error, setError] = useState(false);
+  const { data: items, error, reload } = useRead<Row[]>(`/api/crew/bots/automations?bot=${encodeURIComponent(botId)}`, (j) => j.automations, { active, every: POLL_MS });
   const [open, setOpen] = useState<string | null>(null); // 연 자동화 id
-  const seq = useRef(0);
-  const reload = useCallback(() => {
-    const my = ++seq.current;
-    fetch(`/api/crew/bots/automations?bot=${encodeURIComponent(botId)}`).then((r) => r.json()).then((j) => {
-      if (my !== seq.current) return; // 늦게 온 옛 응답은 버림
-      if (!j?.ok) throw new Error(j?.error);
-      setItems(j.automations); setError(false);
-    }).catch(() => { if (my === seq.current) setError(true); });
-  }, [botId]);
-  useEffect(() => {
-    if (!active) return;
-    reload();
-    const id = setInterval(() => { if (document.visibilityState === "visible") reload(); }, POLL_MS);
-    return () => clearInterval(id);
-  }, [active, reload]);
 
   // 실패 문구는 서버 이유를 붙여 보여 줌(이미 실행 중 등)
   const post = async (body: Record<string, unknown>): Promise<boolean> => {
@@ -89,11 +74,12 @@ export default function BotAutomations({ botId, active, onOpenChat }: { botId: s
 
   const a = open ? items?.find((x) => x.id === open) : undefined;
   if (a) return <AutomationDetail botId={botId} a={a} onBack={() => setOpen(null)} post={post} onOpenChat={onOpenChat} />;
-  if (!items) return error ? <p className="px-4 py-5 text-[12.5px] text-zinc-400 dark:text-zinc-500">{t("bots.auto.loadFailed")}</p> : null;
+  if (!items) return <Pending error={error} text={t("bots.auto.loadFailed")} onRetry={reload} />;
   if (!items.length) return <p className="px-4 py-5 text-[12.5px] leading-relaxed text-zinc-400 dark:text-zinc-500">{t("bots.auto.empty")}</p>;
   // 켜진 것 먼저(다음 시각 순), 멈춘 것은 아래 이름 순·흐리게
   const sorted = [...items].sort((x, y) => Number(!x.enabled) - Number(!y.enabled) || (x.enabled ? (x.nextAt ?? Infinity) - (y.nextAt ?? Infinity) : x.name.localeCompare(y.name)));
-  return (
+  return (<>
+    {error && <ReadFailed text={t("bots.auto.loadFailed")} onRetry={reload} className="border-b border-zinc-200 px-3 py-2 dark:border-zinc-800" />}
     <ul className="nunopi-scroll flex min-h-0 flex-1 flex-col overflow-y-auto px-2 py-2">
       {sorted.map((x) => (
         <li key={x.id}>
@@ -111,7 +97,7 @@ export default function BotAutomations({ botId, active, onOpenChat }: { botId: s
         </li>
       ))}
     </ul>
-  );
+  </>);
 }
 
 function AutomationDetail({ a, botId, onBack, post, onOpenChat }: { a: Row; botId: string; onBack: () => void; post: (b: Record<string, unknown>) => Promise<boolean>; onOpenChat: (chatId: string) => void }) {

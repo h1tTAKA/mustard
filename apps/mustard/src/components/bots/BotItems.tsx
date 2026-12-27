@@ -2,11 +2,12 @@
 // 봇 홈 오른쪽 칸 [할 일](#1404 H5) — 봇이 만든 티켓(#번호) 목록 → 열면 상세(활동 시간순·상태 바꾸기·댓글).
 // 티켓은 봇이 도구(bot_item_*)로 만들고, 주인은 여기서 보고 상태를 바꾸거나 댓글을 남김(댓글은 봇 대화로도 감 — 서버).
 // 보이는 동안 몇 초마다 다시 읽음(봇이 대화 중에 바꿈). 좁은 폭(w-72) 기준.
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { IconArrowUp, IconCheck, IconChevronLeft } from "@tabler/icons-react";
 import { useT, useToast } from "@mustard/core";
 import { fmtDateTime } from "@/lib/relTime";
 import type { BotItem, ItemStatus } from "@/lib/crew/crewBotItems";
+import { Pending, ReadFailed, useRead } from "./botRead";
 
 const POLL_MS = 4_000;
 const STATUSES: ItemStatus[] = ["open", "in-progress", "waiting", "needs-you", "done", "canceled"];
@@ -28,24 +29,8 @@ const when = (at: number) => fmtDateTime(new Date(at).toISOString());
 export default function BotItems({ botId, botName, active }: { botId: string; botName: string; active: boolean }) {
   const t = useT();
   const toast = useToast();
-  const [items, setItems] = useState<BotItem[] | null>(null); // null = 아직 못 읽음
-  const [error, setError] = useState(false);
+  const { data: items, error, reload } = useRead<BotItem[]>(`/api/crew/bots/items?bot=${encodeURIComponent(botId)}`, (j) => j.items, { active, every: POLL_MS });
   const [open, setOpen] = useState<number | null>(null); // 연 티켓 번호
-  const seq = useRef(0);
-  const reload = useCallback(() => {
-    const my = ++seq.current;
-    fetch(`/api/crew/bots/items?bot=${encodeURIComponent(botId)}`).then((r) => r.json()).then((j) => {
-      if (my !== seq.current) return; // 늦게 온 옛 응답은 버림
-      if (!j?.ok) throw new Error(j?.error);
-      setItems(j.items); setError(false);
-    }).catch(() => { if (my === seq.current) setError(true); });
-  }, [botId]);
-  useEffect(() => {
-    if (!active) return;
-    reload();
-    const id = setInterval(() => { if (document.visibilityState === "visible") reload(); }, POLL_MS);
-    return () => clearInterval(id);
-  }, [active, reload]);
 
   const post = async (body: Record<string, unknown>): Promise<boolean> => {
     try {
@@ -58,11 +43,12 @@ export default function BotItems({ botId, botName, active }: { botId: string; bo
 
   const item = open !== null ? items?.find((i) => i.n === open) : undefined;
   if (item) return <ItemDetail item={item} botName={botName} onBack={() => setOpen(null)} post={post} />;
-  if (!items) return error ? <p className="px-4 py-5 text-[12.5px] text-zinc-400 dark:text-zinc-500">{t("bots.items.loadFailed")}</p> : null;
+  if (!items) return <Pending error={error} text={t("bots.items.loadFailed")} onRetry={reload} />;
   if (!items.length) return <p className="px-4 py-5 text-[12.5px] leading-relaxed text-zinc-400 dark:text-zinc-500">{t("bots.items.empty")}</p>;
   // 하는 중인 것 먼저(최근 바뀐 순), 끝난 것은 아래 흐리게
   const sorted = [...items].sort((a, b) => Number(closed(a.status)) - Number(closed(b.status)) || b.updatedAt - a.updatedAt);
-  return (
+  return (<>
+    {error && <ReadFailed text={t("bots.items.loadFailed")} onRetry={reload} className="border-b border-zinc-200 px-3 py-2 dark:border-zinc-800" />}
     <ul className="nunopi-scroll flex min-h-0 flex-1 flex-col overflow-y-auto px-2 py-2">
       {sorted.map((i) => (
         <li key={i.n}>
@@ -76,7 +62,7 @@ export default function BotItems({ botId, botName, active }: { botId: string; bo
         </li>
       ))}
     </ul>
-  );
+  </>);
 }
 
 function ItemDetail({ item, botName, onBack, post }: { item: BotItem; botName: string; onBack: () => void; post: (b: Record<string, unknown>) => Promise<boolean> }) {

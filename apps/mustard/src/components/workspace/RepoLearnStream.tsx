@@ -13,6 +13,7 @@ import { requestTerminalFocus } from "@/components/workspace/TerminalPane";
 import { sendToAgent } from "@/lib/browser/sendToAgent";
 import { formatSessionHandoff } from "@/lib/sessionHandoff";
 import { isDocEdit } from "@/lib/mcpActivity";
+import { subscribeActivity } from "@/lib/activityHub";
 import { isNunopiEnabled } from "@/lib/product";
 import { cardKindOf, stripKindTags, isCardWorthy, parseNarrationTerms, splitCardSection, splitNames, splitTermsSection, type Term } from "@/lib/catchupTerms";
 import { CATCHUP_ITEM_EVENT, parseDiffItemKey } from "@/lib/useAutoCommitExplain";
@@ -260,10 +261,8 @@ export default function RepoLearnStream({ root, providerId, providerSettings, ac
     for (const c of concepts) if (c.status === "idle" && !c.expl && metaRef.current.has(c.key) && !isCommand(c) && explainAnalyze) enqueue(c.key);
   }, [repoPrefs.loaded, explainAnalyze]); // eslint-disable-line react-hooks/exhaustive-deps -- 켜지는 순간만(목록 바뀔 때마다 아님)
 
-  // 실시간 연결은 "보고 있거나 에이전트가 작업 중"일 때만(#1043) — 같은 주소 동시 연결은 6개까지라, 방문한 레포마다
-  // 열어두면 늦게 연 연결이 대기열에 멈춤(레포 5개 + 상태 스트림 = 6 → "패널 갔다 와야 뜸").
-  // 둘 다 아니게 된 뒤 2분 지나면 끊고, 다시 보거나 에이전트가 돌면 바로 다시 연결(+ 아래 로드가 놓친 기록 채움).
-  // 한계: 숨은 레포 중 에이전트가 도는 곳마다 하나씩 — 보이는 화면의 연결(상태 스트림 1 + 보이는 채팅·학습·봇 대화)과 합쳐 6이 차면 다시 요청이 멈춤(#1483). 레포 화면이면 숨은 레포 3개쯤. 그땐 숨은 레포는 폴링으로.
+  // 실시간 구독은 "보고 있거나 에이전트가 작업 중"일 때만(#1043). 연결 자체는 창에 하나를 나눠 씀(activityHub, #1486) — 레포를 몇 개 열어도 연결 수는 그대로.
+  // 둘 다 아니게 된 뒤 2분 지나면 그만 받고, 다시 보거나 에이전트가 돌면 바로 다시(+ 아래 로드가 놓친 기록 채움).
   const want = active || agentWorking;
   // #1240 "만드는 중" → #1252 칩마다 스피너+개수. 이 창 계수기 + 서버 실시간 해설 수(보일 때만 3초마다)
   const busy = useCatchupBusy(root, active);
@@ -289,16 +288,12 @@ export default function RepoLearnStream({ root, providerId, providerSettings, ac
   // SSE — 이벤트 → 개념 upsert(중복은 ts/tool만 갱신) + 새 개념이면 설명 큐.
   useEffect(() => {
     if (!root || !connected) return;
-    const es = new EventSource(`/api/repo/mcp/activity/stream?root=${encodeURIComponent(root)}`);
     // #1078 끊김은 5초 넘게 이어질 때만 알림(EventSource 자동 재연결의 잠깐 끊김은 무시)
     let lostTimer: ReturnType<typeof setTimeout> | null = null;
     const arm = () => { if (!lostTimer) lostTimer = setTimeout(() => setLost(true), 5000); };
     arm(); // 처음 연결도 5초 안에 안 되면 알림
-    es.onopen = () => { if (lostTimer) clearTimeout(lostTimer); lostTimer = null; setLost(false); };
-    es.onerror = arm;
-    es.onmessage = (m) => {
-      let ev: ActivityEvent; try { ev = JSON.parse(m.data) as ActivityEvent; } catch { return; }
-      if (!ev?.target) return;
+    const onUp = () => { if (lostTimer) clearTimeout(lostTimer); lostTimer = null; setLost(false); };
+    const onEvent = (ev: ActivityEvent) => {
       // #870 실시간 내레이션 — 서버가 이미 설명(note)을 생성해 실었으므로 클라 재분석 없이 done 카드로 바로.
       if (ev.kind === "narration") {
         if (!ev.note) return;
@@ -313,7 +308,8 @@ export default function RepoLearnStream({ root, providerId, providerSettings, ac
       setConcepts((prev) => { const found = prev.find((c) => c.key === key); if (found) return ev.ts < found.ts ? prev : [{ ...found, tool: ev.tool, ts: ev.ts }, ...prev.filter((c) => c.key !== key)]; /* 재생분(옛 시각)이 최근 카드를 끌어내리지 않게 */ return [{ key, kind: ev.kind, target: ev.target, tool: ev.tool, status: "idle" as const, ts: ev.ts }, ...prev].sort(byNewest).slice(0, MAX_ITEMS); });
       const cfg = cfgRef.current; if (cfg.providerId) enqueue(key);
     };
-    return () => { es.close(); if (lostTimer) clearTimeout(lostTimer); };
+    const off = subscribeActivity({ root, onEvent, onUp, onDown: arm });
+    return () => { off(); if (lostTimer) clearTimeout(lostTimer); };
   }, [root, enqueue, connected]);
 
   // #994 서버 기록 로드 — ① 옛 localStorage 기록 있으면 1회 이관(서버가 key로 멱등) 후 삭제 ② 최근 100개 로드해

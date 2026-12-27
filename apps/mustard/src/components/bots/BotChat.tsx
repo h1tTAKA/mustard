@@ -9,18 +9,19 @@ import { getSetting, useT, CHATKEYS, CHAT_DEFAULTS } from "@mustard/core";
 import ChatSession from "@/components/workspace/ChatSession";
 import { PROVIDERS, post, type AppCommand, type Meta } from "@/components/workspace/ChatComposer";
 import { botDesc, botName, type Bot } from "./useBots";
+import { readJson, ReadFailed, Skeleton, within } from "./botRead";
 
 // 같은 봇 폴더를 동시에 열면(개발 모드 이펙트 두 번·빠른 봇 전환) 대화가 둘 생기지 않게 진행 중인 열기를 같이 씀
 const opening = new Map<string, Promise<Meta | null>>();
 async function openHome(bot: Bot, fresh: boolean): Promise<Meta | null> {
   const root = bot.home;
   if (!fresh) {
-    const r = await fetch(`/api/chat/sessions?root=${encodeURIComponent(root)}`).then((x) => x.json()).catch(() => null);
-    if (!r?.ok) return null;
+    const r = await readJson(`/api/chat/sessions?root=${encodeURIComponent(root)}`).catch(() => null); // 시간 제한 — 안 끝나는 요청을 opening이 계속 물고 있지 않게(#1486)
+    if (!r) return null;
     const open = (r.chats as (Meta & { origin?: string })[]).filter((c) => !c.origin).sort((a, b) => b.updatedAt - a.updatedAt)[0]; // 자동화 실행 대화(#1406)는 Home Chat 아님
     if (open) return open;
   }
-  const c = await post("/api/chat/sessions", { root, op: "create", provider: bot.provider, ...(bot.model ? { model: bot.model } : {}), mode: getSetting(CHATKEYS.newChatMode, CHAT_DEFAULTS.newChatMode) });
+  const c = await within(post("/api/chat/sessions", { root, op: "create", provider: bot.provider, ...(bot.model ? { model: bot.model } : {}), mode: getSetting(CHATKEYS.newChatMode, CHAT_DEFAULTS.newChatMode) }));
   return c?.ok ? (c.chat as Meta) : null;
 }
 const openOnce = (bot: Bot, fresh = false) => {
@@ -54,12 +55,9 @@ export default function BotChat({ bot, view, onCloseView, prefill, onPrefillTake
 
   if (view) return <RunChat key={view} bot={bot} id={view} onBack={onCloseView} />;
   if (failed && !chat) return (
-    <div className="flex flex-1 flex-col items-center justify-center gap-2 p-8 text-center">
-      <p className="text-[13px] text-zinc-500 dark:text-zinc-400">{t("bots.chat.failed")}</p>
-      <button type="button" onClick={() => void load()} className="rounded-lg px-2.5 py-1 text-[12.5px] font-medium text-mustard-700 hover:bg-mustard-500/10 dark:text-mustard-300">{t("bots.retry")}</button>
-    </div>
+    <div className="flex flex-1 items-center justify-center p-8"><ReadFailed text={t("bots.chat.failed")} onRetry={() => void load()} className="max-w-sm" /></div>
   );
-  if (!chat) return <div className="flex-1" />; // 여는 중 — 깜빡임 없게 빈 칸
+  if (!chat) return <Skeleton rows={6} className="mx-auto w-full max-w-xl px-6 py-10" />;
   return (
     <div className="relative min-h-0 flex-1 bg-white dark:bg-[var(--s-pane)]">
       <ChatSession key={chat.id} root={bot.home} meta={chat} providers={PROVIDERS} onMeta={(m) => setChat((c) => (c && c.id === chat.id ? { ...c, ...m } : c))} onAppCommand={appCommand} prefill={prefill} onPrefillTaken={onPrefillTaken}
@@ -72,13 +70,14 @@ export default function BotChat({ bot, view, onCloseView, prefill, onPrefillTake
 function RunChat({ bot, id, onBack }: { bot: Bot; id: string; onBack: () => void }) {
   const t = useT();
   const [meta, setMeta] = useState<Meta | null | false>(null); // false = 못 찾음
+  const [failed, setFailed] = useState(false), [again, setAgain] = useState(0);
   useEffect(() => {
     let alive = true;
-    fetch(`/api/chat/sessions?root=${encodeURIComponent(bot.home)}&history=1`).then((x) => x.json())
-      .then((r) => { if (alive) setMeta((r?.chats as Meta[] | undefined)?.find((c) => c.id === id) ?? false); })
-      .catch(() => { if (alive) setMeta(false); });
+    readJson(`/api/chat/sessions?root=${encodeURIComponent(bot.home)}&history=1`)
+      .then((r) => { if (alive) setMeta((r.chats as Meta[]).find((c) => c.id === id) ?? false); })
+      .catch(() => { if (alive) setFailed(true); }); // 못 읽음 ≠ 없어짐
     return () => { alive = false; };
-  }, [bot.home, id]);
+  }, [bot.home, id, again]);
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-white dark:bg-[var(--s-pane)]">
       <div className="flex h-9 shrink-0 items-center gap-2 border-b border-zinc-200 px-2 dark:border-zinc-800">
@@ -88,6 +87,7 @@ function RunChat({ bot, id, onBack }: { bot: Bot; id: string; onBack: () => void
         </button>
         {meta && <span className="min-w-0 truncate text-[12px] text-zinc-500 dark:text-zinc-400">{meta.title}</span>}
       </div>
+      {meta === null && (failed ? <ReadFailed text={t("bots.chat.failed")} onRetry={() => { setFailed(false); setAgain((n) => n + 1); }} className="mx-auto max-w-sm p-8" /> : <Skeleton rows={6} className="mx-auto w-full max-w-xl px-6 py-10" />)}
       {meta === false && <p className="p-8 text-center text-[13px] text-zinc-500 dark:text-zinc-400">{t("bots.auto.chatGone")}</p>}
       {meta && (
         <div className="relative min-h-0 flex-1">

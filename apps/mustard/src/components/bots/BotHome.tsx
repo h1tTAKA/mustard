@@ -21,6 +21,7 @@ import BotAutomations from "./BotAutomations";
 import BotChat from "./BotChat";
 import BotDialog, { type BotFields, type CreateResult } from "./BotDialog";
 import { botName, useBots } from "./useBots";
+import { readJson, ReadFailed, Skeleton } from "./botRead";
 
 const SEL_KEY = "nunopi:bots-selected";
 const TAB_KEY = "nunopi:bots-right-tab"; // 오른쪽 탭 기억(할 일 | 자동화 | 대화 | 파일 | 정보)
@@ -53,7 +54,7 @@ export default function BotHome({ modeSwitch, active, projects, onOpenProject, a
   const [groups, setGroups] = useState<GroupRow[]>([]);
   const [groupSel, setGroupSel] = useState<string | null>(null);
   const [newGroup, setNewGroup] = useState(false);
-  const loadGroups = useCallback(() => { fetch("/api/crew/bots/groups").then((r) => r.json()).then((j) => { if (j?.ok) setGroups(j.groups); }).catch(() => {}); }, []);
+  const loadGroups = useCallback(() => { readJson("/api/crew/bots/groups").then((j) => setGroups(j.groups)).catch(() => {}); }, []);
   useEffect(() => {
     if (!active) return;
     loadGroups();
@@ -112,7 +113,8 @@ export default function BotHome({ modeSwitch, active, projects, onOpenProject, a
         <IconPlus size={14} stroke={2.2} aria-hidden /> {t("bots.new.title")}
       </button>
     </div>
-  ) : null; // 읽는 중·못 읽음
+  ) : error ? <div className="flex flex-1 items-center justify-center p-8"><ReadFailed text={t("bots.loadFailed")} onRetry={reload} className="max-w-sm" /></div>
+    : <Skeleton rows={6} className="mx-auto w-full max-w-xl px-6 py-10" />; // 읽는 중
   const tabBtn = (v: Tab) => (
     <button key={v} type="button" role="tab" aria-selected={tab === v} onClick={() => setTab(v)} title={t(`bots.tab.${v}`)}
       className={`h-7 min-w-0 flex-1 truncate whitespace-nowrap rounded-md px-1 text-[12px] font-medium transition ${tab === v ? "bg-zinc-100 text-zinc-900 dark:bg-zinc-800 dark:text-zinc-50" : "text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200"}`}>
@@ -125,8 +127,8 @@ export default function BotHome({ modeSwitch, active, projects, onOpenProject, a
       {tab === "items"
         ? (
           <div className="flex min-h-0 flex-1 flex-col">
-            <BotSuggestions key={bot.id} botId={bot.id} active={active} onStart={(text) => { setView(null); setPrefill({ botId: bot.id, text, seq: Date.now() }); }} />
-            <BotItems key={bot.id} botId={bot.id} botName={botName(t, bot)} active={active} />
+            <BotSuggestions key={`sug-${bot.id}`} botId={bot.id} active={active} onStart={(text) => { setView(null); setPrefill({ botId: bot.id, text, seq: Date.now() }); }} />
+            <BotItems key={`items-${bot.id}`} botId={bot.id} botName={botName(t, bot)} active={active} />
           </div>
         )
         : tab === "auto" ? <BotAutomations key={bot.id} botId={bot.id} active={active} onOpenChat={(chatId) => setView({ botId: bot.id, chatId })} />
@@ -134,7 +136,7 @@ export default function BotHome({ modeSwitch, active, projects, onOpenProject, a
         : tab === "files" ? <BotFiles key={bot.id} botId={bot.id} home={bot.home} active={active} />
         : <BotInfo bot={bot} onDelete={remove} onEdit={() => setEditing(bot.id)} onExport={() => setPack("export")} muted={!!activity?.muted[bot.id]} onMute={activity ? () => activity.toggleMute(bot.id) : undefined} />}
     </>
-  ) : error ? <BotInfo bot={null} onDelete={remove} onEdit={() => {}} /> : null; // 읽는 중·봇 없음엔 비움
+  ) : error ? <BotInfo bot={null} onDelete={remove} onEdit={() => {}} /> : bots ? null : <Skeleton rows={6} className="px-4 py-5" />; // 봇 없음엔 비움
   const fullscreen = useFullscreen(); // 신호등 자리 좌측 패딩(레포 헤더와 같은 규칙)
   const bodyRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(1440);

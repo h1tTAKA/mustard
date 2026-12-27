@@ -202,6 +202,7 @@ samp {
 .nunopi-md h2 { font-size: 1rem; }
 .nunopi-md h3 { font-size: 0.9rem; }
 .nunopi-md ul, .nunopi-md ol { margin: 0.4em 0; padding-left: 1.25em; }
+.nunopi-md ol { list-style: decimal; padding-left: 1.6em; } /* 기본 초기화가 번호를 지움(#1486) */
 .nunopi-md li { margin: 0.15em 0; }
 .nunopi-md a { color: #1f63d6; text-decoration: underline; }
 .dark .nunopi-md a { color: #5b9bfa; }
