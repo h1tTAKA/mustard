@@ -117,8 +117,8 @@ export const AKEYS = {
 } as const;
 // 채팅 모드·받아쓰기(#1341) — 채팅 = 처음 여는 레포(ask = 시작 고르기 화면)·새 채팅 권한·일하는 중 보낸 말 대기열·보낼 때 맨 아래로,
 // 받아쓰기 = 켜기·누르는 방식(auto = 탭하면 켜고 끄기 + 길게 누르면 누르는 동안만, hold, toggle)·엔진(system = macOS, local = 받은 모델)·언어(""=앱 언어)·마이크(""=시스템 기본)
-export const CHAT_DEFAULTS = { defaultView: "ask" as "ask" | "term" | "chat", newChatMode: "default" as "default" | "full", queueWhileBusy: true, scrollOnSend: true };
-export const CHATKEYS = { defaultView: "chat.defaultView", newChatMode: "chat.newChatMode", queueWhileBusy: "chat.queueWhileBusy", scrollOnSend: "chat.scrollOnSend" } as const;
+export const CHAT_DEFAULTS = { defaultView: "ask" as "ask" | "term" | "chat", newChatMode: "default" as "default" | "full", queueWhileBusy: true, scrollOnSend: true, sendKey: "enter" as "enter" | "mod" }; // sendKey mod = ⌘Enter로 보내고 Enter는 줄바꿈(#1492)
+export const CHATKEYS = { defaultView: "chat.defaultView", newChatMode: "chat.newChatMode", queueWhileBusy: "chat.queueWhileBusy", scrollOnSend: "chat.scrollOnSend", sendKey: "chat.sendKey" } as const;
 export const VOICE_DEFAULTS = { enabled: true, mode: "auto" as "auto" | "hold" | "toggle", engine: "system" as "system" | "local", modelId: "", language: "", device: "" };
 export const VOICEKEYS = { enabled: "voice.enabled", mode: "voice.mode", engine: "voice.engine", modelId: "voice.modelId", language: "voice.language", device: "voice.device" } as const;
 export type AgentPermission = "own" | "ask" | "accept-edits" | "auto" | "full-access";

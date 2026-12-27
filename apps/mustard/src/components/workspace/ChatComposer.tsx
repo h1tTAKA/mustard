@@ -2,12 +2,12 @@
 /* eslint-disable @next/next/no-img-element -- 붙여넣기 data URL 미리보기(최적화 불필요) */
 // 채팅 입력 카드(#1341) — 겹 그림자 카드 안에 글·첨부, 아래 줄 = [+첨부][실행 AI·모델·생각 강도][권한 모드] … [컨텍스트][보내기/멈춤].
 // `/` 로 시작하면 명령 메뉴(앱 명령 + 내 커맨드·스킬), `@` 뒤엔 레포 파일 자동완성, 빈 입력에서 ↑↓ = 보낸 말 다시 불러오기.
-// Enter 보내기(일하는 중이면 대기열), ⌘Enter = 일하는 중에도 바로 보내기, Shift+Enter 줄바꿈, Shift+Tab 권한 모드 바꾸기, Esc 멈춤.
+// Enter 보내기(일하는 중이면 대기열), ⌘Enter = 일하는 중에도 바로 보내기, Shift+Enter 줄바꿈(설정에서 ⌘Enter 보내기로 바꾸면 Enter = 줄바꿈, ⌘⇧Enter = 바로), Shift+Tab 권한 모드 바꾸기, Esc 멈춤.
 // 받아쓰기(macOS 음성 인식, main 도우미): 마이크 버튼·⌘D. 누르면 켜고 끄기, 0.5초 넘게 누르고 있으면 누르고 말하기(떼면 확정).
 // 받아쓰는 동안 아래 줄은 [파형][✕][✓], 글은 커서 자리에 실시간으로 들어감(자동 전송 안 함). Enter·✓ = 확정, Esc·✕ = 받아쓴 글만 되돌림.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { IconPlus, IconX, IconArrowUp, IconPlayerStopFilled, IconChevronDown, IconCheck, IconShield, IconShieldExclamation, IconListCheck, IconMicrophone, IconSearch, IconChevronRight } from "@tabler/icons-react";
-import { useT, useLocale, useSetting, useShortcut, useShortcutHint, VOICEKEYS, VOICE_DEFAULTS } from "@mustard/core";
+import { useT, useLocale, useSetting, useShortcut, useShortcutHint, VOICEKEYS, VOICE_DEFAULTS, CHATKEYS, CHAT_DEFAULTS } from "@mustard/core";
 import { AgentLogo, type AgentId } from "@/components/workspace/AgentLogo";
 
 export type Provider = "claude-code" | "codex" | "opencode" | "grok" | "cursor";
@@ -203,6 +203,7 @@ export default function ChatComposer({ root, meta, providers, busy, history, ctx
     }
     taRef.current?.focus();
   };
+  const sendKey = useSetting<"enter" | "mod">(CHATKEYS.sendKey, CHAT_DEFAULTS.sendKey), nowKey = sendKey === "mod" ? "⌘⇧Enter" : "⌘Enter"; // #1492
   const send = (now: boolean) => {
     const text = input.trim();
     if (!text && !images.length) return;
@@ -232,7 +233,10 @@ export default function ChatComposer({ root, meta, providers, busy, history, ctx
       if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); const o = options[Math.min(sel, options.length - 1)]; pick(o.name, o.source); return; }
       if (e.key === "Escape") { e.preventDefault(); setMenu(null); return; }
     }
-    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(e.metaKey || e.ctrlKey); return; }
+    if (e.key === "Enter") {
+      const mod = e.metaKey || e.ctrlKey;
+      if (sendKey === "mod" ? mod : !e.shiftKey) { e.preventDefault(); send(sendKey === "mod" ? e.shiftKey : mod); return; }
+    }
     if (e.key === "Tab" && e.shiftKey) { e.preventDefault(); cycleMode(); return; }
     if (e.key === "Escape" && busy) { e.preventDefault(); onStop(); return; }
     // 빈 입력(또는 불러온 말 그대로)에서 ↑↓ = 보낸 말 회상
@@ -312,7 +316,7 @@ export default function ChatComposer({ root, meta, providers, busy, history, ctx
           </div>
         )}
         <textarea ref={taRef} value={dict ? joinDictation(dict.before, dict.text, dict.after) : input} readOnly={!!dict} rows={1}
-          placeholder={t(dict ? (dict.phase === "starting" ? "achat.connecting" : "achat.listening") : busy ? "achat.placeholderBusy" : "achat.placeholder")}
+          placeholder={t(dict ? (dict.phase === "starting" ? "achat.connecting" : "achat.listening") : busy ? "achat.placeholderBusy" : "achat.placeholder", { k: nowKey })}
           onChange={(e) => onChange(e.target.value, e.target.selectionStart ?? e.target.value.length)}
           onPaste={(e) => { const fs = [...e.clipboardData.files]; if (fs.some((f) => f.type.startsWith("image/"))) { e.preventDefault(); addFiles(fs); } }}
           onKeyDown={onKey} onBlur={() => setTimeout(() => setMenu(null), 150)}
@@ -436,7 +440,7 @@ export default function ChatComposer({ root, meta, providers, busy, history, ctx
                   className="flex size-8 shrink-0 items-center justify-center rounded-full bg-zinc-100 text-zinc-700 transition hover:bg-zinc-200 active:opacity-70 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700">
                   <IconPlayerStopFilled size={12} aria-hidden />
                 </button>
-              : <button type="button" onClick={() => send(false)} disabled={!input.trim() && !images.length} aria-label={t("achat.send")} title={busy ? t("achat.queueHint") : undefined}
+              : <button type="button" onClick={() => send(false)} disabled={!input.trim() && !images.length} aria-label={t("achat.send")} title={busy ? t("achat.queueHint", { k: nowKey }) : undefined}
                   className="flex size-8 shrink-0 items-center justify-center rounded-full bg-mustard-500 text-white transition hover:bg-mustard-600 active:opacity-70 disabled:bg-black/[.08] disabled:text-zinc-400 dark:disabled:bg-white/[.1] dark:disabled:text-zinc-500">
                   <IconArrowUp size={16} stroke={2.5} aria-hidden />
                 </button>}
