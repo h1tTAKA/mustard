@@ -188,7 +188,7 @@ export default function BotHome({ modeSwitch, active, projects, onOpenProject, a
         ? (
           <div className="flex min-h-0 flex-1 flex-col">
             <BotSuggestions key={`sug-${bot.id}`} botId={bot.id} active={active} onStart={(text) => { setView(null); setPrefill({ botId: bot.id, text, seq: Date.now() }); }} />
-            <BotItems key={`items-${bot.id}`} botId={bot.id} botName={botName(t, bot)} active={active} />
+            <BotItems key={`items-${bot.id}`} botId={bot.id} botName={botName(t, bot)} active={active} act={act} onOpenChat={(chatId, isHome) => setView(isHome ? null : { botId: bot.id, chatId })} onOpenAuto={() => setTab("auto")} />
           </div>
         )
         : tab === "auto" ? <BotAutomations key={bot.id} botId={bot.id} active={active} onOpenChat={(chatId) => setView({ botId: bot.id, chatId })} />

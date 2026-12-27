@@ -293,3 +293,7 @@ body[style*="user-select: none"] webview { pointer-events: none; }
 
 /* #1214 타이핑 중 마우스 숨기기 — 터미널에서 치는 동안(마우스를 움직이면 다시). xterm 안쪽 요소가 각자 cursor를 정해서 모두 덮음. */
 .mustard-hide-mouse, .mustard-hide-mouse * { cursor: none !important; }
+
+/* 늦을 때만 보이는 뼈대(#1490) — 0.3초 안에 끝나면 안 보임 */
+.nunopi-late { animation: nunopi-late 0.2s 0.3s both; }
+@keyframes nunopi-late { from { opacity: 0; } to { opacity: 1; } }

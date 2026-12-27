@@ -2,7 +2,7 @@
 import assert from "node:assert";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { applyItemOp, listItems, waitingDue, waitingSince, WAITING_LONG_MS } from "./crewBotItems.ts";
+import { applyItemOp, listItems, snoozed, waitingDue, waitingSince, WAITING_LONG_MS } from "./crewBotItems.ts";
 import { applyBotOp, botHome } from "./crewBots.ts";
 
 assert.ok(process.env.MUSTARD_CREW_DIR && process.env.MUSTARD_BOTS_DIR, "임시 디렉터리 둘 다 필수(실 데이터 보호)");
@@ -60,6 +60,30 @@ assert.strictEqual(applyItemOp(bot, { op: "comment", n: 4, text: "ok" }, "owner"
   assert.strictEqual(waitingDue(listItems(bot), { [w.n]: 2000 }, 4000 + WAITING_LONG_MS).length, 1, "다시 기다리면 새로");
   for (let i = 0; i < 600; i++) applyItemOp(bot, { op: "comment", n: w.n, text: `c${i}` }, "bot", 5000 + i);
   assert.strictEqual(waitingSince(listItems(bot).find((x) => x.n === w.n)!), 4000, "활동이 잘려도 기다림 시작 유지(리뷰)");
+}
+// #1490 미루기 — 주인만, 앞으로의 때만. 봇이 건드리거나 주인이 상태를 바꾸면 풀림, 주인 댓글엔 그대로
+{
+  const z = applyItemOp(bot, { op: "add", title: "snooze" }, "bot", 1000);
+  const at = () => listItems(bot).find((x) => x.n === z.n)!;
+  assert.throws(() => applyItemOp(bot, { op: "snooze", n: z.n, until: 5000 }, "bot", 2000), /owner/);
+  assert.throws(() => applyItemOp(bot, { op: "snooze", n: z.n, until: 2000 }, "owner", 2000), /bad time/);
+  applyItemOp(bot, { op: "snooze", n: z.n, until: 5000 }, "owner", 2000);
+  assert.ok(snoozed(at(), 4999) && !snoozed(at(), 5000), "때가 되면 저절로 돌아옴");
+  assert.strictEqual(at().updatedAt, 1000, "미루기는 활동이 아님");
+  applyItemOp(bot, { op: "comment", n: z.n, text: "mine" }, "owner", 2100);
+  assert.ok(snoozed(at(), 2200), "주인 댓글엔 그대로");
+  applyItemOp(bot, { op: "comment", n: z.n, text: "news" }, "bot", 2300);
+  assert.ok(!snoozed(at(), 2400), "봇 소식이 오면 풀림");
+  applyItemOp(bot, { op: "snooze", n: z.n, until: 9000 }, "owner", 2500);
+  applyItemOp(bot, { op: "set", n: z.n, status: "in-progress" }, "owner", 2600);
+  assert.ok(!snoozed(at(), 2700), "주인이 상태를 바꾸면 풀림");
+  applyItemOp(bot, { op: "snooze", n: z.n, until: 9000 }, "owner", 2800);
+  applyItemOp(bot, { op: "snooze", n: z.n, until: null }, "owner", 2900);
+  assert.strictEqual(at().snoozedUntil, undefined);
+  for (let i = 0; i < 510; i++) applyItemOp(bot, { op: "comment", n: z.n, text: `c${i}` }, "owner", 3000 + i);
+  applyItemOp(bot, { op: "snooze", n: z.n, until: 90_000 }, "owner", 4000);
+  applyItemOp(bot, { op: "comment", n: z.n, text: "news" }, "bot", 4100);
+  assert.ok(!snoozed(at(), 4200), "활동이 가득 차 잘려도 풀림(리뷰)");
 }
 writeFileSync(join(botHome(bot), "items.json"), "{broken");
 assert.throws(() => applyItemOp(bot, { op: "add", title: "x" }, "bot"), /unreadable/);

@@ -7,7 +7,7 @@ import { botHome, listBots } from "./crewBots.ts";
 export const ITEM_STATUSES = ["open", "in-progress", "waiting", "needs-you", "done", "canceled"] as const;
 export type ItemStatus = (typeof ITEM_STATUSES)[number];
 export type ItemActivity = { at: number; by: "bot" | "owner"; kind: "created" | "status" | "comment" | "edit"; text?: string; status?: ItemStatus; title?: string; doneMeans?: string }; // edit = 제목·완료 조건 바꿈(새 값)
-export type BotItem = { n: number; title: string; status: ItemStatus; doneMeans?: string; createdAt: number; updatedAt: number; activity: ItemActivity[]; waitingAt?: number }; // waitingAt = 이번 기다림 시작(#1477 — 활동은 잘리니 따로)
+export type BotItem = { n: number; title: string; status: ItemStatus; doneMeans?: string; createdAt: number; updatedAt: number; activity: ItemActivity[]; waitingAt?: number; snoozedUntil?: number }; // snoozedUntil = 주인이 미뤄 둔 때까지(#1490 — 봇이 티켓을 건드리면 풀림), waitingAt = 이번 기다림 시작(#1477 — 활동은 잘리니 따로)
 type Store = { next: number; items: BotItem[] };
 
 const TITLE_MAX = 200, TEXT_MAX = 4000, ACTIVITY_MAX = 500; // 활동이 끝없이 쌓이지 않게(오래된 것부터 버림 — 만듦 기록은 남김)
@@ -41,6 +41,7 @@ const push = (it: BotItem, a: ItemActivity) => {
   it.updatedAt = a.at;
 };
 
+export const snoozed = (it: Pick<BotItem, "snoozedUntil">, now: number) => (it.snoozedUntil ?? 0) > now;
 export function listItems(bot: string): BotItem[] { ensureBot(bot); return read(bot).items; }
 
 // #1477 오래 기다리는 할 일 — 기다림 시작 = waitingAt(이 기능 전 기록이면 마지막 waiting 상태 기록, 그것도 잘렸으면 만든 때)
@@ -58,7 +59,8 @@ export function waitingDue(items: BotItem[], seen: Record<string, number>, now: 
 export type ItemOp =
   | { op: "add"; title: string; doneMeans?: string; text?: string }
   | { op: "set"; n: number; status?: ItemStatus; title?: string; doneMeans?: string; text?: string } // text = 상태 바꾸는 이유(활동에 같이)
-  | { op: "comment"; n: number; text: string };
+  | { op: "comment"; n: number; text: string }
+  | { op: "snooze"; n: number; until: number | null }; // 주인만. null = 풀기
 
 // by = 누가(봇 도구 = bot, 화면 = owner). 결과 = 바뀐 티켓.
 export function applyItemOp(bot: string, op: ItemOp, by: "bot" | "owner", now = Date.now()): BotItem {
@@ -76,6 +78,14 @@ export function applyItemOp(bot: string, op: ItemOp, by: "bot" | "owner", now = 
   }
   const it = s.items.find((i) => i.n === Number(op.n));
   if (!it) throw new Error(`no item #${op.n}`);
+  if (op.op === "snooze") {
+    if (by !== "owner") throw new Error("only the owner can snooze");
+    if (op.until === null) delete it.snoozedUntil;
+    else { const u = Number(op.until); if (!Number.isFinite(u) || u <= now) throw new Error("bad time"); it.snoozedUntil = u; }
+    write(bot, s); // 활동·바뀐 때는 그대로(주인 화면 정리일 뿐, 봇에겐 안 알림)
+    return it;
+  }
+  const before = it.activity.length ? it.activity[it.activity.length - 1] : undefined;
   if (op.op === "set") {
     const text = clip(op.text, TEXT_MAX);
     // 제목·완료 조건이 실제로 바뀌면 활동에 남김(티켓 글이 조용히 바뀌지 않게, 리뷰)
@@ -94,6 +104,9 @@ export function applyItemOp(bot: string, op: ItemOp, by: "bot" | "owner", now = 
     if (!text) throw new Error("text required");
     push(it, { at: now, by, kind: "comment", text });
   } else throw new Error("unknown op");
+  // 미룬 뒤 새 소식(봇이 바꿈)이나 주인이 상태를 바꾸면 미루기를 풂 — 새 질문이 미루기에 묻히지 않게. 주인 댓글은 그대로 둠
+  const last = it.activity[it.activity.length - 1];
+  if (it.snoozedUntil && last !== before && (by === "bot" || last?.kind === "status")) delete it.snoozedUntil;
   write(bot, s);
   return it;
 }

@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import BotOfferCard from "@/components/bots/BotOfferCard";
 import { IconX, IconChevronRight, IconChevronDown, IconChevronUp, IconShieldQuestion, IconAlertTriangle, IconCopy, IconRefresh, IconPencil, IconCheck, IconSend, IconMessageCircle, IconTerminal2, IconFileText, IconPencilCode, IconWorld, IconTool, IconServer, IconFolder, IconGitBranch, IconArrowForwardUp, IconClockPlay } from "@tabler/icons-react";
+import { Skeleton } from "@/components/bots/botRead";
 import { useT, Markdown, useSetting, CHATKEYS, CHAT_DEFAULTS } from "@mustard/core";
 import type { ChatItem } from "@/lib/chat/chatTimeline";
 import { editDiffOf, type EditDiff } from "@/lib/chat/editDiff";
@@ -380,7 +381,8 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
   );
 
   if (items === null) return ( // 보이는지 재는 자리(첫 snapshot 전)
-    <div ref={setRootEl} className="flex h-full min-h-0 items-center justify-center">
+    <div ref={setRootEl} className={`flex h-full min-h-0 justify-center ${stuck ? "items-center" : ""}`}>
+      {!stuck && <Skeleton rows={6} className={`w-full max-w-xl px-6 py-10 ${place ? "" : "nunopi-late"}`} />}{/* 컴퓨터가 바쁘면 몇 초 걸림 — 빈 칸으로 두지 않게(#1490). 일반 채팅은 늦을 때만 */}
       {stuck && (
         <p role="alert" className="text-[13px] text-zinc-500 dark:text-zinc-400">{t("achat.loadFailed")}{" "}
           <button type="button" onClick={() => { setStuck(false); setAgain((n) => n + 1); }} className="font-medium text-mustard-700 underline-offset-2 hover:underline dark:text-mustard-300">{t("bots.retry")}</button>
