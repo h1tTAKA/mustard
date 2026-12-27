@@ -132,7 +132,7 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
   useEffect(() => { onMetaRef.current = onMeta; });
 
   // 보일 때만 스트림 — 숨은 레포·모드의 채팅까지 연결을 잡으면 브라우저의 서버당 연결 한도(6)가 차서 다른 요청이 안 나감(봇 화면이 빈 채로 멈춤).
-  // 다시 보이면 서버가 처음에 주는 snapshot으로 그대로 복원. 한계: 숨은 동안엔 대기열이 안 보내짐(보이면 이어서).
+  // 다시 보이면 서버가 처음에 주는 snapshot으로 그대로 복원. 한계: 숨은 동안엔 대기열이 안 보내짐(보이면 이어서). 보이는 채팅마다 연결 하나라 화면을 나눠 채팅 4개를 한꺼번에 보면 한도에 닿음 — 그땐 학습 스트림처럼 하나로 공유(activityHub).
   const [rootEl, setRootEl] = useState<HTMLDivElement | null>(null);
   const [shown, setShown] = useState(false);
   const [stuck, setStuck] = useState(false), [again, setAgain] = useState(0); // #1486 첫 기록이 10초 안에 안 옴 → 빈 칸 대신 다시 시도

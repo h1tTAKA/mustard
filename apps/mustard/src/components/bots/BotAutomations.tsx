@@ -6,7 +6,7 @@ import { useRef, useState } from "react";
 import { IconChevronLeft, IconMessage, IconPlayerPause, IconPlayerPlay, IconTrash } from "@tabler/icons-react";
 import { useConfirm, useT, useToast } from "@mustard/core";
 import { fmtDateTime } from "@/lib/relTime";
-import { Pending, useRead } from "./botRead";
+import { Pending, ReadFailed, useRead } from "./botRead";
 import type { Automation, AutomationRun, When } from "@/lib/crew/crewBotAutomations";
 
 type Row = Automation & { nextAt: number | null };
@@ -78,7 +78,8 @@ export default function BotAutomations({ botId, active, onOpenChat }: { botId: s
   if (!items.length) return <p className="px-4 py-5 text-[12.5px] leading-relaxed text-zinc-400 dark:text-zinc-500">{t("bots.auto.empty")}</p>;
   // 켜진 것 먼저(다음 시각 순), 멈춘 것은 아래 이름 순·흐리게
   const sorted = [...items].sort((x, y) => Number(!x.enabled) - Number(!y.enabled) || (x.enabled ? (x.nextAt ?? Infinity) - (y.nextAt ?? Infinity) : x.name.localeCompare(y.name)));
-  return (
+  return (<>
+    {error && <ReadFailed text={t("bots.auto.loadFailed")} onRetry={reload} className="border-b border-zinc-200 px-3 py-2 dark:border-zinc-800" />}
     <ul className="nunopi-scroll flex min-h-0 flex-1 flex-col overflow-y-auto px-2 py-2">
       {sorted.map((x) => (
         <li key={x.id}>
@@ -96,7 +97,7 @@ export default function BotAutomations({ botId, active, onOpenChat }: { botId: s
         </li>
       ))}
     </ul>
-  );
+  </>);
 }
 
 function AutomationDetail({ a, botId, onBack, post, onOpenChat }: { a: Row; botId: string; onBack: () => void; post: (b: Record<string, unknown>) => Promise<boolean>; onOpenChat: (chatId: string) => void }) {

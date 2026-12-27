@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { IconSearch } from "@tabler/icons-react";
 import { useT } from "@mustard/core";
 import { fmtDateTime } from "@/lib/relTime";
-import { Pending, readJson, useRead } from "./botRead";
+import { Pending, ReadFailed, readJson, useRead } from "./botRead";
 
 type Chat = { id: string; title: string; updatedAt: number; busy: boolean; archived: boolean; count: number; origin?: "automation" | "look" | "repo" | "request" | "slack"; cwd?: string };
 const POLL_MS = 5_000, SHOW = 30;
@@ -42,6 +42,7 @@ export default function BotChats({ home, active, current, onOpen }: { home: stri
   const homeId = chats.filter((c) => !c.origin && !c.archived).sort((a, b) => b.updatedAt - a.updatedAt)[0]?.id ?? null;
   return (
     <div className="nunopi-scroll flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-2 py-2">
+      {error && <ReadFailed text={t("bots.chats.loadFailed")} onRetry={reload} className="px-2 pt-1" />}
       <label className="relative flex shrink-0 items-center">
         <IconSearch size={13} stroke={2} className="pointer-events-none absolute left-2 text-zinc-400" aria-hidden />
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("bots.chats.search")} aria-label={t("bots.chats.search")}

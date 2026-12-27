@@ -7,7 +7,7 @@ import { IconArrowUp, IconCheck, IconChevronLeft } from "@tabler/icons-react";
 import { useT, useToast } from "@mustard/core";
 import { fmtDateTime } from "@/lib/relTime";
 import type { BotItem, ItemStatus } from "@/lib/crew/crewBotItems";
-import { Pending, useRead } from "./botRead";
+import { Pending, ReadFailed, useRead } from "./botRead";
 
 const POLL_MS = 4_000;
 const STATUSES: ItemStatus[] = ["open", "in-progress", "waiting", "needs-you", "done", "canceled"];
@@ -47,7 +47,8 @@ export default function BotItems({ botId, botName, active }: { botId: string; bo
   if (!items.length) return <p className="px-4 py-5 text-[12.5px] leading-relaxed text-zinc-400 dark:text-zinc-500">{t("bots.items.empty")}</p>;
   // 하는 중인 것 먼저(최근 바뀐 순), 끝난 것은 아래 흐리게
   const sorted = [...items].sort((a, b) => Number(closed(a.status)) - Number(closed(b.status)) || b.updatedAt - a.updatedAt);
-  return (
+  return (<>
+    {error && <ReadFailed text={t("bots.items.loadFailed")} onRetry={reload} className="border-b border-zinc-200 px-3 py-2 dark:border-zinc-800" />}
     <ul className="nunopi-scroll flex min-h-0 flex-1 flex-col overflow-y-auto px-2 py-2">
       {sorted.map((i) => (
         <li key={i.n}>
@@ -61,7 +62,7 @@ export default function BotItems({ botId, botName, active }: { botId: string; bo
         </li>
       ))}
     </ul>
-  );
+  </>);
 }
 
 function ItemDetail({ item, botName, onBack, post }: { item: BotItem; botName: string; onBack: () => void; post: (b: Record<string, unknown>) => Promise<boolean> }) {

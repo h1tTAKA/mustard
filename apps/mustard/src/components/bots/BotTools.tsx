@@ -3,7 +3,7 @@
 // 목록 밖 서버 도구는 앱이 묻지 않고 거절(Claude 봇). 서버 이름은 Claude·Codex 설정에서 이름만.
 import { useState } from "react";
 import { useT, useToast } from "@mustard/core";
-import { Pending, useRead } from "./botRead";
+import { Pending, READ_MS, useRead } from "./botRead";
 
 export default function BotTools({ botId, claude }: { botId: string; claude: boolean }) {
   const t = useT();
@@ -16,7 +16,7 @@ export default function BotTools({ botId, claude }: { botId: string; claude: boo
     if (saving) return;
     const prev = d;
     setSaving(true); put({ ...d, mcp });
-    fetch("/api/crew/bots/tools", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ bot: botId, mcp }) })
+    fetch("/api/crew/bots/tools", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ bot: botId, mcp }), signal: AbortSignal.timeout(READ_MS) })
       .then((r) => r.json()).then((j) => { if (!j?.ok) throw new Error(); put({ ...d, mcp: j.mcp }); })
       .catch(() => { put(prev); toast(t("bots.tools.saveFailed"), "error"); })
       .finally(() => setSaving(false));
