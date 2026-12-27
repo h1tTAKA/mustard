@@ -17,6 +17,7 @@ import { Dot, itemMenu, snoozeMenu, when, type Post } from "./itemUi";
 const POLL_MS = 4_000, PAGE = 20;
 const SEARCH_FROM = 6; // 이만큼 쌓이면 검색 칸이 보임
 const lastOpen = new Map<string, number>(); // 봇마다 보고 있던 티켓 — 탭·봇을 오가도 이어서(앱을 켜 둔 동안)
+const keptDrafts = new Map<string, Record<number, string>>(); // 봇마다 쓰던 댓글 — 티켓·탭·봇을 오가도 남음(리뷰)
 const ACT = "flex h-6 w-6 items-center justify-center rounded-md text-zinc-500 transition hover:bg-zinc-200 hover:text-zinc-800 dark:text-zinc-400 dark:hover:bg-zinc-700 dark:hover:text-zinc-100";
 
 export default function BotItems({ botId, botName, active, act, onOpenChat, onOpenAuto }: {
@@ -33,7 +34,8 @@ export default function BotItems({ botId, botName, active, act, onOpenChat, onOp
   const [more, setMore] = useState<Partial<Record<Group, number>>>({});
   const [q, setQ] = useState("");
   const [draft, setDraft] = useState("");
-  const [drafts, setDrafts] = useState<Record<number, string>>({}); // 티켓마다 쓰던 댓글 — 이전/다음으로 넘겨도 남음(리뷰)
+  const [drafts, setDraftsState] = useState<Record<number, string>>(() => keptDrafts.get(botId) ?? {}); // 티켓마다 쓰던 댓글
+  const setDraftOf = (n: number, v: string) => { const d = { ...keptDrafts.get(botId), [n]: v }; keptDrafts.set(botId, d); setDraftsState(d); };
   const [menu, setMenu] = useState<{ at: MenuAt; label: string; items: MenuItem[] } | null>(null);
   const adding = useRef(false);
   const [now, setNow] = useState(Date.now); // 미룬 때가 지났는지·몇 분 전 표시용
@@ -62,7 +64,7 @@ export default function BotItems({ botId, botName, active, act, onOpenChat, onOp
     // 이전·다음은 목록에 보이는 순서. 검색에 안 걸리는 티켓이면 전체 순서로
     const order = (g: Record<Group, BotItem[]>) => GROUPS.flatMap((k) => g[k]).map((i) => i.n);
     const shown = order(groups), list = shown.includes(item.n) ? shown : order(groupItems(items, now)), at = list.indexOf(item.n);
-    return <BotItemDetail item={item} draft={drafts[item.n] ?? ""} onDraft={(v) => setDrafts((d) => ({ ...d, [item.n]: v }))} now={now} botName={botName} prev={list[at - 1]} next={list[at + 1]} onGo={setOpen} onBack={() => setOpen(null)} post={post} />;
+    return <BotItemDetail item={item} draft={drafts[item.n] ?? ""} onDraft={(v) => setDraftOf(item.n, v)} now={now} botName={botName} prev={list[at - 1]} next={list[at + 1]} onGo={setOpen} onBack={() => setOpen(null)} post={post} />;
   }
 
   const asks = q ? [] : act?.asks ?? [];
