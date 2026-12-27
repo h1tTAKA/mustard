@@ -7,6 +7,7 @@ import { Markdown, useT, useToast } from "@mustard/core";
 import BotAvatar from "./BotAvatar";
 import { botName, type Bot } from "./useBots";
 
+import { Pending, readJson } from "./botRead";
 export type GroupMsg = { id: string; from: string; text: string; at: number; tone?: "warn" };
 export type Group = { id: string; name: string; bots: string[]; reply: "mention" | "all"; msgs: GroupMsg[] };
 const post = (body: Record<string, unknown>) => fetch("/api/crew/bots/groups", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).then((r) => r.json());
@@ -18,14 +19,15 @@ export default function BotGroupChat({ groupId, bots }: { groupId: string; bots:
   const [answering, setAnswering] = useState<string[]>([]);
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
+  const [error, setError] = useState(false);
   const seq = useRef(0);
   const endRef = useRef<HTMLDivElement>(null);
   const load = useCallback(() => {
     const n = ++seq.current;
-    fetch(`/api/crew/bots/groups?id=${encodeURIComponent(groupId)}`).then((r) => r.json()).then((j) => {
-      if (n !== seq.current || !j?.ok) return; // 늦게 온 옛 응답은 버림
-      setG(j.group); setAnswering(j.answering ?? []);
-    }).catch(() => {});
+    readJson(`/api/crew/bots/groups?id=${encodeURIComponent(groupId)}`).then((j) => {
+      if (n !== seq.current) return; // 늦게 온 옛 응답은 버림
+      setG(j.group); setAnswering(j.answering ?? []); setError(false);
+    }).catch(() => { if (n === seq.current) setError(true); });
   }, [groupId]);
   useEffect(() => {
     load();
@@ -50,7 +52,7 @@ export default function BotGroupChat({ groupId, bots }: { groupId: string; bots:
     } catch { toast(t("bots.group.sendFailed"), "error"); }
     finally { setSending(false); }
   };
-  if (!g) return null;
+  if (!g) return <Pending error={error} text={t("bots.chat.failed")} onRetry={load} className="mx-auto w-full max-w-xl px-6 py-10" />;
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex h-10 shrink-0 items-center gap-2 border-b border-zinc-200 px-4 dark:border-zinc-800">

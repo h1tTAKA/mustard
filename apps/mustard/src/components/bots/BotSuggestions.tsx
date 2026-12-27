@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { IconTelescope, IconX } from "@tabler/icons-react";
 import { useT, useToast } from "@mustard/core";
+import { readJson } from "./botRead";
 
 type Sug = { id: string; title: string; why: string; ask: string; link?: string; at: number };
 const POLL_MS = 15_000;
@@ -15,7 +16,7 @@ export default function BotSuggestions({ botId, active, onStart }: { botId: stri
   const seq = useRef(0), lock = useRef(false);
   const load = useCallback(() => {
     const n = ++seq.current;
-    fetch(`/api/crew/bots/look?bot=${encodeURIComponent(botId)}`).then((r) => r.json()).then((j) => { if (n === seq.current && j?.ok) setList(j.suggestions); }).catch(() => {});
+    readJson(`/api/crew/bots/look?bot=${encodeURIComponent(botId)}`).then((j) => { if (n === seq.current) setList(j.suggestions); }).catch(() => {});
   }, [botId]);
   useEffect(() => {
     if (!active) return;

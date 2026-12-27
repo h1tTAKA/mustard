@@ -2,6 +2,7 @@
 // 레포 패널의 봇 1:1(#1420 H8) — 봇 홈 Home Chat과 같은 봇(정체성·기억 그대로), 일하는 폴더만 이 레포.
 // 대화는 봇 폴더에 저장(origin repo) → 봇 홈 [대화] 탭에 "레포 대화"로 보임. 이 레포의 열린 레포 대화를 다시 쓰고, 없으면 새로(서버가 찾음).
 // /new = 이 레포 대화를 기록으로 보내고 새로 시작.
+import { Skeleton, within } from "@/components/bots/botRead";
 import { useCallback, useEffect, useState } from "react";
 import { IconChevronLeft } from "@tabler/icons-react";
 import { getSetting, useT, CHATKEYS, CHAT_DEFAULTS } from "@mustard/core";
@@ -19,7 +20,7 @@ function openRepoChat(bot: Bot, repo: string, fresh: boolean): Promise<Meta | nu
   let p = opening.get(key);
   if (!p) {
     const body = { root: bot.home, provider: bot.provider, ...(bot.model ? { model: bot.model } : {}), mode: getSetting(CHATKEYS.newChatMode, CHAT_DEFAULTS.newChatMode) };
-    p = (fresh ? post("/api/chat/sessions", { ...body, op: "create", origin: "repo", cwd: repo }) : post("/api/chat/sessions", { ...body, op: "repo-open", cwd: repo }))
+    p = within(fresh ? post("/api/chat/sessions", { ...body, op: "create", origin: "repo", cwd: repo }) : post("/api/chat/sessions", { ...body, op: "repo-open", cwd: repo }))
       .then((c) => (c?.ok ? (c.chat as Meta) : null), () => null).finally(() => opening.delete(key));
     opening.set(key, p);
   }
@@ -67,7 +68,7 @@ export default function BotRepoChat({ bot, repo, onBack }: { bot: Bot; repo: str
           <ChatSession key={chat.id} root={bot.home} meta={chat} providers={PROVIDERS} onMeta={(m) => setChat((c) => (c && c.id === chat.id ? { ...c, ...m } : c))} onAppCommand={appCommand}
             emptyText={{ title: t("bots.chat.emptyTitle", { name }), sub: t("bots.repoChat.emptySub", { repo: repoName }) }} />
         </div>
-      ) : <div className="flex-1" />}
+      ) : <Skeleton rows={5} className="px-4 py-6" />}
     </div>
   );
 }

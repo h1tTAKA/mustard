@@ -1,5 +1,6 @@
 "use client";
 // 봇 홈 왼쪽 칸(#1397) — 검색 · 봇 목록(정렬·새 봇) · 프로젝트(열린 레포 탭 → 누르면 레포 모드로).
+import { Skeleton } from "./botRead";
 import { useMemo, useState } from "react";
 import { IconSearch, IconPlus, IconFileImport, IconArrowsSort, IconChevronDown, IconAlertTriangle, IconUsersGroup } from "@tabler/icons-react";
 import { useT } from "@mustard/core";
@@ -81,7 +82,7 @@ export default function BotSidebar({ activity, bots, error, selected, onSelect, 
                 <button type="button" onClick={onRetry} className="shrink-0 font-semibold underline-offset-2 hover:underline">{t("bots.retry")}</button>
               </div>
             )}
-            {!bots ? null : bots.length === 0 ? (
+            {!bots ? (!error && <Skeleton rows={4} className="px-3 py-2" />) : bots.length === 0 ? (
               // 첫 실행 — 무엇을 하는 칸인지 한 줄 + [새 봇](창 열기)
               <div className="mx-1 flex flex-col gap-1 rounded-xl bg-white px-3 py-3 ring-1 ring-inset ring-zinc-200 dark:bg-zinc-800/50 dark:ring-zinc-700/60">
                 <div className="text-[13px] font-semibold text-zinc-800 dark:text-zinc-100">{t("bots.emptyCard.title")}</div>

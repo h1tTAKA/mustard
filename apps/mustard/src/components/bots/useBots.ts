@@ -1,6 +1,7 @@
 // 봇 목록 훅(#1397) — GET/POST /api/crew/bots. 이름·설명 표시 규칙도 여기(기본 역할은 i18n).
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Bot, BotOp } from "@/lib/crew/crewBots";
+import { readJson } from "./botRead";
 
 export type { Bot };
 export type OpResult = { bots: Bot[]; created?: string; trashed?: string } | "rejected" | "unknown"; // trashed = 삭제로 비켜 둔 봇 폴더(#1399)
@@ -21,9 +22,8 @@ export function useBots(active: boolean) {
   const chain = useRef<Promise<unknown>>(Promise.resolve()); // 설치·빼기는 한 줄로 차례대로 — 겹치지 않으니 결과가 늘 최신(리뷰)
   const reload = useCallback(() => {
     const my = ++seq.current, g = gen.current;
-    fetch("/api/crew/bots").then((r) => r.json()).then((j) => {
+    readJson("/api/crew/bots").then((j) => {
       if (my !== seq.current || g !== gen.current) return;
-      if (!j?.ok) throw new Error(j?.error);
       setBots(j.bots); setError(false); setTrashLeft(Array.isArray(j.trashLeft) ? j.trashLeft : []);
     }).catch(() => { if (my === seq.current && g === gen.current) setError(true); }); // 못 읽음 ≠ 봇 없음 — 빈 목록으로 두지 않음(첫 실행 화면으로 착각 방지)
   }, []);

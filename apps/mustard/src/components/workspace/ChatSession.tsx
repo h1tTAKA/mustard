@@ -135,6 +135,7 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
   // 다시 보이면 서버가 처음에 주는 snapshot으로 그대로 복원. 한계: 숨은 동안엔 대기열이 안 보내짐(보이면 이어서).
   const [rootEl, setRootEl] = useState<HTMLDivElement | null>(null);
   const [shown, setShown] = useState(false);
+  const [stuck, setStuck] = useState(false), [again, setAgain] = useState(0); // #1486 첫 기록이 10초 안에 안 옴 → 빈 칸 대신 다시 시도
   useEffect(() => {
     if (!rootEl) return;
     const io = new IntersectionObserver(([e]) => setShown(e.isIntersecting));
@@ -143,11 +144,12 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
   }, [rootEl]);
   useEffect(() => {
     if (!shown) return;
+    const late = setTimeout(() => setStuck(true), 10_000);
     const es = new EventSource(`/api/chat/stream?root=${encodeURIComponent(root)}&id=${encodeURIComponent(id)}`);
     es.onmessage = (e) => {
       let p: { type: string; items?: ChatItem[]; i?: number; item?: ChatItem; streaming?: string; busy?: boolean };
       try { p = JSON.parse(e.data); } catch { return; }
-      if (p.type === "snapshot") { setItems(p.items ?? []); setStreaming(p.streaming ?? ""); setBusy(!!p.busy); if (p.busy) setBusySince((s) => s || Date.now()); else setBusySince(0); } // 다시 보여도 돌던 턴의 시간은 이어서(리뷰)
+      if (p.type === "snapshot") { clearTimeout(late); setStuck(false); setItems(p.items ?? []); setStreaming(p.streaming ?? ""); setBusy(!!p.busy); if (p.busy) setBusySince((s) => s || Date.now()); else setBusySince(0); } // 다시 보여도 돌던 턴의 시간은 이어서(리뷰)
       else if (p.type === "item" && typeof p.i === "number" && p.item) {
         const { i, item } = p;
         setItems((prev) => { const next = (prev ?? []).slice(); next[i] = item; return next; });
@@ -155,10 +157,10 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
       }
       else if (p.type === "delta") setStreaming(p.streaming ?? "");
       else if (p.type === "busy") { setBusy(!!p.busy); setBusySince(p.busy ? Date.now() : 0); onMetaRef.current({ busy: !!p.busy }); }
-      else if (p.type === "gone") es.close();
+      else if (p.type === "gone") { clearTimeout(late); setStuck(true); es.close(); }
     };
-    return () => es.close();
-  }, [root, id, shown]);
+    return () => { clearTimeout(late); es.close(); };
+  }, [root, id, shown, again]);
   // 숨은 동안 — 스트림 대신 5초마다 목록에서 busy·개수만 읽어 탭의 돌기 표시를 맞춤(끝났는데 계속 돌거나, 숨은 채 시작했는데 안 돌지 않게, 리뷰)
   useEffect(() => {
     if (shown || items === null) return;
@@ -375,7 +377,15 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
       onSend={onSend} onStop={stop} onOptions={(o) => void setOptions(o)} onAppCommand={appCommand} draft={draft} onDraftTaken={() => setDraft(undefined)} />
   );
 
-  if (items === null) return <div ref={setRootEl} className="h-full min-h-0" />; // 보이는지 재는 자리(첫 snapshot 전)
+  if (items === null) return ( // 보이는지 재는 자리(첫 snapshot 전)
+    <div ref={setRootEl} className="flex h-full min-h-0 items-center justify-center">
+      {stuck && (
+        <p role="alert" className="text-[13px] text-zinc-500 dark:text-zinc-400">{t("achat.loadFailed")}{" "}
+          <button type="button" onClick={() => { setStuck(false); setAgain((n) => n + 1); }} className="font-medium text-mustard-700 underline-offset-2 hover:underline dark:text-mustard-300">{t("bots.retry")}</button>
+        </p>
+      )}
+    </div>
+  );
   return (
     <div ref={setRootEl} className="relative flex h-full min-h-0 flex-col"
       onKeyDown={(e) => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "f") { e.preventDefault(); appCommand("find"); } }}>

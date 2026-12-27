@@ -1,10 +1,11 @@
 "use client";
 // 봇 홈 오른쪽 칸 [파일](#1418 H7) — 봇 폴더 목록(깊이 3) → 누르면 칸 안에서 읽기(마크다운은 그려서, 그 밖은 글자 그대로).
 // 읽기만 — 고치기는 [Finder에서 열기]로 편집기에서(봇이 쓰는 파일을 앱이 같이 고치면 엉킴). 비밀처럼 보이는 줄은 서버가 가려서 줌.
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { IconChevronLeft, IconFile, IconFolder, IconFolderOpen } from "@tabler/icons-react";
 import { Markdown, useT, useToast } from "@mustard/core";
 import { fmtDateTime } from "@/lib/relTime";
+import { Pending, readJson, useRead } from "./botRead";
 
 type Entry = { path: string; dir: boolean; size: number; mtime: number };
 type Opened = { path: string; text?: string; tooBig?: boolean; binary?: boolean; size: number; mtime?: number };
@@ -13,27 +14,12 @@ const kb = (n: number) => (n < 1024 ? `${n} B` : `${(n / 1024).toFixed(n < 10_24
 export default function BotFiles({ botId, home, active }: { botId: string; home: string; active: boolean }) {
   const t = useT();
   const toast = useToast();
-  const [entries, setEntries] = useState<Entry[] | null>(null);
-  const [more, setMore] = useState(false);
-  const [error, setError] = useState(false);
+  const { data, error, reload: load } = useRead<{ entries: Entry[]; more: boolean }>(`/api/crew/bots/files?bot=${encodeURIComponent(botId)}`, (j) => ({ entries: j.entries, more: !!j.more }), { active });
   const [open, setOpen] = useState<Opened | null>(null);
-  const seq = useRef(0), viewSeq = useRef(0); // 목록·읽기 따로(목록을 다시 읽어도 연 파일 응답을 버리지 않게, 리뷰)
-  const load = useCallback(() => {
-    const n = ++seq.current;
-    fetch(`/api/crew/bots/files?bot=${encodeURIComponent(botId)}`).then((r) => r.json()).then((j) => {
-      if (n !== seq.current) return;
-      if (!j?.ok) throw new Error(j?.error);
-      setEntries(j.entries); setMore(!!j.more); setError(false);
-    }).catch(() => { if (n === seq.current) setError(true); });
-  }, [botId]);
-  useEffect(() => { if (active) load(); }, [active, load]);
+  const viewSeq = useRef(0); // 목록·읽기 따로(목록을 다시 읽어도 연 파일 응답을 버리지 않게, 리뷰)
   const view = (path: string) => {
     const n = ++viewSeq.current;
-    fetch(`/api/crew/bots/files?bot=${encodeURIComponent(botId)}&path=${encodeURIComponent(path)}`).then((r) => r.json()).then((j) => {
-      if (n !== viewSeq.current) return;
-      if (!j?.ok) throw new Error(j?.error);
-      setOpen(j);
-    }).catch(() => { if (n === viewSeq.current) toast(t("bots.files.readFailed"), "error"); });
+    readJson(`/api/crew/bots/files?bot=${encodeURIComponent(botId)}&path=${encodeURIComponent(path)}`).then((j) => { if (n === viewSeq.current) setOpen(j); }).catch(() => { if (n === viewSeq.current) toast(t("bots.files.readFailed"), "error"); });
   };
   const canOpen = typeof window !== "undefined" && !!window.nunopiDesktop?.openIn;
   const reveal = (path?: string) => void window.nunopiDesktop?.openIn?.("finder", path ? `${home}/${path}` : home).then((r) => { if (!r?.ok) toast(t("openIn.failed", { app: "Finder" }), "error"); }, () => toast(t("openIn.failed", { app: "Finder" }), "error"));
@@ -55,7 +41,8 @@ export default function BotFiles({ botId, home, active }: { botId: string; home:
       </div>
     </div>
   );
-  if (!entries) return error ? <p className="px-4 py-5 text-[12.5px] text-zinc-400 dark:text-zinc-500">{t("bots.files.loadFailed")}</p> : null;
+  if (!data) return <Pending error={error} text={t("bots.files.loadFailed")} onRetry={load} />;
+  const { entries, more } = data;
   return (
     <div className="nunopi-scroll flex min-h-0 flex-1 flex-col overflow-y-auto px-2 py-2">
       {canOpen && <button type="button" onClick={() => reveal()} className={`${btn} mb-1 inline-flex items-center gap-1 self-start`}><IconFolderOpen size={13} stroke={2} aria-hidden /> {t("bots.files.revealFolder")}</button>}

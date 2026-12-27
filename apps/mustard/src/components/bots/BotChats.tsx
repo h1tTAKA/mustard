@@ -2,10 +2,11 @@
 // 봇 홈 오른쪽 칸 [대화](#1418 H7) — 봇 폴더의 대화 전부: 지금 Home Chat · 지난 대화 · 레포 대화(#1420) · 받은 요청(↪, #1424) · 자동화 실행(⏱) · 둘러보기(🔭).
 // 누르면 가운데에서 엶(지금 Home Chat이면 Home Chat으로, 나머지는 자동화 탭의 [대화]와 같은 보기). 새 대화는 채팅에서 /new.
 // 보이는 동안 몇 초마다 다시 읽음(답하는 중 표시가 바뀜). 좁은 폭(w-72) 기준. 검색 2글자 이상이면 대화 글까지(#1436, 찾은 곳 한 줄).
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { IconSearch } from "@tabler/icons-react";
 import { useT } from "@mustard/core";
 import { fmtDateTime } from "@/lib/relTime";
+import { Pending, readJson, useRead } from "./botRead";
 
 type Chat = { id: string; title: string; updatedAt: number; busy: boolean; archived: boolean; count: number; origin?: "automation" | "look" | "repo" | "request" | "slack"; cwd?: string };
 const POLL_MS = 5_000, SHOW = 30;
@@ -15,38 +16,23 @@ const groupOf = (c: Chat): Group => (c.origin === "repo" ? (c.archived ? "past" 
 
 export default function BotChats({ home, active, current, onOpen }: { home: string; active: boolean; current: string | null; onOpen: (id: string, isHome: boolean) => void }) {
   const t = useT();
-  const [chats, setChats] = useState<Chat[] | null>(null);
-  const [error, setError] = useState(false);
+  const { data: chats, error, reload } = useRead<Chat[]>(`/api/chat/sessions?root=${encodeURIComponent(home)}&history=1`, (j) => j.chats, { active, every: POLL_MS });
   const [q, setQ] = useState("");
   const [more, setMore] = useState<Record<Group, boolean>>({ now: false, past: false, repo: false, request: false, automation: false, look: false });
-  const seq = useRef(0), qSeq = useRef(0);
+  const qSeq = useRef(0);
   const [found, setFound] = useState<{ q: string; chats: Chat[]; snippets: Record<string, string> } | null>(null); // #1436 본문 검색 결과(그 검색어 것만 씀)
   useEffect(() => {
     const needle = q.trim();
     if (needle.length < 2) return; // 1글자는 제목만(아래)
     const n = ++qSeq.current;
     const id = setTimeout(() => {
-      fetch(`/api/chat/sessions?root=${encodeURIComponent(home)}&q=${encodeURIComponent(needle)}`).then((r) => r.json())
+      readJson(`/api/chat/sessions?root=${encodeURIComponent(home)}&q=${encodeURIComponent(needle)}`)
         .then((j) => { if (n === qSeq.current && j?.ok) setFound({ q: needle, chats: j.chats, snippets: j.snippets ?? {} }); }).catch(() => {});
     }, 175);
     return () => clearTimeout(id);
   }, [q, home]);
-  const load = useCallback(() => {
-    const n = ++seq.current;
-    fetch(`/api/chat/sessions?root=${encodeURIComponent(home)}&history=1`).then((r) => r.json()).then((j) => {
-      if (n !== seq.current) return; // 늦게 온 옛 응답은 버림
-      if (!j?.ok) throw new Error(j?.error);
-      setChats(j.chats); setError(false);
-    }).catch(() => { if (n === seq.current) setError(true); });
-  }, [home]);
-  useEffect(() => {
-    if (!active) return;
-    load();
-    const id = setInterval(() => { if (document.visibilityState === "visible") load(); }, POLL_MS);
-    return () => clearInterval(id);
-  }, [active, load]);
 
-  if (!chats) return error ? <p className="px-4 py-5 text-[12.5px] text-zinc-400 dark:text-zinc-500">{t("bots.chats.loadFailed")}</p> : null;
+  if (!chats) return <Pending error={error} text={t("bots.chats.loadFailed")} onRetry={reload} />;
   const needle = q.trim().toLowerCase();
   const deep = needle.length >= 2 && found?.q.toLowerCase() === needle ? found : null; // 2글자 이상이면 서버 본문 검색 결과
   // 본문 검색 결과도 몇 초마다 다시 읽는 목록에서 골라 씀(답하는 중·시각·닫힘이 낡지 않게, 리뷰). 목록에 없는 것(빈 대화)만 검색 결과 그대로.
