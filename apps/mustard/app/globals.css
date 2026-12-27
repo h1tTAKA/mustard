@@ -67,6 +67,11 @@
   /* Mustard 리브랜딩(#792) — 워크스페이스 셸 크롬 전용 액센트. 전역 blue-*는 nunopi·비워크스페이스가
      계속 쓰므로 건드리지 않고, 셸 컴포넌트에서만 mustard-* 유틸(bg/text/ring/border)을 쓴다.
      오프블랙 대비 AA(500 on near-black ≈ 7:1). 텍스트로 밝게 쓸 땐 400. */
+  /* 50·200·300·800은 안 정해 두면 그 클래스가 아예 안 생겨 밝은 테마 색이 그대로 나옴(어두운 테마 강조 글자가 갈색이던 것, #1492) */
+  --color-mustard-50: #fdf8e7;
+  --color-mustard-200: #f5dc94;
+  --color-mustard-300: #efcb66; /* 어두운 테마 강조 글자 */
+  --color-mustard-800: #5c440a;
   --color-mustard-400: #e8b93a; /* hover·밝은 텍스트 */
   --color-mustard-500: #d4a017; /* 브랜드 액센트(활성·포커스·주요 버튼) */
   --color-mustard-600: #a67c11; /* active */
