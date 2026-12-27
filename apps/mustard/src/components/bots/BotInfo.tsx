@@ -11,6 +11,7 @@ import BotConnections from "./BotConnections";
 import BotSkills from "./BotSkills";
 import { botDesc, type Bot } from "./useBots";
 
+const LINE = "border-t border-zinc-200 dark:border-zinc-800"; // 구역 나눔(#1492)
 export default function BotInfo({ bot, onDelete, onExport, muted, onMute }: { bot: Bot; onDelete: () => void; onExport?: () => void; muted?: boolean; onMute?: () => void }) {
   const t = useT();
   const toast = useToast();
@@ -49,22 +50,26 @@ export default function BotInfo({ bot, onDelete, onExport, muted, onMute }: { bo
           </div>
         )}
         {row(t("bots.info.createdLabel"), fmtDateTime(new Date(bot.createdAt).toISOString()))}
+        <div className={LINE} aria-hidden />{/* 봇이 배우고 스스로 하는 일 */}
         {row(t("bots.skills.title"), <BotSkills key={bot.id} botId={bot.id} />)}
         {row(t("bots.tidy.title"), <BotTidy key={bot.id} botId={bot.id} />)}
         {row(t("bots.look.title"), <BotLook key={bot.id} botId={bot.id} />)}
+        <div className={LINE} aria-hidden />
         {row(t("bots.conn.title"), <BotConnections provider={PROVIDER_LABEL[bot.provider] ?? bot.provider} botId={bot.id} />)}
       </dl>
-      <div className="flex-1" />
+      <div className={LINE} aria-hidden />
+      <div className="-ml-2.5 -mt-3 flex flex-wrap gap-1">
       {onExport && ( /* #1422 봇 파일로 내보내기 */
         <button type="button" onClick={onExport}
-          className="inline-flex items-center justify-center gap-1.5 self-start rounded-lg px-2.5 py-1.5 text-[12px] font-medium text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-800 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-200">
+          className="inline-flex items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[12px] font-medium text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-800 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-200">
           <IconFileExport size={14} stroke={2} aria-hidden /> {t("bots.pack.export")}
         </button>
       )}
       <button type="button" onClick={onDelete}
-        className="inline-flex items-center justify-center gap-1.5 self-start rounded-lg px-2.5 py-1.5 text-[12px] font-medium text-zinc-500 transition hover:bg-rose-500/10 hover:text-rose-600 dark:text-zinc-400 dark:hover:text-rose-400">
+        className="inline-flex items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[12px] font-medium text-zinc-500 transition hover:bg-rose-500/10 hover:text-rose-600 dark:text-zinc-400 dark:hover:text-rose-400">
         <IconTrash size={14} stroke={2} aria-hidden /> {t("bots.delete")}
       </button>
+      </div>
     </div>
   );
 }
