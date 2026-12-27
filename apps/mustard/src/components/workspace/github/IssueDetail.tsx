@@ -1,7 +1,8 @@
 "use client";
 // GitHub 패널 이슈 상세(#813) — gh issue view(브릿지 #810) → 본문·코멘트(Markdown 재사용).
 import { useEffect, useRef, useState } from "react";
-import { IconLoader2, IconGitFork, IconAlertTriangle, IconArrowLeft, IconExternalLink, IconPencil, IconCircleCheck, IconCircleDot } from "@tabler/icons-react";
+import { IconLoader2, IconGitFork, IconAlertTriangle, IconArrowLeft, IconExternalLink, IconPencil, IconCircleCheck, IconCircleDot, IconRobot } from "@tabler/icons-react";
+import HandToBot from "@/components/workspace/HandToBot";
 import { useT } from "@mustard/core";
 import { useConfirm } from "@mustard/core";
 import { Markdown } from "@mustard/core";
@@ -35,6 +36,7 @@ export default function IssueDetail({ root, number, reloadKey, host = "github", 
   const [bodyDraft, setBodyDraft] = useState("");
   const bodyRef = useRef<HTMLTextAreaElement>(null);
   const [actBusy, setActBusy] = useState(false);
+  const [hand, setHand] = useState<{ x: number; y: number } | null>(null); // 봇에게 넘기기
   const [actErr, setActErr] = useState<string | null>(null);
   const confirm = useConfirm();
   const runAct = async (fn: () => Promise<{ ok: boolean; detail?: string } | undefined>) => {
@@ -136,6 +138,8 @@ export default function IssueDetail({ root, number, reloadKey, host = "github", 
             {host === "github" && (
             <div className="flex flex-wrap items-center gap-1.5">
               {d.state.toUpperCase() === "OPEN" && <button type="button" onClick={() => openNewWorkspace(root, { kind: "issue", number })} title={t("newWs.fromIssueTitle")} className="inline-flex items-center gap-1 rounded-md border border-zinc-200 px-2 py-1 text-[11px] font-medium text-zinc-600 transition hover:bg-zinc-100 disabled:opacity-40 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"><IconGitFork size={13} stroke={2} className="text-zinc-400" aria-hidden />{t("newWs.fromIssueBtn")}</button>} {/* #1170 이 이슈로 새 worktree 작업공간 */}
+              {host === "github" && <button type="button" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setHand({ x: r.left, y: r.bottom + 4 }); }} className="inline-flex items-center gap-1 rounded-md border border-zinc-200 px-2 py-1 text-[11px] font-medium text-zinc-600 transition hover:bg-zinc-100 disabled:opacity-40 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"><IconRobot size={13} stroke={2} className="text-zinc-400" aria-hidden />{t("handToBot.menu")}</button>}
+              {hand && <HandToBot root={root} item={{ kind: "issue", number, title: d.title || "" }} pos={hand} onClose={() => setHand(null)} />} {/* #1492 */}
               {d.state.toUpperCase() === "OPEN"
                 ? <button type="button" onClick={() => void confirmState("close", t("github.close"), <IconCircleCheck size={15} stroke={2} aria-hidden />)} disabled={actBusy} className="inline-flex items-center gap-1 rounded-md border border-zinc-200 px-2 py-1 text-[11px] font-medium text-zinc-600 transition hover:bg-zinc-100 disabled:opacity-40 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800">{actBusy ? <IconLoader2 size={13} className="animate-spin" aria-hidden /> : <IconCircleCheck size={13} stroke={2} className="text-purple-500" aria-hidden />}{t("github.close")}</button>
                 : <button type="button" onClick={() => void confirmState("reopen", t("github.reopen"), <IconCircleDot size={15} stroke={2} aria-hidden />)} disabled={actBusy} className="inline-flex items-center gap-1 rounded-md border border-zinc-200 px-2 py-1 text-[11px] font-medium text-zinc-600 transition hover:bg-zinc-100 disabled:opacity-40 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800">{actBusy ? <IconLoader2 size={13} className="animate-spin" aria-hidden /> : <IconCircleDot size={13} stroke={2} className="text-emerald-500" aria-hidden />}{t("github.reopen")}</button>}

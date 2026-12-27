@@ -18,6 +18,7 @@ export default function ChatSettingsSection() {
   const mode = useSetting<"default" | "full">(CHATKEYS.newChatMode, CHAT_DEFAULTS.newChatMode);
   const queue = useSetting<boolean>(CHATKEYS.queueWhileBusy, CHAT_DEFAULTS.queueWhileBusy);
   const scroll = useSetting<boolean>(CHATKEYS.scrollOnSend, CHAT_DEFAULTS.scrollOnSend);
+  const sendKey = useSetting<"enter" | "mod">(CHATKEYS.sendKey, CHAT_DEFAULTS.sendKey);
   return (
     <section id="set-chat" className="scroll-mt-4 space-y-4 rounded-2xl border border-zinc-200 p-4 dark:border-zinc-800">
       <p className="text-sm text-zinc-600 dark:text-zinc-400">{t("chatSet.desc")}</p>
@@ -27,7 +28,10 @@ export default function ChatSettingsSection() {
       <SettingRow title={t("chatSet.newChatMode")} desc={t("chatSet.newChatModeDesc")}>
         <Segmented options={["default", "full"] as const} value={mode} label={t("chatSet.newChatMode")} render={(o) => (o === "full" ? "Full access" : "Default")} onChange={(o) => setSetting(CHATKEYS.newChatMode, o)} />
       </SettingRow>
-      <SettingRow title={t("chatSet.queue")} desc={t("chatSet.queueDesc")}>
+      <SettingRow title={t("chatSet.sendKey")} desc={t("chatSet.sendKeyDesc")}>
+        <Segmented options={["enter", "mod"] as const} value={sendKey} label={t("chatSet.sendKey")} render={(o) => (o === "mod" ? "⌘ Enter" : "Enter")} onChange={(o) => setSetting(CHATKEYS.sendKey, o)} />
+      </SettingRow>
+      <SettingRow title={t("chatSet.queue")} desc={t("chatSet.queueDesc", { k: sendKey === "mod" ? "⌘⇧Enter" : "⌘Enter" })}>
         <Switch on={queue} label={t("chatSet.queue")} onChange={(v) => setSetting(CHATKEYS.queueWhileBusy, v)} />
       </SettingRow>
       <SettingRow title={t("chatSet.scroll")} desc={t("chatSet.scrollDesc")}>

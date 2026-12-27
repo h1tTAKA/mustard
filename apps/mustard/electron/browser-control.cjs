@@ -83,6 +83,7 @@ function createBrowserControl(deps) {
   const wired = new WeakSet();
   const entries = () => [...registry.values()].filter((e) => deps.getGuest(e.guestId));
 
+  const pages = new Map(); // guestId → 마지막 페이지 문제("HTTP 404" 등, 없으면 "")
   function register(guest, { repo, visible }) {
     const id = guest.id;
     registry.set(id, { guestId: id, repo: String(repo || ""), visible: visible ? 1 : 0, at: Date.now() });
@@ -95,8 +96,9 @@ function createBrowserControl(deps) {
       buf.push({ level: levelOf(d.level), message: String(d.message).slice(0, 2000), source: d.sourceId || "", line: d.lineNumber || 0, at: Date.now() });
       if (buf.length > 200) buf.splice(0, buf.length - 200);
     });
-    guest.on("did-navigate", () => { const e = registry.get(id); if (e) e.at = Date.now(); });
-    guest.once("destroyed", () => { registry.delete(id); consoles.delete(id); });
+    guest.on("did-navigate", (_ev, _url, code) => { const e = registry.get(id); if (e) e.at = Date.now(); pages.set(id, code >= 400 ? `HTTP ${code}` : ""); });
+    guest.on("did-fail-load", (_ev, code, desc, _url, isMain) => { if (isMain && code !== -3) pages.set(id, `could not load: ${desc || code}`); }); // -3 = 다른 이동으로 끊김(실패 아님)
+    guest.once("destroyed", () => { registry.delete(id); pages.delete(id); consoles.delete(id); });
   }
   function unregister(guestId) { registry.delete(Number(guestId)); }
 
@@ -130,7 +132,7 @@ function createBrowserControl(deps) {
     if (tool === "browser_status") {
       const mine = mineOf(cwd);
       const pick = pickGuest(mine, real(cwd));
-      return text(mine.map((e) => { const g = deps.getGuest(e.guestId); return { tabId: e.guestId, url: g.getURL(), title: g.getTitle(), visible: !!e.visible, defaultTarget: e === pick }; }));
+      return text(mine.map((e) => { const g = deps.getGuest(e.guestId); return { tabId: e.guestId, url: g.getURL(), title: g.getTitle(), ...(pages.get(e.guestId) ? { problem: pages.get(e.guestId) } : {}), visible: !!e.visible, defaultTarget: e === pick }; }));
     }
     if (tool === "browser_new_tab") {
       const url = args.url ? normalizeUrl(args.url) : "about:blank";
@@ -161,7 +163,8 @@ function createBrowserControl(deps) {
         return text(`Opened ${url} in a new in-app browser tab (tabId ${e.guestId}).`);
       }
       await g.loadURL(url).catch(() => {}); // 실패 페이지도 페이지 — 결과는 status/read로
-      return text(`Navigated to ${g.getURL()}`);
+      const bad = pages.get(g.id); // #1492 404·500·연결 실패를 성공으로 알지 않게
+      return text(`Navigated to ${g.getURL()}${bad ? ` — ${bad}` : ""}`);
     }
     const g = target(cwd, args.tabId);
     if (!g) return fail(args.tabId !== undefined && args.tabId !== null && args.tabId !== "" ? "No such tab for this repo (see browser_status for tabIds)." : NONE);

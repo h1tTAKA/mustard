@@ -56,6 +56,7 @@ export default function BotHome({ modeSwitch, active, projects, onOpenProject, a
   const [exporting, setExporting] = useState<string | null>(null), [importing, setImporting] = useState(false); // #1422 봇 파일 창(내보낼 봇 id)
   // #1488 목록·머리줄이 같이 쓰는 메뉴
   const [pinned, setPinned] = useState<string[]>(() => { try { const v = JSON.parse(localStorage.getItem(PIN_KEY) || "[]"); return Array.isArray(v) ? v.filter((x) => typeof x === "string") : []; } catch { return []; } });
+  const [fresh, setFresh] = useState(0); // 새 대화 누른 횟수
   const [renaming, setRenaming] = useState<string | null>(null);
   const [headMenu, setHeadMenu] = useState<MenuAt | null>(null);
   const confirm = useConfirm();
@@ -161,7 +162,7 @@ export default function BotHome({ modeSwitch, active, projects, onOpenProject, a
     groups={groups} selectedGroup={group?.id ?? null} onSelectGroup={setGroupSel} onNewGroup={(bots?.length ?? 0) >= 2 ? () => setNewGroup(true) : undefined} />;
   const center = group && bots ? <BotGroupChat key={group.id} groupId={group.id} bots={bots} /> : bot ? (<>
     {!!bot.paused && <PausedBanner onResume={() => void pause(bot, false)} />}
-    <BotChat key={bot.id} bot={bot} view={view?.botId === bot.id ? view.chatId : null} onCloseView={() => setView(null)} prefill={prefill?.botId === bot.id ? prefill : undefined} onPrefillTaken={() => setPrefill(null)} />{/* #1401 Home Chat */}
+    <BotChat key={bot.id} bot={bot} view={view?.botId === bot.id ? view.chatId : null} onCloseView={() => setView(null)} prefill={prefill?.botId === bot.id ? prefill : undefined} onPrefillTaken={() => setPrefill(null)} fresh={fresh} />{/* #1401 Home Chat */}
   </>) : bots && bots.length === 0 ? (
     // 봇 없음 — 가운데는 조용히 한 줄 + [새 봇](만들기는 창으로)
     <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
@@ -192,7 +193,7 @@ export default function BotHome({ modeSwitch, active, projects, onOpenProject, a
           </div>
         )
         : tab === "auto" ? <BotAutomations key={bot.id} botId={bot.id} active={active} onOpenChat={(chatId) => setView({ botId: bot.id, chatId })} />
-        : tab === "chats" ? <BotChats key={bot.id} home={bot.home} active={active} current={view?.botId === bot.id ? view.chatId : null} onOpen={(chatId, isHome) => setView(isHome ? null : { botId: bot.id, chatId })} />
+        : tab === "chats" ? <BotChats key={bot.id} home={bot.home} active={active} current={view?.botId === bot.id ? view.chatId : null} onOpen={(chatId, isHome) => setView(isHome ? null : { botId: bot.id, chatId })} onNew={() => { setView(null); setFresh((n) => n + 1); }} />
         : tab === "files" ? <BotFiles key={bot.id} botId={bot.id} home={bot.home} active={active} />
         : <BotInfo bot={bot} onDelete={() => void askRemove(bot)} onExport={() => setExporting(bot.id)} muted={!!activity?.muted[bot.id]} onMute={activity ? () => activity.toggleMute(bot.id) : undefined} />}
     </>

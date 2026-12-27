@@ -3,9 +3,9 @@
 // root가 봇 폴더라 레포 채팅 탭과 안 섞이고, 서버는 시작 때 봇 지시문(정체성·기억·규칙)을 덧붙임.
 // Home Chat = 봇 폴더의 열린 대화 중 최근 것. 없으면 봇 설정(실행 AI·모델)으로 하나 만듦. /new = 지금 대화는 기록으로, 새 Home Chat.
 // view = 자동화 탭에서 연 실행 대화(#1406) — Home Chat 대신 보여 주고 [← Home Chat]으로 돌아감(Home Chat 상태는 그대로).
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useRef } from "react";
 import { IconChevronLeft } from "@tabler/icons-react";
-import { getSetting, useT, CHATKEYS, CHAT_DEFAULTS } from "@mustard/core";
+import { getSetting, useConfirm, useT, CHATKEYS, CHAT_DEFAULTS } from "@mustard/core";
 import ChatSession from "@/components/workspace/ChatSession";
 import { PROVIDERS, post, type AppCommand, type Meta } from "@/components/workspace/ChatComposer";
 import BotAvatar from "./BotAvatar";
@@ -32,7 +32,7 @@ const openOnce = (bot: Bot, fresh = false) => {
   return p;
 };
 
-export default function BotChat({ bot, view, onCloseView, prefill, onPrefillTaken }: { bot: Bot; view: string | null; onCloseView: () => void; prefill?: { text: string; seq: number }; onPrefillTaken?: () => void }) {
+export default function BotChat({ bot, view, onCloseView, prefill, onPrefillTaken, fresh = 0 }: { bot: Bot; view: string | null; onCloseView: () => void; prefill?: { text: string; seq: number }; onPrefillTaken?: () => void; fresh?: number }) { // fresh = 늘어날 때마다 새 대화(#1492 [대화] 탭의 +)
   const t = useT();
   const [chat, setChat] = useState<Meta | null>(null);
   const [failed, setFailed] = useState(false);
@@ -46,13 +46,23 @@ export default function BotChat({ bot, view, onCloseView, prefill, onPrefillTake
     return () => { alive = false; };
   }, [bot.home]); // eslint-disable-line react-hooks/exhaustive-deps -- 봇이 바뀔 때만(목록 다시 읽기로 bot 객체가 새로 와도 다시 열지 않음)
 
-  const appCommand = (c: AppCommand) => {
-    if (c !== "new" || !chat) return; // 기록·터미널은 봇 홈에 없음(대화 기록 탭은 H7)
+  const confirm = useConfirm();
+  const appCommand = async (c: AppCommand) => {
+    if (c !== "new" || !chat || !chat.count) return; // 아직 빈 대화면 그게 새 대화.
+    if (chat.busy && !(await confirm({ title: t("bots.chats.new"), message: t("bots.chats.newBusy"), confirmText: t("bots.chats.new") }))) return; // 옛 대화를 닫으면 답하던 일이 끊김(리뷰) // 기록·터미널은 봇 홈에 없음(대화 기록 탭은 H7)
     const old = chat;
     setChat(null);
     // 새로 만든 뒤 옛 대화를 닫음(보관 = 기록에 남음) — 먼저 닫으면 실패했을 때 빈 화면만 남음
     void openOnce(bot, true).then((m) => { if (m) { setChat(m); void post("/api/chat/sessions", { root: bot.home, op: "close", id: old.id }); } else { setChat(old); setFailed(true); } });
   };
+
+  const freshRef = useRef(fresh), cmdRef = useRef(appCommand);
+  useEffect(() => { cmdRef.current = appCommand; });
+  useEffect(() => {
+    if (freshRef.current === fresh) return; // 처음 그릴 때는 만들지 않음
+    freshRef.current = fresh;
+    void cmdRef.current("new");
+  }, [fresh]);
 
   if (view) return <RunChat key={view} bot={bot} id={view} onBack={onCloseView} />;
   if (failed && !chat) return (
@@ -61,7 +71,7 @@ export default function BotChat({ bot, view, onCloseView, prefill, onPrefillTake
   if (!chat) return <Skeleton rows={6} className="mx-auto w-full max-w-xl px-6 py-10" />;
   return (
     <div className="relative min-h-0 flex-1 bg-white dark:bg-[var(--s-pane)]">
-      <ChatSession key={chat.id} root={bot.home} meta={chat} providers={PROVIDERS} onMeta={(m) => setChat((c) => (c && c.id === chat.id ? { ...c, ...m } : c))} onAppCommand={appCommand} prefill={prefill} onPrefillTaken={onPrefillTaken}
+      <ChatSession key={chat.id} root={bot.home} meta={chat} providers={PROVIDERS} onMeta={(m) => setChat((c) => (c && c.id === chat.id ? { ...c, ...m } : c))} onAppCommand={(c) => void appCommand(c)} prefill={prefill} onPrefillTaken={onPrefillTaken}
         place={botName(t, bot)} emptyText={{ title: t("bots.chat.emptyTitle", { name: botName(t, bot) }), sub: botDesc(t, bot) || t("bots.chat.emptySub"), icon: <BotAvatar name={botName(t, bot)} color={bot.color} size={52} /> }} />
     </div>
   );

@@ -1,9 +1,9 @@
 "use client";
 // 봇 홈 오른쪽 칸 [대화](#1418 H7) — 봇 폴더의 대화 전부: 지금 Home Chat · 지난 대화 · 레포 대화(#1420) · 받은 요청(↪, #1424) · 자동화 실행(⏱) · 둘러보기(🔭).
-// 누르면 가운데에서 엶(지금 Home Chat이면 Home Chat으로, 나머지는 자동화 탭의 [대화]와 같은 보기). 새 대화는 채팅에서 /new.
+// 누르면 가운데에서 엶(지금 Home Chat이면 Home Chat으로, 나머지는 자동화 탭의 [대화]와 같은 보기). 새 대화 = 검색 옆 + (#1492) 또는 채팅에서 /new.
 // 보이는 동안 몇 초마다 다시 읽음(답하는 중 표시가 바뀜). 좁은 폭(w-72) 기준. 검색 2글자 이상이면 대화 글까지(#1436, 찾은 곳 한 줄).
 import { useEffect, useRef, useState } from "react";
-import { IconSearch } from "@tabler/icons-react";
+import { IconPlus, IconSearch } from "@tabler/icons-react";
 import { useT } from "@mustard/core";
 import { fmtDateTime } from "@/lib/relTime";
 import { Pending, ReadFailed, readJson, useRead } from "./botRead";
@@ -14,7 +14,7 @@ type Group = "now" | "past" | "repo" | "request" | "automation" | "look";
 const GROUPS: Group[] = ["now", "past", "repo", "request", "automation", "look"]; // request = 다른 봇·터미널이 보낸 요청 대화(#1424)
 const groupOf = (c: Chat): Group => (c.origin === "repo" ? (c.archived ? "past" : "repo") : c.origin === "slack" ? "request" : c.origin ?? (c.archived ? "past" : "now")); // Slack 요청도 받은 요청 묶음 // 닫힌 레포 대화는 지난 대화로(리뷰)
 
-export default function BotChats({ home, active, current, onOpen }: { home: string; active: boolean; current: string | null; onOpen: (id: string, isHome: boolean) => void }) {
+export default function BotChats({ home, active, current, onOpen, onNew }: { home: string; active: boolean; current: string | null; onOpen: (id: string, isHome: boolean) => void; onNew: () => void }) {
   const t = useT();
   const { data: chats, error, reload } = useRead<Chat[]>(`/api/chat/sessions?root=${encodeURIComponent(home)}&history=1`, (j) => j.chats, { active, every: POLL_MS });
   const [q, setQ] = useState("");
@@ -43,11 +43,16 @@ export default function BotChats({ home, active, current, onOpen }: { home: stri
   return (
     <div className="nunopi-scroll flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-2 py-2">
       {error && <ReadFailed text={t("bots.chats.loadFailed")} onRetry={reload} className="px-2 pt-1" />}
-      <label className="relative flex shrink-0 items-center">
+      <div className="flex shrink-0 items-center gap-1">
+      <label className="relative flex min-w-0 flex-1 items-center">
         <IconSearch size={13} stroke={2} className="pointer-events-none absolute left-2 text-zinc-400" aria-hidden />
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("bots.chats.search")} aria-label={t("bots.chats.search")}
           className="h-7 w-full rounded-md border border-black/[.08] bg-transparent pl-7 pr-2 text-[12px] text-zinc-700 placeholder:text-zinc-400 dark:border-white/[.1] dark:text-zinc-200" />
       </label>
+      <button type="button" onClick={onNew} title={t("bots.chats.newDesc")} className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md px-2 text-[12px] font-medium text-zinc-600 transition hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-zinc-50">
+        <IconPlus size={13} stroke={2.2} aria-hidden /> {t("bots.chats.new")}
+      </button>
+      </div>
       {!list.length && <p className="px-2 text-[12.5px] leading-relaxed text-zinc-400 dark:text-zinc-500">{t(needle ? "bots.chats.noMatch" : "bots.chats.empty")}</p>}
       {GROUPS.map((g) => {
         const rows = list.filter((c) => groupOf(c) === g).sort((a, b) => b.updatedAt - a.updatedAt);

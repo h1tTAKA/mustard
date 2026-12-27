@@ -66,18 +66,35 @@ export default function ChatPane({ cwd, modeToggle, initial }: { cwd: string; mo
     return () => window.removeEventListener(CHAT_FOCUS_EVENT, h);
   }, [cwd]);
 
+  const closed = useRef<Meta[]>([]); // #1492 이번에 닫은 채팅(⌘⇧T로 다시 열기)
   const close = async (id: string) => {
     setMenu(null);
+    const c = list.find((x) => x.id === id);
+    if (c?.count) closed.current = [...closed.current.filter((x) => x.id !== id), c]; // 빈 채팅은 되살릴 게 없음
     await post("/api/chat/sessions", { root: cwd, op: "close", id }); // 보관 — 기록 패널에 남음
     dropStash(id);
     setChats((p) => (p ?? []).filter((x) => x.id !== id));
   };
   const patch = (id: string, m: Partial<Meta>) => setChats((p) => (p ?? []).map((x) => (x.id === id ? { ...x, ...m, count: Math.max(x.count, m.count ?? 0) } : x)));
   const open = (c: Meta) => {
+    closed.current = closed.current.filter((x) => x.id !== c.id);
     setHistoryOpen(false);
     if (!list.some((x) => x.id === c.id)) { void post("/api/chat/sessions", { root: cwd, op: "reopen", id: c.id }); setChats((p) => [...(p ?? []), { ...c, archived: false }]); }
     setActiveId(c.id);
   };
+  const paneRef = useRef<HTMLDivElement>(null), openRef = useRef(open);
+  useEffect(() => { openRef.current = open; });
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => {
+      const at = document.activeElement?.closest("[data-chat-pane]"); // 칸이 여럿 보이면 포커스가 있는 칸만, 없으면 먼저 받은 칸 하나만(리뷰)
+      if (e.defaultPrevented || (at && at !== paneRef.current)) return;
+      if (!(e.metaKey || e.ctrlKey) || !e.shiftKey || e.code !== "KeyT" || !paneRef.current?.offsetParent) return; // 보이는 채팅 칸만
+      const c = closed.current.pop();
+      if (c) { e.preventDefault(); openRef.current(c); }
+    };
+    window.addEventListener("keydown", h);
+    return () => window.removeEventListener("keydown", h);
+  }, []);
   // 터미널에서 이어 하기 — 채팅 에이전트를 끄고(두 프로세스가 한 대화를 쓰지 않게) 터미널 모드 새 탭에서 resume
   const handoff = async (id: string) => {
     setMenu(null);
@@ -96,7 +113,7 @@ export default function ChatPane({ cwd, modeToggle, initial }: { cwd: string; mo
   const item = "flex w-full items-center gap-2 px-3 py-1.5 text-left text-[12px] text-zinc-700 transition hover:bg-zinc-100 dark:text-zinc-200 dark:hover:bg-zinc-800";
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div ref={paneRef} data-chat-pane className="flex h-full min-h-0 flex-col">
       <div className="flex shrink-0 items-stretch border-b border-zinc-200 bg-zinc-100/70 pr-[17px] dark:border-zinc-800 dark:bg-[var(--s-bar)]">
         <div className="nunopi-scroll flex min-w-0 flex-1 items-stretch overflow-x-auto">
           {list.map((c) => {
@@ -153,7 +170,7 @@ export default function ChatPane({ cwd, modeToggle, initial }: { cwd: string; mo
         {active && <ChatSession key={active.id} root={cwd} meta={active} providers={providers} onMeta={(m) => patch(active.id, m)} onAppCommand={appCommand} />}
         {historyOpen && <HistoryPanel root={cwd} openIds={new Set(list.map((c) => c.id))} onOpen={open} onClose={() => setHistoryOpen(false)}
           onImported={(c) => { setChats((p) => [...(p ?? []), c]); setActiveId(c.id); setHistoryOpen(false); }}
-          onDeleted={(id) => setChats((p) => (p ?? []).filter((x) => x.id !== id))} confirmDelete={() => confirm({ message: t("achat.confirmDelete") })} />}
+          onDeleted={(id) => { closed.current = closed.current.filter((x) => x.id !== id); setChats((p) => (p ?? []).filter((x) => x.id !== id)); }} confirmDelete={() => confirm({ message: t("achat.confirmDelete") })} />}
       </div>
     </div>
   );
