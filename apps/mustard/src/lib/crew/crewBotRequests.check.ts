@@ -67,4 +67,14 @@ assert.strictEqual(listRequests(c).length, 100, "한 시간 지난 전한 것부
 sendRequest({ to: c, from: { term: "/v" }, kind: "status", text: "later" }, now + 3600_000 + 300);
 ids = listRequests(c).map((r) => r.id);
 assert.ok(ids.includes(run.id) && ids.length === 100, "한 시간 지난 전한 것부터 밀어 100개");
+
+// #1488 멈춘 봇 — 이름으로 불러도 거절, 알림·주인의 그룹 글은 받음, 다시 시작하면 받음
+const p = made("Quiet Bot");
+applyBotOp({ op: "pause", id: p, on: true });
+assert.throws(() => sendRequest({ to: "quiet bot", from: { bot: a }, kind: "question", text: "x" }, now), /paused by its owner/);
+assert.throws(() => sendRequest({ to: p, from: { slack: { key: "C/U", name: "Slack U", channel: "C", thread: "1" } }, kind: "question", text: "x" }, now), /paused by its owner/);
+sendRequest({ to: p, from: { term: "/t" }, kind: "status", text: "fyi" }, now);
+sendRequest({ to: p, from: { group: "g-1" }, kind: "question", text: "주인 글" }, now);
+applyBotOp({ op: "pause", id: p, on: false });
+assert.ok(sendRequest({ to: p, from: { term: "/t" }, kind: "question", text: "x" }, now + 1).status === "running");
 console.log("crewBotRequests OK");

@@ -43,6 +43,7 @@ export function sendRequest(o: { to: unknown; from: { bot?: string; term?: strin
   const target = botRow(to) ?? listBots().find((b) => b.name.toLowerCase() === to.toLowerCase()); // 이름으로 불러도 됨(같은 이름이면 앞의 것)
   if (!target) throw new Error(`no bot ${JSON.stringify(to)} — call bot_list for ids`);
   if (!KINDS.includes(o.kind as Kind)) throw new Error("kind must be question, handoff or status");
+  if (target.paused && o.kind !== "status" && !o.from.group) throw new Error(`${target.name} is paused by its owner — try again later`); // #1488 알림은 실행이 없고, 그룹 글은 주인이 직접 부른 것이라 받음
   const text = typeof o.text === "string" ? o.text.trim() : "";
   if (!text) throw new Error("text is empty");
   if (text.length > TEXT_MAX) throw new Error(`text can be at most ${TEXT_MAX} characters`);

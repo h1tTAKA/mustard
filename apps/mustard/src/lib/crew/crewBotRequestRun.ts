@@ -65,6 +65,7 @@ export function slackQueue(w: Waiting): boolean {
   writeWaiting([...all, w]); return true;
 }
 function slackNext(bot: string, channel: string, thread: string) {
+  if (listBots().find((b) => b.id === bot)?.paused) return; // #1488 멈춘 동안 줄은 그대로 — 다시 시작하면 tick이 이어 보냄
   const all = readWaiting(), k = all.findIndex((x) => x.bot === bot && x.channel === channel && x.thread === thread);
   if (k < 0) return;
   const w = all.splice(k, 1)[0];
@@ -84,7 +85,7 @@ export function tickRequests(bot: Bot, now = Date.now()) {
   try { items = listRequests(bot.id); } catch { return; }
   // 줄은 있는데 그 스레드에 돌고 있는 요청이 없으면(끝나며 넘기기 전에 앱이 꺼짐 등) 여기서 다음을 보냄(리뷰)
   const idle = new Set(readWaiting().filter((w) => w.bot === bot.id && !items.some((r) => r.status === "running" && sameThread(r, w.channel, w.thread))).map((w) => JSON.stringify([w.channel, w.thread])));
-  for (const k of [...idle].slice(0, 3)) { const [ch, th] = JSON.parse(k) as [string, string]; slackNext(bot.id, ch, th); } // 쉬는 스레드마다 하나씩, tick마다 3개까지(한꺼번에 많이 띄우지 않게, 리뷰)
+  if (!bot.paused) for (const k of [...idle].slice(0, 3)) { const [ch, th] = JSON.parse(k) as [string, string]; slackNext(bot.id, ch, th); } // 쉬는 스레드마다 하나씩, tick마다 3개까지(한꺼번에 많이 띄우지 않게, 리뷰)
   for (const r of items) {
     if (r.status !== "running") continue;
     const e = runEnd(botHome(bot.id), r.chatId, r.at, now);

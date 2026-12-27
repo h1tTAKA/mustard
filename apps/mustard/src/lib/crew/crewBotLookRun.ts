@@ -17,7 +17,7 @@ export function tickLook(bot: Bot, now = Date.now()) {
   try { s = readLook(bot.id); } catch { return; }
   const run = s.runs.find((r) => r.status === "running");
   if (run) { watch(bot, s, now); return; }
-  if (g.has(bot.id) || !canLook(bot) || !armed(bot)) return;
+  if (bot.paused || g.has(bot.id) || !canLook(bot) || !armed(bot)) return;
   const due = lookDue(s, now);
   if (due === null) return;
   s.last = due;

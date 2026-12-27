@@ -38,6 +38,7 @@ export async function POST(request: Request): Promise<Response> {
       // 읽기 제한은 Claude 권한 훅(ask)으로만 걸림 — 다른 AI는 도구를 안 묻고 쓸 수 있어 Slack에선 Claude Code 봇만(리뷰)
       const target = listBots().find((x) => x.id === pick.bot);
       if (target && target.provider !== "claude-code") throw new Error("Slack works only with bots that run on Claude Code (so Mustard can keep them read-only)");
+      if (target?.paused) throw new Error(`${target.name || target.id} is paused by its owner right now`); // #1488 돌던 스레드도 줄 세우지 않음(다시 시작할 때 묵은 질문이 쏟아지지 않게, 리뷰)
       startBotScheduler(); // 끝 판정은 스케줄러 tick
       if (slackBusy(pick.bot, channel, thread)) { // #1475 같은 스레드에서 돌고 있으면 줄 세움 — 끝나면 앞 문답과 같이 차례로
         if (!slackQueue({ bot: pick.bot, channel, thread, user, text: pick.text })) throw new Error("too many questions waiting in this thread — wait for the answers");

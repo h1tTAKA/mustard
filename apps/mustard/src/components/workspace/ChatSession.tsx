@@ -4,7 +4,7 @@
 // 도구는 카드 없이 흐린 한 줄(연달으면 한 문장 요약으로 묶음), 진행은 글자 위 빛(mustard-shimmer), 실패만 빨간 배지.
 // 끝난 턴은 '내 말 · N초 동안 작업 › · 마지막 답'으로 접힘(펼치기 가능). 일하는 중 보낸 말은 대기열(쉬면 하나씩 보냄).
 // ⌘F 찾기(CSS 하이라이트), 내 말 hover = 복사·다시 보내기·고쳐 쓰기, 답 hover = 복사, 코드 블록 hover = 복사.
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import BotOfferCard from "@/components/bots/BotOfferCard";
 import { IconX, IconChevronRight, IconChevronDown, IconChevronUp, IconShieldQuestion, IconAlertTriangle, IconCopy, IconRefresh, IconPencil, IconCheck, IconSend, IconMessageCircle, IconTerminal2, IconFileText, IconPencilCode, IconWorld, IconTool, IconServer, IconFolder, IconGitBranch, IconArrowForwardUp, IconClockPlay } from "@tabler/icons-react";
 import { useT, Markdown, useSetting, CHATKEYS, CHAT_DEFAULTS } from "@mustard/core";
@@ -94,9 +94,11 @@ function buildRows(items: ChatItem[], open: Set<string>, unfoldAll: boolean): Ro
   return rows;
 }
 
-export default function ChatSession({ root, meta, providers, onMeta, onAppCommand, prefill, onPrefillTaken, emptyText }: {
+export default function ChatSession({ root, meta, providers, onMeta, onAppCommand, prefill, onPrefillTaken, emptyText, place }: {
   root: string; meta: Meta; providers: typeof PROVIDERS; onMeta: (m: Partial<Meta>) => void; onAppCommand: (c: AppCommand) => void;
-  emptyText?: { title: string; sub: string }; // #1416 빈 채팅 가운데 문구(봇 대화는 실행 AI 이름 대신 봇 이름·설명)
+  emptyText?: { title: string; sub: string; icon?: ReactNode }; // icon = 가운데 그림(봇 아바타, #1488)
+  place?: string; // 아래 줄에 폴더 이름 대신 보일 것(봇 폴더는 bot-xxxx라 알아볼 수 없음, #1488)
+  // #1416 빈 채팅 가운데 문구(봇 대화는 실행 AI 이름 대신 봇 이름·설명)
   prefill?: { text: string; seq: number }; onPrefillTaken?: () => void; // #1414 밖에서 입력창에 넣을 글(봇 제안 [시작]) — 넣으면 바로 비움(다시 그려져도 또 안 들어가게)
 }) {
   const t = useT();
@@ -132,7 +134,7 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
   useEffect(() => { onMetaRef.current = onMeta; });
 
   // 보일 때만 스트림 — 숨은 레포·모드의 채팅까지 연결을 잡으면 브라우저의 서버당 연결 한도(6)가 차서 다른 요청이 안 나감(봇 화면이 빈 채로 멈춤).
-  // 다시 보이면 서버가 처음에 주는 snapshot으로 그대로 복원. 한계: 숨은 동안엔 대기열이 안 보내짐(보이면 이어서). 보이는 채팅마다 연결 하나라 화면을 나눠 채팅 4개를 한꺼번에 보면 한도에 닿음 — 그땐 학습 스트림처럼 하나로 공유(activityHub).
+  // 다시 보이면 서버가 처음에 주는 snapshot으로 그대로 복원. 한계: 숨은 동안엔 대기열이 안 보내짐(보이면 이어서). 보이는 채팅마다 연결 하나라 화면을 나눠 여럿을 한꺼번에 보면 한도에 닿을 수 있음 — 그땐 학습 스트림처럼 하나로 공유(activityHub).
   const [rootEl, setRootEl] = useState<HTMLDivElement | null>(null);
   const [shown, setShown] = useState(false);
   const [stuck, setStuck] = useState(false), [again, setAgain] = useState(0); // #1486 첫 기록이 10초 안에 안 옴 → 빈 칸 대신 다시 시도
@@ -405,7 +407,7 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
         {empty ? (
           // 빈 채팅 — 입력 카드는 늘 아래, 가운데엔 아이콘 원 + 제목 + 부제
           <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
-            <span className="flex size-12 items-center justify-center rounded-full bg-mustard-500/10 text-mustard-600 dark:bg-mustard-400/10 dark:text-mustard-400"><IconMessageCircle size={24} stroke={1.6} aria-hidden /></span>
+            {emptyText?.icon ?? <span className="flex size-12 items-center justify-center rounded-full bg-mustard-500/10 text-mustard-600 dark:bg-mustard-400/10 dark:text-mustard-400"><IconMessageCircle size={24} stroke={1.6} aria-hidden /></span>}
             <p className="text-sm font-medium text-zinc-800 dark:text-zinc-100">{emptyText ? emptyText.title : t("achat.emptyTitle", { agent: P(meta.provider).label })}</p>
             <p className="max-w-sm text-balance text-xs text-zinc-500 dark:text-zinc-400">{emptyText ? emptyText.sub : t("achat.emptySub", { agent: P(meta.provider).label })}</p>
           </div>
@@ -480,7 +482,7 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
         {where && (
           <div className="mt-1 flex h-[22px] min-w-0 items-center gap-3 px-3 text-[11px] text-zinc-500 dark:text-zinc-400">
             {where.host && <button type="button" onClick={() => copy("host", where.host)} title={where.host} className="hidden min-w-0 items-center gap-1 hover:text-zinc-800 sm:flex dark:hover:text-zinc-200"><IconServer size={12} stroke={1.8} className="shrink-0" aria-hidden /><span className="truncate">{copied === "host" ? t("achat.copied") : where.host}</span></button>}
-            <button type="button" onClick={() => copy("folder", root)} title={root} className="flex min-w-0 items-center gap-1 hover:text-zinc-800 dark:hover:text-zinc-200"><IconFolder size={12} stroke={1.8} className="shrink-0" aria-hidden /><span className="truncate">{copied === "folder" ? t("achat.copied") : where.folder}</span><span className="shrink-0 text-zinc-400 dark:text-zinc-500">· {t(where.worktree ? "achat.whereWorktree" : "achat.whereFolder")}</span></button>
+            <button type="button" onClick={() => copy("folder", root)} title={root} className="flex min-w-0 items-center gap-1 hover:text-zinc-800 dark:hover:text-zinc-200"><IconFolder size={12} stroke={1.8} className="shrink-0" aria-hidden /><span className="truncate">{copied === "folder" ? t("achat.copied") : place ?? where.folder}</span><span className="shrink-0 text-zinc-400 dark:text-zinc-500">· {t(where.worktree ? "achat.whereWorktree" : "achat.whereFolder")}</span></button>
             {where.branch && <button type="button" onClick={() => copy("branch", where.branch)} title={where.branch} className="flex min-w-0 items-center gap-1 hover:text-zinc-800 dark:hover:text-zinc-200"><IconGitBranch size={12} stroke={1.8} className="shrink-0" aria-hidden /><span className="truncate font-mono">{copied === "branch" ? t("achat.copied") : where.branch}</span></button>}
           </div>
         )}

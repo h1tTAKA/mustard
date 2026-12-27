@@ -3,8 +3,8 @@
 // 좁은 폭: 본문 폭을 재서 오른쪽 칸(900px 미만) → 왼쪽 칸(560px 미만) 순으로 붙박이에서 빠짐.
 // 빠진 칸은 헤더 토글로 가운데 위에 덮어 열고, 가운데를 누르면 닫힘. 붙박이 칸의 토글은 그냥 접기/펴기.
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { IconPlus, IconLayoutSidebarLeftExpand, IconLayoutSidebarLeftCollapse, IconLayoutSidebarRightExpand, IconLayoutSidebarRightCollapse } from "@tabler/icons-react";
-import { useT, useToast } from "@mustard/core";
+import { IconBell, IconBellOff, IconCopy, IconFileExport, IconMail, IconMailOpened, IconPencil, IconPinned, IconPinnedOff, IconPlayerPause, IconPlayerPlay, IconPlus, IconSettings, IconTrash, IconLayoutSidebarLeftExpand, IconLayoutSidebarLeftCollapse, IconLayoutSidebarRightExpand, IconLayoutSidebarRightCollapse } from "@tabler/icons-react";
+import { useConfirm, useT, useToast } from "@mustard/core";
 import { useFullscreen } from "@mustard/nunopi";
 import type { BotActivity } from "./useBotActivity";
 import BotSidebar, { type BotProject } from "./BotSidebar";
@@ -19,14 +19,18 @@ import BotChats from "./BotChats";
 import BotFiles from "./BotFiles";
 import BotAutomations from "./BotAutomations";
 import BotChat from "./BotChat";
+import BotHead, { BotTitle, PausedBanner } from "./BotHead";
+import BotMenu, { type MenuAt, type MenuItem } from "./BotMenu";
+import { needsOf } from "./botLine";
 import BotDialog, { type BotFields, type CreateResult } from "./BotDialog";
-import { botName, useBots } from "./useBots";
+import { botName, useBots, type Bot } from "./useBots";
 import { readJson, ReadFailed, Skeleton } from "./botRead";
 
 const SEL_KEY = "nunopi:bots-selected";
 const TAB_KEY = "nunopi:bots-right-tab"; // 오른쪽 탭 기억(할 일 | 자동화 | 대화 | 파일 | 정보)
 type Tab = "items" | "auto" | "chats" | "files" | "info";
 export type GroupRow = { id: string; name: string; bots: string[]; reply: "mention" | "all"; updatedAt: number; answering: string[] };
+const PIN_KEY = "nunopi:bots-pinned"; // 위에 고정한 봇 id(고정한 순서, #1488)
 const TABS: Tab[] = ["items", "auto", "chats", "files", "info"];
 // 휴지통 부탁 중인 삭제 폴더 — 삭제 직후 부탁과 "남은 폴더 다시 부탁"이 같은 폴더를 겹쳐 부탁하면 뒤쪽이 실패로 보임(리뷰).
 // 겹치면 진행 중인 부탁을 같이 기다림(새로 안 보냄) → 누가 불러도 진짜 결과를 받음. 데스크톱이 아니면 null.
@@ -49,7 +53,12 @@ export default function BotHome({ modeSwitch, active, projects, onOpenProject, a
   const [picked, setPicked] = useState<string | null>(() => { try { return localStorage.getItem(SEL_KEY); } catch { return null; } });
   const [creating, setCreating] = useState(false); // 새 봇 창 열림
   const [editing, setEditing] = useState<string | null>(null); // 설정 창을 연 봇 id
-  const [pack, setPack] = useState<"export" | "import" | null>(null); // #1422 봇 파일 창
+  const [exporting, setExporting] = useState<string | null>(null), [importing, setImporting] = useState(false); // #1422 봇 파일 창(내보낼 봇 id)
+  // #1488 목록·머리줄이 같이 쓰는 메뉴
+  const [pinned, setPinned] = useState<string[]>(() => { try { const v = JSON.parse(localStorage.getItem(PIN_KEY) || "[]"); return Array.isArray(v) ? v.filter((x) => typeof x === "string") : []; } catch { return []; } });
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const [headMenu, setHeadMenu] = useState<MenuAt | null>(null);
+  const confirm = useConfirm();
   // #1432 그룹 방 — 목록(보일 때 10초마다)·고른 방·만들기 창. 방을 고르면 가운데·오른쪽이 그 방으로, 봇을 고르면 풀림
   const [groups, setGroups] = useState<GroupRow[]>([]);
   const [groupSel, setGroupSel] = useState<string | null>(null);
@@ -100,43 +109,6 @@ export default function BotHome({ modeSwitch, active, projects, onOpenProject, a
   const lookId = active && !group ? bot?.id ?? null : null;
   const look = activity?.look;
   useEffect(() => { look?.(lookId); }, [look, lookId]); // #1470 보고 있는 봇 = 읽음
-  const left = <BotSidebar activity={activity} bots={bots} error={error} selected={group ? null : bot?.id ?? null} onSelect={pick} onNew={openNew} onImport={() => setPack("import")} onRetry={reload} projects={projects} onOpenProject={onOpenProject}
-    groups={groups} selectedGroup={group?.id ?? null} onSelectGroup={setGroupSel} onNewGroup={(bots?.length ?? 0) >= 2 ? () => setNewGroup(true) : undefined} />;
-  const center = group && bots ? <BotGroupChat key={group.id} groupId={group.id} bots={bots} /> : bot ? (
-    <BotChat key={bot.id} bot={bot} view={view?.botId === bot.id ? view.chatId : null} onCloseView={() => setView(null)} prefill={prefill?.botId === bot.id ? prefill : undefined} onPrefillTaken={() => setPrefill(null)} /> // #1401 Home Chat
-) : bots && bots.length === 0 ? (
-    // 봇 없음 — 가운데는 조용히 한 줄 + [새 봇](만들기는 창으로)
-    <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
-      <p className="text-[13px] text-zinc-400 dark:text-zinc-500">{t("bots.noBots")}</p>
-      <button type="button" onClick={openNew}
-        className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-mustard-500 px-3.5 text-[12.5px] font-semibold text-brown-900 transition hover:bg-mustard-400">
-        <IconPlus size={14} stroke={2.2} aria-hidden /> {t("bots.new.title")}
-      </button>
-    </div>
-  ) : error ? <div className="flex flex-1 items-center justify-center p-8"><ReadFailed text={t("bots.loadFailed")} onRetry={reload} className="max-w-sm" /></div>
-    : <Skeleton rows={6} className="mx-auto w-full max-w-xl px-6 py-10" />; // 읽는 중
-  const tabBtn = (v: Tab) => (
-    <button key={v} type="button" role="tab" aria-selected={tab === v} onClick={() => setTab(v)} title={t(`bots.tab.${v}`)}
-      className={`h-7 min-w-0 flex-1 truncate whitespace-nowrap rounded-md px-1 text-[12px] font-medium transition ${tab === v ? "bg-zinc-100 text-zinc-900 dark:bg-zinc-800 dark:text-zinc-50" : "text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200"}`}>
-      {t(`bots.tab.${v}`)}
-    </button>
-  );
-  const right = group && bots ? <BotGroupInfo key={group.id} group={group} bots={bots} onChanged={loadGroups} onDeleted={() => { setGroupSel(null); loadGroups(); }} /> : bot ? (
-    <>
-      <div role="tablist" className="flex shrink-0 items-center gap-1 border-b border-zinc-200 px-2 py-1.5 dark:border-zinc-800">{TABS.map(tabBtn)}</div>
-      {tab === "items"
-        ? (
-          <div className="flex min-h-0 flex-1 flex-col">
-            <BotSuggestions key={`sug-${bot.id}`} botId={bot.id} active={active} onStart={(text) => { setView(null); setPrefill({ botId: bot.id, text, seq: Date.now() }); }} />
-            <BotItems key={`items-${bot.id}`} botId={bot.id} botName={botName(t, bot)} active={active} />
-          </div>
-        )
-        : tab === "auto" ? <BotAutomations key={bot.id} botId={bot.id} active={active} onOpenChat={(chatId) => setView({ botId: bot.id, chatId })} />
-        : tab === "chats" ? <BotChats key={bot.id} home={bot.home} active={active} current={view?.botId === bot.id ? view.chatId : null} onOpen={(chatId, isHome) => setView(isHome ? null : { botId: bot.id, chatId })} />
-        : tab === "files" ? <BotFiles key={bot.id} botId={bot.id} home={bot.home} active={active} />
-        : <BotInfo bot={bot} onDelete={remove} onEdit={() => setEditing(bot.id)} onExport={() => setPack("export")} muted={!!activity?.muted[bot.id]} onMute={activity ? () => activity.toggleMute(bot.id) : undefined} />}
-    </>
-  ) : error ? <BotInfo bot={null} onDelete={remove} onEdit={() => {}} /> : bots ? null : <Skeleton rows={6} className="px-4 py-5" />; // 봇 없음엔 비움
   const fullscreen = useFullscreen(); // 신호등 자리 좌측 패딩(레포 헤더와 같은 규칙)
   const bodyRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(1440);
@@ -161,6 +133,70 @@ export default function BotHome({ modeSwitch, active, projects, onOpenProject, a
   const leftOn = leftDocked ? !leftShut : leftOver, rightOn = rightDocked ? !rightShut : rightOver;
   const toggleLeft = () => (leftDocked ? setLeftShut((v) => !v) : setLeftOver((v) => !v));
   const toggleRight = () => (rightDocked ? setRightShut((v) => !v) : setRightOver((v) => !v));
+  const togglePin = (id: string) => setPinned((p) => { const n = p.includes(id) ? p.filter((x) => x !== id) : [...p, id]; try { localStorage.setItem(PIN_KEY, JSON.stringify(n)); } catch { /* ignore */ } return n; });
+  const pause = async (b: Bot, on: boolean) => { if (typeof (await op({ op: "pause", id: b.id, on })) !== "object") toast(t("bots.pauseFailed"), "error"); activity?.refresh(); };
+  const rename = async (id: string, name: string | null) => { setRenaming(null); if (name && typeof (await op({ op: "update", id, name })) !== "object") toast(t("bots.renameFailed"), "error"); };
+  const askRemove = async (b: Bot) => {
+    if (!(await confirm({ title: botName(t, b), message: t("bots.deleteConfirm"), detail: t("bots.deleteDetail"), confirmText: t("bots.delete"), tone: "danger" }))) return;
+    if ((await remove(b.id)) === "rejected") toast(t("bots.deleteFailed"), "error"); // 응답이 늦음(unknown)은 실패로 단정 안 함 — 다시 읽은 목록이 보여 줌(리뷰)
+  };
+  const copyPath = (b: Bot) => void navigator.clipboard.writeText(b.home).then(() => toast(t("bots.pathCopied"), "success"), () => toast(t("bots.copyFailed"), "error"));
+  const menuFor = (b: Bot): MenuItem[] => {
+    const pin = pinned.includes(b.id), unread = !!activity?.unread(b.id), off = !!activity?.muted[b.id];
+    const I = { size: 14, stroke: 2 };
+    return [
+      { key: "pin", label: t(pin ? "bots.unpin" : "bots.pin"), icon: pin ? <IconPinnedOff {...I} /> : <IconPinned {...I} />, run: () => togglePin(b.id) },
+      ...(activity && b.id !== lookId && activity.act[b.id]?.at ? [{ key: "read", label: t(unread ? "bots.markRead" : "bots.markUnread"), icon: unread ? <IconMailOpened {...I} /> : <IconMail {...I} />, run: () => activity.mark(b.id, unread) }] : []),
+      ...(leftOn ? [{ key: "rename", label: t("bots.rename"), icon: <IconPencil {...I} />, run: () => setRenaming(b.id) }] : []),
+      { key: "settings", gap: true, label: t("bots.settings.title"), icon: <IconSettings {...I} />, run: () => setEditing(b.id) },
+      { key: "pause", label: t(b.paused ? "bots.resume" : "bots.pause"), icon: b.paused ? <IconPlayerPlay {...I} /> : <IconPlayerPause {...I} />, run: () => void pause(b, !b.paused) },
+      ...(activity ? [{ key: "mute", label: t(off ? "bots.notify.unmute" : "bots.notify.mute"), icon: off ? <IconBell {...I} /> : <IconBellOff {...I} />, run: () => activity.toggleMute(b.id) }] : []),
+      { key: "path", gap: true, label: t("bots.copyPath"), icon: <IconCopy {...I} />, run: () => copyPath(b) },
+      { key: "export", label: t("bots.pack.export"), icon: <IconFileExport {...I} />, run: () => setExporting(b.id) },
+      { key: "delete", gap: true, danger: true, label: t("bots.delete"), icon: <IconTrash {...I} />, run: () => void askRemove(b) },
+    ];
+  };
+  const act = bot ? activity?.act[bot.id] : undefined;
+  const left = <BotSidebar pinned={pinned} menuFor={menuFor} renaming={renaming} onRename={(id, n) => void rename(id, n)} activity={activity} bots={bots} error={error} selected={group ? null : bot?.id ?? null} onSelect={pick} onNew={openNew} onImport={() => setImporting(true)} onRetry={reload} projects={projects} onOpenProject={onOpenProject}
+    groups={groups} selectedGroup={group?.id ?? null} onSelectGroup={setGroupSel} onNewGroup={(bots?.length ?? 0) >= 2 ? () => setNewGroup(true) : undefined} />;
+  const center = group && bots ? <BotGroupChat key={group.id} groupId={group.id} bots={bots} /> : bot ? (<>
+    {!!bot.paused && <PausedBanner onResume={() => void pause(bot, false)} />}
+    <BotChat key={bot.id} bot={bot} view={view?.botId === bot.id ? view.chatId : null} onCloseView={() => setView(null)} prefill={prefill?.botId === bot.id ? prefill : undefined} onPrefillTaken={() => setPrefill(null)} />{/* #1401 Home Chat */}
+  </>) : bots && bots.length === 0 ? (
+    // 봇 없음 — 가운데는 조용히 한 줄 + [새 봇](만들기는 창으로)
+    <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
+      <p className="text-[13px] text-zinc-400 dark:text-zinc-500">{t("bots.noBots")}</p>
+      <button type="button" onClick={openNew}
+        className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-mustard-500 px-3.5 text-[12.5px] font-semibold text-brown-900 transition hover:bg-mustard-400">
+        <IconPlus size={14} stroke={2.2} aria-hidden /> {t("bots.new.title")}
+      </button>
+    </div>
+  ) : error ? <div className="flex flex-1 items-center justify-center p-8"><ReadFailed text={t("bots.loadFailed")} onRetry={reload} className="max-w-sm" /></div>
+    : <Skeleton rows={6} className="mx-auto w-full max-w-xl px-6 py-10" />; // 읽는 중
+  const tabBtn = (v: Tab) => (
+    <button key={v} type="button" role="tab" aria-selected={tab === v} onClick={() => setTab(v)} title={t(`bots.tab.${v}`)}
+      className={`flex h-7 min-w-0 flex-auto items-center justify-center gap-1 whitespace-nowrap rounded-md px-1 text-[12px] font-medium transition ${tab === v ? "bg-zinc-100 text-zinc-900 dark:bg-zinc-800 dark:text-zinc-50" : "text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200"}`}>
+      <span className="min-w-0 truncate">{t(`bots.tab.${v}`)}</span>
+      {v === "items" && needsOf(act) > 0 && <span className="flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-amber-500 px-1 text-[10.5px] font-bold tabular-nums text-zinc-950" aria-label={t("bots.needsCount", { n: needsOf(act) })}>{needsOf(act)}</span>}
+    </button>
+  );
+  const right = group && bots ? <BotGroupInfo key={group.id} group={group} bots={bots} onChanged={loadGroups} onDeleted={() => { setGroupSel(null); loadGroups(); }} /> : bot ? (
+    <>
+      <BotHead name={botName(t, bot)} color={bot.color} act={act} onEdit={() => setEditing(bot.id)} onMenu={setHeadMenu} />
+      <div role="tablist" className="flex shrink-0 items-center gap-1 border-b border-zinc-200 px-2 py-1.5 dark:border-zinc-800">{TABS.map(tabBtn)}</div>
+      {tab === "items"
+        ? (
+          <div className="flex min-h-0 flex-1 flex-col">
+            <BotSuggestions key={`sug-${bot.id}`} botId={bot.id} active={active} onStart={(text) => { setView(null); setPrefill({ botId: bot.id, text, seq: Date.now() }); }} />
+            <BotItems key={`items-${bot.id}`} botId={bot.id} botName={botName(t, bot)} active={active} />
+          </div>
+        )
+        : tab === "auto" ? <BotAutomations key={bot.id} botId={bot.id} active={active} onOpenChat={(chatId) => setView({ botId: bot.id, chatId })} />
+        : tab === "chats" ? <BotChats key={bot.id} home={bot.home} active={active} current={view?.botId === bot.id ? view.chatId : null} onOpen={(chatId, isHome) => setView(isHome ? null : { botId: bot.id, chatId })} />
+        : tab === "files" ? <BotFiles key={bot.id} botId={bot.id} home={bot.home} active={active} />
+        : <BotInfo bot={bot} onDelete={() => void askRemove(bot)} onExport={() => setExporting(bot.id)} muted={!!activity?.muted[bot.id]} onMute={activity ? () => activity.toggleMute(bot.id) : undefined} />}
+    </>
+  ) : error ? <ReadFailed text={t("bots.loadFailed")} onRetry={reload} /> : bots ? null : <Skeleton rows={6} className="px-4 py-5" />; // 봇 없음엔 비움
   const over = "absolute inset-y-0 z-20 shadow-lg";
   // 덮어 연 칸은 Esc로 닫힘(리뷰)
   useEffect(() => {
@@ -176,7 +212,9 @@ export default function BotHome({ modeSwitch, active, projects, onOpenProject, a
         <button type="button" onClick={toggleLeft} aria-pressed={leftOn} title={t("bots.leftPanel")} aria-label={t("bots.leftPanel")} className={TOGGLE}>
           {leftOn ? <IconLayoutSidebarLeftCollapse size={18} stroke={2} aria-hidden /> : <IconLayoutSidebarLeftExpand size={18} stroke={2} aria-hidden />}
         </button>
-        <div className="flex-1" />
+        <div className="flex min-w-0 flex-1 items-center">
+          {!rightOn && !group && bot && <BotTitle name={botName(t, bot)} color={bot.color} act={act} />}
+        </div>
         <button type="button" onClick={toggleRight} aria-pressed={rightOn} title={t("bots.rightPanel")} aria-label={t("bots.rightPanel")} className={TOGGLE}>
           {rightOn ? <IconLayoutSidebarRightCollapse size={18} stroke={2} aria-hidden /> : <IconLayoutSidebarRightExpand size={18} stroke={2} aria-hidden />}
         </button>
@@ -189,15 +227,16 @@ export default function BotHome({ modeSwitch, active, projects, onOpenProject, a
         )}
         <main className="flex min-w-0 flex-1 flex-col" onPointerDown={() => { setLeftOver(false); setRightOver(false); }}>{center}</main>
         {rightOn && (
-          <aside className={`flex w-72 shrink-0 flex-col border-l border-zinc-200 bg-white dark:border-zinc-800 dark:bg-[var(--s-pane)] ${rightDocked ? "" : `${over} right-0`}`}>
+          <aside className={`flex w-80 shrink-0 flex-col border-l border-zinc-200 bg-white dark:border-zinc-800 dark:bg-[var(--s-pane)] ${rightDocked ? "" : `${over} right-0`}`}>
             {right}
           </aside>
         )}
       </div>
       {creating && <BotDialog onClose={() => setCreating(false)} submit={create} />}
       {newGroup && bots && <BotGroupDialog bots={bots} onClose={() => setNewGroup(false)} onCreated={(id) => { setNewGroup(false); loadGroups(); setGroupSel(id); }} />}
-      {pack === "export" && bot && <BotExportDialog bot={bot} name={botName(t, bot)} onClose={() => setPack(null)} />}
-      {pack === "import" && <BotImportDialog onClose={() => setPack(null)} onCreated={(id) => { setPack(null); reload(); pick(id); }} />}
+      {(() => { const b = exporting ? bots?.find((x) => x.id === exporting) : undefined; return b && <BotExportDialog bot={b} name={botName(t, b)} onClose={() => setExporting(null)} />; })()}
+      {headMenu && bot && <BotMenu at={headMenu} label={botName(t, bot)} items={menuFor(bot)} onClose={() => setHeadMenu(null)} />}
+      {importing && <BotImportDialog onClose={() => setImporting(false)} onCreated={(id) => { setImporting(false); reload(); pick(id); }} />}
       {(() => { const eb = editing ? bots?.find((b) => b.id === editing) : undefined; // 설정 중 봇이 사라지면(다른 창 삭제) 창도 닫힘
         return eb && <BotDialog key={eb.id} bot={eb} nameHint={botName(t, eb)} onClose={() => setEditing(null)} submit={(f) => save(eb.id, f)} />; })()}
     </div>
