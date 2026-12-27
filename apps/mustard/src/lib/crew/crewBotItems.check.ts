@@ -80,6 +80,10 @@ assert.strictEqual(applyItemOp(bot, { op: "comment", n: 4, text: "ok" }, "owner"
   applyItemOp(bot, { op: "snooze", n: z.n, until: 9000 }, "owner", 2800);
   applyItemOp(bot, { op: "snooze", n: z.n, until: null }, "owner", 2900);
   assert.strictEqual(at().snoozedUntil, undefined);
+  for (let i = 0; i < 510; i++) applyItemOp(bot, { op: "comment", n: z.n, text: `c${i}` }, "owner", 3000 + i);
+  applyItemOp(bot, { op: "snooze", n: z.n, until: 90_000 }, "owner", 4000);
+  applyItemOp(bot, { op: "comment", n: z.n, text: "news" }, "bot", 4100);
+  assert.ok(!snoozed(at(), 4200), "활동이 가득 차 잘려도 풀림(리뷰)");
 }
 writeFileSync(join(botHome(bot), "items.json"), "{broken");
 assert.throws(() => applyItemOp(bot, { op: "add", title: "x" }, "bot"), /unreadable/);
