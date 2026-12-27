@@ -202,6 +202,7 @@ export default function BotHome({ modeSwitch, active, projects, onOpenProject, a
         : <BotInfo bot={bot} onDelete={() => void askRemove(bot)} onExport={() => setExporting(bot.id)} muted={!!activity?.muted[bot.id]} onMute={activity ? () => activity.toggleMute(bot.id) : undefined} />}
     </>
   ) : bots || error ? null : <Skeleton rows={6} className="px-4 py-5" />; // 봇이 없거나 못 읽었으면 칸을 안 그림(가운데가 말함)
+  const rightShown = rightOn && !!right; // 열 것이 없으면(봇 없음·못 읽음) 닫힌 것으로 보이고 토글도 꺼짐(리뷰)
   const over = "absolute inset-y-0 z-20 shadow-lg";
   // 덮어 연 칸은 Esc로 닫힘(리뷰)
   useEffect(() => {
@@ -218,11 +219,11 @@ export default function BotHome({ modeSwitch, active, projects, onOpenProject, a
           {leftOn ? <IconLayoutSidebarLeftCollapse size={18} stroke={2} aria-hidden /> : <IconLayoutSidebarLeftExpand size={18} stroke={2} aria-hidden />}
         </button>
         <div className="flex min-w-0 flex-1 items-center">
-          {!rightOn && group && <span className="min-w-0 truncate pl-1 text-[13px] font-semibold text-zinc-800 dark:text-zinc-100">{group.name}</span>}
-          {!rightOn && !group && bot && <BotTitle name={botName(t, bot)} color={bot.color} act={act} />}
+          {!rightShown && group && <span className="min-w-0 truncate pl-1 text-[13px] font-semibold text-zinc-800 dark:text-zinc-100">{group.name}</span>}
+          {!rightShown && !group && bot && <BotTitle name={botName(t, bot)} color={bot.color} act={act} />}
         </div>
-        <button type="button" onClick={toggleRight} aria-pressed={rightOn} title={t("bots.rightPanel")} aria-label={t("bots.rightPanel")} className={TOGGLE}>
-          {rightOn ? <IconLayoutSidebarRightCollapse size={18} stroke={2} aria-hidden /> : <IconLayoutSidebarRightExpand size={18} stroke={2} aria-hidden />}
+        <button type="button" onClick={toggleRight} disabled={!right} aria-pressed={rightShown} title={t("bots.rightPanel")} aria-label={t("bots.rightPanel")} className={`${TOGGLE} disabled:pointer-events-none disabled:opacity-40`}>
+          {rightShown ? <IconLayoutSidebarRightCollapse size={18} stroke={2} aria-hidden /> : <IconLayoutSidebarRightExpand size={18} stroke={2} aria-hidden />}
         </button>
       </header>
       <div ref={bodyRef} className="relative flex min-h-0 flex-1">
@@ -232,7 +233,7 @@ export default function BotHome({ modeSwitch, active, projects, onOpenProject, a
           </aside>
         )}
         <main className="flex min-w-0 flex-1 flex-col bg-white dark:bg-[var(--s-pane)]" onPointerDown={() => { setLeftOver(false); setRightOver(false); }}>{center}</main>
-        {rightOn && right && (
+        {rightShown && (
           <aside className={`flex w-80 shrink-0 flex-col border-l border-zinc-200 bg-white dark:border-zinc-800 dark:bg-[var(--s-pane)] ${rightDocked ? "" : `${over} right-0`}`}>
             {right}
           </aside>
