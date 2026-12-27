@@ -128,6 +128,17 @@ assert.ok(readdirSync(crew).some((f) => f.startsWith("roles.json.bad-")), "깨�
 writeFileSync(join(crew, "roles.json"), JSON.stringify({ overrides: {}, custom: [null, { id: "ok-role", name: "Ok" }] }));
 assert.doesNotThrow(() => listBots(), "custom 안의 null 칸은 버림");
 
+// #1488 멈춤 — 멈춘 때를 남기고(두 번 눌러도 처음 때), 이름을 바꿔도 남고, 다시 시작하면 지움
+{
+  const id = applyBotOp({ op: "create", name: "Pause Me", mission: "m" }).find((b) => b.name === "Pause Me")!.id, me = () => listBots().find((b) => b.id === id)!;
+  applyBotOp({ op: "pause", id, on: true }, 111); applyBotOp({ op: "pause", id, on: true }, 222);
+  applyBotOp({ op: "update", id, name: "Paused One", mission: "m2" });
+  assert.deepStrictEqual([me().paused, me().name], [111, "Paused One"]);
+  applyBotOp({ op: "pause", id, on: false });
+  assert.strictEqual(me().paused, undefined);
+  assert.throws(() => applyBotOp({ op: "pause", id: "nope", on: true }), /not a bot/);
+}
+
 // 못 읽는 roles.json(권한)은 빈 값으로 덮어쓰지 않음 — root는 권한을 무시하므로 건너뜀
 if (process.getuid?.() !== 0) {
   const f = join(crew, "roles.json"), before = readFileSync(f, "utf8");

@@ -74,6 +74,7 @@ export type BotOp =
   | { op: "install"; catalog: string; color?: string; locale?: keyof L10n }  // 카탈로그 id. 외부 항목은 그 언어 이름으로 커스텀 역할 복사
   | { op: "create"; name: string; mission: string; provider?: CrewProvider; model?: string; color?: string } // model 비우면 그 AI 기본
   | { op: "update"; id: string; name?: string; color?: string; mission?: string; provider?: CrewProvider; model?: string } // 바뀐 칸만(#1399 설정 창). model "" = 그 AI 기본
+  | { op: "pause"; id: string; on: boolean }                                 // 멈춤·다시 시작(#1488) — 봇이 스스로 하는 일만 쉼(주인과의 대화·지금 실행은 됨)
   | { op: "uninstall"; id: string }                                           // 목록에서만 뺌(역할·폴더 유지) — 화면은 안 씀(#1399 삭제로 바뀜)
   | { op: "delete"; id: string };                                            // 삭제(#1399) — deleteBot
 
@@ -125,6 +126,10 @@ export function applyBotOp(op: BotOp, now = Date.now()): Bot[] {
       if (!hadHome) rmSync(botHome(role.id), { recursive: true, force: true }); // 이번에 만든 폴더만(다시 만들 때 옛 임무가 남지 않게)
       throw e;
     }
+  } else if (op.op === "pause") {
+    if (!has(bots, op.id)) throw new Error("not a bot");
+    if (op.on) bots[op.id].paused ??= now; else delete bots[op.id].paused;
+    writeStored(s);
   } else if (op.op === "update") {
     if (!has(bots, op.id)) throw new Error("not a bot");
     const b = bots[op.id];

@@ -32,10 +32,10 @@ export async function tick(now = Date.now()) {
   g.busy = true;
   try {
     for (const bot of listBots()) {
-      tickTidy(bot, now); // #1412 밤 기억 정리(기다리지 않음)
+      if (!bot.paused) tickTidy(bot, now); // #1412 밤 기억 정리(기다리지 않음)
       try { tickLook(bot, now); } catch (e) { console.error("[bots] look", bot.id, e); } // #1414 둘러보기(시작은 기다리지 않음)
       try { tickRequests(bot, now); } catch (e) { console.error("[bots] requests", bot.id, e); } // #1424 봇끼리 요청 끝 판정
-      try { tickWaiting(bot, now); } catch (e) { console.error("[bots] waiting", bot.id, e); } // #1477 오래 기다리는 할 일
+      if (!bot.paused) try { tickWaiting(bot, now); } catch (e) { console.error("[bots] waiting", bot.id, e); } // #1477 오래 기다리는 할 일
       if (!existsSync(join(botHome(bot.id), "automations.json"))) continue;
       let items: Automation[];
       try { items = listAutomations(bot.id); } catch { continue; } // 깨진 파일 — 그 봇만 건너뜀
@@ -48,6 +48,7 @@ export async function tick(now = Date.now()) {
 
 async function step(bot: Bot, a0: Automation, now: number) {
   for (const r of a0.runs) if (r.status === "running") watch(bot, a0, r.id, r.chatId, r.at, now);
+  if (bot.paused) return; // #1488 멈춤 — 돌던 것의 끝만 보고 새로 시작하지 않음(대기함·놓친 시각은 다시 시작하면 평소 규칙대로)
   const a = listAutomations(bot.id).find((x) => x.id === a0.id); // 방금 끝난 실행을 반영한 최신 값(안 그러면 겹침으로 오인)
   if (!a) return;
   if (a.when.kind === "hook") { // #1438 웹훅 — 앞 실행이 끝났고 대기함에 있으면 묶어서 한 번
