@@ -2,42 +2,55 @@
 // 봇 홈 왼쪽 칸(#1397) — 검색 · 봇 목록(정렬·새 봇) · 프로젝트(열린 레포 탭 → 누르면 레포 모드로).
 import { Skeleton } from "./botRead";
 import { useMemo, useState } from "react";
-import { IconSearch, IconPlus, IconFileImport, IconArrowsSort, IconChevronDown, IconAlertTriangle, IconUsersGroup } from "@tabler/icons-react";
+import { IconSearch, IconPlus, IconFileImport, IconArrowsSort, IconCheck, IconChevronDown, IconAlertTriangle, IconUsersGroup } from "@tabler/icons-react";
 import { useT } from "@mustard/core";
 import RepoAvatar from "@/components/workspace/RepoAvatar";
 import { relTime } from "@/lib/relTime";
-import BotAvatar from "./BotAvatar";
-import { tierOf, TIER_RANK, type BotActivity } from "./useBotActivity";
+import BotMenu, { type MenuAt, type MenuItem } from "./BotMenu";
+import BotRow from "./BotRow";
+import { sortRows, SORTS, tierOf, type Sort } from "./botLine";
+import type { BotActivity } from "./useBotActivity";
 import { botDesc, botName, type Bot } from "./useBots";
 import type { GroupRow } from "./BotHome";
 
-const SORT_KEY = "nunopi:bots-sort";
-type Sort = "recent" | "name";
+const SORT_KEY = "nunopi:bots-sort", HIDE_KEY = "nunopi:bots-hide-paused", FOLD_KEY = "nunopi:bots-folds";
+const readSort = (): Sort => { try { const v = localStorage.getItem(SORT_KEY); return v === "recent" ? "active" : v?.startsWith("by-") && (SORTS as readonly string[]).includes(v.slice(3)) ? (v.slice(3) as Sort) : v === "name" ? "name" : "active"; } catch { return "active"; } }; // 예전 "recent" = 지금 "active"라 새 값은 by-를 붙여 저장
+const save = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* ignore */ } };
 const ICON_BTN = "flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-zinc-500 transition hover:bg-zinc-200/70 hover:text-zinc-800 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-200";
 const basename = (p: string) => p.replace(/\/+$/, "").split("/").pop() || p;
 
 export type BotProject = { key: string; path: string };
 
-export default function BotSidebar({ activity, bots, error, selected, onSelect, onNew, onImport, onRetry, projects, onOpenProject, groups = [], selectedGroup = null, onSelectGroup, onNewGroup }: {
+export default function BotSidebar({ activity, bots, error, selected, onSelect, onNew, onImport, onRetry, projects, onOpenProject, groups = [], selectedGroup = null, onSelectGroup, onNewGroup, pinned, menuFor, renaming, onRename }: {
   bots: Bot[] | null; error: boolean; selected: string | null;
   onSelect: (id: string) => void; onNew: () => void; onImport?: () => void; onRetry: () => void;
   projects: BotProject[]; onOpenProject: (key: string) => void;
   groups?: GroupRow[]; selectedGroup?: string | null; onSelectGroup?: (id: string) => void; onNewGroup?: () => void; // #1432 그룹 방
   activity?: BotActivity; // #1470 상태 점·활동순
+  pinned: string[]; menuFor: (b: Bot) => MenuItem[]; renaming: string | null; onRename: (id: string, name: string | null) => void; // #1488
 }) {
   const t = useT();
   const [q, setQ] = useState("");
-  const [sort, setSort] = useState<Sort>(() => { try { return localStorage.getItem(SORT_KEY) === "name" ? "name" : "recent"; } catch { return "recent"; } });
-  const [botsOpen, setBotsOpen] = useState(true), [projOpen, setProjOpen] = useState(true), [groupsOpen, setGroupsOpen] = useState(true);
-  const flipSort = () => setSort((s) => { const n = s === "recent" ? "name" : "recent"; try { localStorage.setItem(SORT_KEY, n); } catch { /* ignore */ } return n; });
+  const [sort, setSortState] = useState<Sort>(readSort);
+  const [hidePaused, setHidePaused] = useState(() => { try { return localStorage.getItem(HIDE_KEY) === "1"; } catch { return false; } });
+  const [menu, setMenu] = useState<{ at: MenuAt; label: string; items: MenuItem[] } | null>(null);
+  // 접은 칸은 기억(#1488)
+  const [folds, setFolds] = useState<string[]>(() => { try { const v = JSON.parse(localStorage.getItem(FOLD_KEY) || "[]"); return Array.isArray(v) ? v : []; } catch { return []; } });
+  const fold = (k: string) => setFolds((f) => { const n = f.includes(k) ? f.filter((x) => x !== k) : [...f, k]; save(FOLD_KEY, JSON.stringify(n)); return n; });
+  const botsOpen = !folds.includes("bots"), projOpen = !folds.includes("projects"), groupsOpen = !folds.includes("groups");
+  const setSort = (v: Sort) => { setSortState(v); save(SORT_KEY, `by-${v}`); };
+  const sortMenu = (): MenuItem[] => [
+    ...SORTS.map((v) => ({ key: v, label: t(`bots.sort.${v}`), icon: <IconCheck size={14} stroke={2.2} className={v === sort ? "" : "invisible"} />, run: () => setSort(v) })),
+    { key: "hide", gap: true, label: t("bots.hidePaused"), icon: <IconCheck size={14} stroke={2.2} className={hidePaused ? "" : "invisible"} />, run: () => setHidePaused((h) => { save(HIDE_KEY, h ? "0" : "1"); return !h; }) },
+  ];
 
-  const rows = useMemo(() => {
-    const list = (bots ?? []).map((b) => ({ b, name: botName(t, b), desc: botDesc(t, b), tier: tierOf(activity?.act[b.id], !!activity?.unread(b.id)), at: activity?.act[b.id]?.at ?? 0 }));
+  const { rows, hidden } = useMemo(() => {
+    const list = (bots ?? []).map((b) => { const act = activity?.act[b.id]; return { b, id: b.id, name: botName(t, b), desc: botDesc(t, b), act, tier: tierOf(act ?? (b.paused ? { busy: false, ask: false, needs: 0, at: 0, asks: [], needItems: [], paused: b.paused } : undefined), !!activity?.unread(b.id)), at: act?.at ?? 0, createdAt: b.createdAt }; });
     const needle = q.trim().toLowerCase();
-    const hit = needle ? list.filter((r) => `${r.name}\n${r.desc}`.toLowerCase().includes(needle)) : list;
-    // 최근순 = 나 필요 > 안 읽음 > 일하는 중 > 그 밖, 같으면 마지막 대화가 최근인 봇 먼저(#1470), 대화가 없으면 서버 순서(새 봇 위)
-    return sort === "name" ? [...hit].sort((a, z) => a.name.localeCompare(z.name)) : [...hit].sort((a, z) => TIER_RANK[a.tier] - TIER_RANK[z.tier] || z.at - a.at);
-  }, [bots, q, sort, t, activity]);
+    // 검색은 멈춘 봇도 찾음. 숨겨도 고른 봇·나를 기다리는 봇은 보임(왜 안 보이는지 헤매지 않게)
+    const hit = needle ? list.filter((r) => `${r.name}\n${r.desc}`.toLowerCase().includes(needle)) : hidePaused ? list.filter((r) => r.tier !== "paused" || r.id === selected) : list;
+    return { rows: sortRows(hit, sort, pinned), hidden: needle ? 0 : list.length - hit.length };
+  }, [bots, q, sort, t, activity, pinned, hidePaused, selected]);
 
   const section = (label: string, open: boolean, toggle: () => void, extra?: React.ReactNode) => (
     <div className="flex items-center gap-0.5 px-3 pb-1 pt-3.5">
@@ -59,8 +72,8 @@ export default function BotSidebar({ activity, bots, error, selected, onSelect, 
         </label>
       </div>
       <div className="nunopi-scroll min-h-0 flex-1 overflow-y-auto pb-2">
-        {section(t("bots.section"), botsOpen, () => setBotsOpen((o) => !o), <>
-          <button type="button" onClick={flipSort} className={ICON_BTN} title={t(sort === "recent" ? "bots.sortRecent" : "bots.sortName")} aria-label={`${t("bots.sortLabel")}: ${t(sort === "recent" ? "bots.sortRecent" : "bots.sortName")}`}>
+        {section(t("bots.section"), botsOpen, () => fold("bots"), <>
+          <button type="button" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMenu({ at: { x: r.left, y: r.bottom + 4 }, label: t("bots.sortLabel"), items: sortMenu() }); }} className={ICON_BTN} title={`${t("bots.sortLabel")}: ${t(`bots.sort.${sort}`)}`} aria-label={`${t("bots.sortLabel")}: ${t(`bots.sort.${sort}`)}`} aria-haspopup="menu">
             <IconArrowsSort size={14} stroke={2} aria-hidden />
           </button>
           {onImport && ( /* #1422 봇 파일 가져오기 */
@@ -94,25 +107,15 @@ export default function BotSidebar({ activity, bots, error, selected, onSelect, 
               </div>
             ) : rows.length === 0 && q.trim() ? (
               <p className="px-2.5 py-2 text-[12px] text-zinc-400 dark:text-zinc-500">{t("bots.noMatch")}</p>
-            ) : rows.map(({ b, name, desc, tier }) => {
-              const on = b.id === selected;
-              return (
-                <button key={b.id} type="button" onClick={() => onSelect(b.id)} aria-current={on ? "true" : undefined}
-                  className={`flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left transition ${on ? "bg-white shadow-sm ring-1 ring-inset ring-zinc-200 dark:bg-zinc-800 dark:ring-zinc-700" : "hover:bg-zinc-200/60 dark:hover:bg-zinc-800/60"}`}>
-                  <BotAvatar name={name} color={b.color} size={32} />
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[13px] font-semibold text-zinc-800 dark:text-zinc-100">{name}</span>
-                    <span className="block truncate text-[12px] text-zinc-500 dark:text-zinc-400">{desc}</span>
-                  </span>
-                  {tier === "idle" ? <span className="shrink-0 self-start pt-0.5 text-[11px] text-zinc-400 dark:text-zinc-500">{relTime(new Date(b.createdAt).toISOString())}</span>
-                    : <span role="img" title={t(`bots.tier.${tier}`)} aria-label={t(`bots.tier.${tier}`)} className={`size-2 shrink-0 rounded-full ${tier === "needs" ? "bg-amber-500" : tier === "unread" ? "bg-mustard-500" : "animate-pulse bg-zinc-400 dark:bg-zinc-500"}`} />} {/* #1470 상태 점 — 그룹 '답하는 중' 점과 같은 모양 */}
-                </button>
-              );
-            })}
+            ) : rows.map(({ b, name, desc, act, tier }) => (
+              <BotRow key={b.id} name={name} desc={desc} color={b.color} act={act} tier={tier} on={b.id === selected} pinned={pinned.includes(b.id)} renaming={renaming === b.id}
+                onSelect={() => onSelect(b.id)} onMenu={(at) => setMenu({ at, label: name, items: menuFor(b) })} onRename={(n) => onRename(b.id, n)} />
+            ))}
+            {hidden > 0 && <p className="px-2.5 py-1.5 text-[11.5px] text-zinc-400 dark:text-zinc-500">{t("bots.pausedHidden", { n: hidden })}</p>}
           </div>
         )}
         {(groups.length > 0 || onNewGroup) && <>
-          {section(t("bots.group.section"), groupsOpen, () => setGroupsOpen((o) => !o), onNewGroup && (
+          {section(t("bots.group.section"), groupsOpen, () => fold("groups"), onNewGroup && (
             <button type="button" onClick={onNewGroup} className={ICON_BTN} title={t("bots.group.new")} aria-label={t("bots.group.new")}>
               <IconPlus size={14} stroke={2} aria-hidden />
             </button>
@@ -127,7 +130,7 @@ export default function BotSidebar({ activity, bots, error, selected, onSelect, 
                     className={`flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left transition ${on ? "bg-white shadow-sm ring-1 ring-inset ring-zinc-200 dark:bg-zinc-800 dark:ring-zinc-700" : "hover:bg-zinc-200/60 dark:hover:bg-zinc-800/60"}`}>
                     <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-zinc-200 text-zinc-500 dark:bg-zinc-700 dark:text-zinc-300"><IconUsersGroup size={16} stroke={1.8} aria-hidden /></span>
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-[13px] font-semibold text-zinc-800 dark:text-zinc-100">{g.name}</span>
+                      <span className="flex min-w-0 items-center gap-1.5"><span className="min-w-0 flex-1 truncate text-[13px] font-semibold text-zinc-800 dark:text-zinc-100">{g.name}</span><span className="shrink-0 text-[11px] tabular-nums text-zinc-400 dark:text-zinc-500">{relTime(new Date(g.updatedAt).toISOString())}</span></span>
                       <span className="block truncate text-[12px] text-zinc-500 dark:text-zinc-400">{g.answering.length ? t("bots.group.answeringShort") : t("bots.group.count", { n: g.bots.length })}</span>
                     </span>
                     {g.answering.length > 0 && <span className="size-1.5 shrink-0 animate-pulse rounded-full bg-mustard-500" aria-hidden />}
@@ -138,7 +141,7 @@ export default function BotSidebar({ activity, bots, error, selected, onSelect, 
           )}
         </>}
         {projects.length > 0 && <>
-          {section(t("bots.projects"), projOpen, () => setProjOpen((o) => !o))}
+          {section(t("bots.projects"), projOpen, () => fold("projects"))}
           {projOpen && (
             <div className="flex flex-col gap-px px-1.5">
               {projects.map((p) => (
@@ -152,9 +155,7 @@ export default function BotSidebar({ activity, bots, error, selected, onSelect, 
           )}
         </>}
       </div>
-      {bots && bots.length > 0 && (
-        <div className="shrink-0 border-t border-zinc-200 px-3 py-2 text-[11.5px] text-zinc-400 dark:border-zinc-800 dark:text-zinc-500">{t("bots.count", { n: bots.length })}</div>
-      )}
+      {menu && <BotMenu {...menu} onClose={() => setMenu(null)} />}
     </div>
   );
 }

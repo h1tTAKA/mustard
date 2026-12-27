@@ -8,6 +8,7 @@ import { IconChevronLeft } from "@tabler/icons-react";
 import { getSetting, useT, CHATKEYS, CHAT_DEFAULTS } from "@mustard/core";
 import ChatSession from "@/components/workspace/ChatSession";
 import { PROVIDERS, post, type AppCommand, type Meta } from "@/components/workspace/ChatComposer";
+import BotAvatar from "./BotAvatar";
 import { botDesc, botName, type Bot } from "./useBots";
 import { readJson, ReadFailed, Skeleton, within } from "./botRead";
 
@@ -61,7 +62,7 @@ export default function BotChat({ bot, view, onCloseView, prefill, onPrefillTake
   return (
     <div className="relative min-h-0 flex-1 bg-white dark:bg-[var(--s-pane)]">
       <ChatSession key={chat.id} root={bot.home} meta={chat} providers={PROVIDERS} onMeta={(m) => setChat((c) => (c && c.id === chat.id ? { ...c, ...m } : c))} onAppCommand={appCommand} prefill={prefill} onPrefillTaken={onPrefillTaken}
-        emptyText={{ title: t("bots.chat.emptyTitle", { name: botName(t, bot) }), sub: botDesc(t, bot) || t("bots.chat.emptySub") }} />
+        place={botName(t, bot)} emptyText={{ title: t("bots.chat.emptyTitle", { name: botName(t, bot) }), sub: botDesc(t, bot) || t("bots.chat.emptySub"), icon: <BotAvatar name={botName(t, bot)} color={bot.color} size={52} /> }} />
     </div>
   );
 }
