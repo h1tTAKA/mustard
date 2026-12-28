@@ -29,4 +29,5 @@ const ids = (s: "active" | "recent" | "created" | "name", pin: string[] = []) =>
 assert.equal(ids("active"), "abc"); assert.equal(ids("recent"), "bca"); assert.equal(ids("created"), "cba"); assert.equal(ids("name"), "abc");
 assert.equal(ids("active", ["c", "b"]), "cba", "고정은 고정한 순서로 맨 위");
 assert.equal(ids("name", ["없는봇"]), "abc");
+assert.deepEqual(sortRows([row("old", "idle", 0, 1), row("talked", "idle", 50, 2), row("new", "idle", 0, 90)], "active", []).map((r) => r.id), ["new", "talked", "old"], "대화 없는 새 봇은 만든 때로");
 console.log("botLine ok");
