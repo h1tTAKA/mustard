@@ -8,7 +8,7 @@ import { listBots, botHome } from "@/lib/crew/crewBots";
 import { listItems, snoozed } from "@/lib/crew/crewBotItems";
 import { listAutomations, nextRun } from "@/lib/crew/crewBotAutomations";
 import { lastLine, pendingAsks, type BotAct } from "@/lib/crew/crewBotActivity";
-import { listChats, chatState } from "@/lib/chat/chatSessions";
+import { listChats, historyChats, chatState } from "@/lib/chat/chatSessions";
 
 export const runtime = "nodejs";
 
@@ -19,7 +19,7 @@ export async function GET(): Promise<Response> {
       const home = botHome(b.id), chats = listChats(home);
       const items = (id: string) => chatState(home, id)?.items ?? [];
       const asks = chats.flatMap((c) => pendingAsks(c.id, c.title, c.origin, items(c.id))); // 일하는 중 표시와 따로 봄(권한 대기를 쉬는 것으로 볼 수 있어, 리뷰)
-      const mine = chats.filter((c) => !c.origin).sort((x, y) => y.updatedAt - x.updatedAt);
+      const mine = historyChats(home).filter((c) => !c.origin); // 최근 순. 빈 대화는 빼고(봇을 열기만 해도 하나 생겨 '방금'·새 답이 됐음) 지난 대화는 넣음(새 대화를 열어도 마지막 활동이 안 사라지게)
       let needs = -1, needItems: BotAct["needItems"] = [];
       try { const n = listItems(b.id).filter((i) => i.status === "needs-you" && !snoozed(i, now)).sort((x, y) => y.updatedAt - x.updatedAt); needs = n.length; needItems = n.slice(0, 5).map((i) => ({ n: i.n, title: i.title })); }
       catch { /* 못 읽음 — 다음에 다시 읽혀도 '늘었다'로 알리지 않게 -1 */ }
