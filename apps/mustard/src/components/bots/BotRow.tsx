@@ -27,11 +27,11 @@ export default function BotRow({ name, desc, color, act, tier, on, pinned, renam
   // 목록 순서가 바뀌어 줄이 마우스 밑에서 빠지면 닫음 — 마우스가 안 움직이면 mouseleave가 안 와서 카드가 남고 겹침
   const box = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => { if (card && box.current && Math.abs(box.current.getBoundingClientRect().top - card.y) > 1) setCard(null); }); // eslint-disable-line react-hooks/exhaustive-deps -- 순서는 부모가 바꿔 deps로 못 잡음. 닫으면 card가 비어 한 번에 끝남
-  useEffect(() => { // 레포 화면으로 넘어가도(목록은 숨기만 함) 카드가 그 위에 남지 않게 — 마우스가 줄 밖으로 갔거나 키를 누르면 닫음
+  useEffect(() => { // 레포 화면으로 넘어가도(목록은 숨기만 함) 카드가 그 위에 남지 않게 — 마우스가 줄 밖으로 갔거나 키를 누르거나 목록을 굴리면 닫음
     if (!card) return;
     const move = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) setCard(null); }, key = () => setCard(null);
-    document.addEventListener("mousemove", move, true); document.addEventListener("keydown", key, true);
-    return () => { document.removeEventListener("mousemove", move, true); document.removeEventListener("keydown", key, true); };
+    document.addEventListener("mousemove", move, true); document.addEventListener("keydown", key, true); document.addEventListener("scroll", key, true);
+    return () => { document.removeEventListener("mousemove", move, true); document.removeEventListener("keydown", key, true); document.removeEventListener("scroll", key, true); };
   }, [card]);
   const menu = (at: MenuAt) => { hide(); onMenu(at); };
   if (renaming) return <Rename name={name} color={color} onDone={onRename} />;

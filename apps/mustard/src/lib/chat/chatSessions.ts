@@ -167,6 +167,13 @@ export function historyChats(root: string): ChatMeta[] {
   load(root);
   return [...g.chats.values()].filter((c) => c.root === root && c.tl.items.length).sort((a, b) => b.updatedAt - a.updatedAt).map(metaOf);
 }
+// #1496 주인 대화 중 마지막으로 말이 오간 것(닫힌 것 포함, 빈 대화 제외) — 몇 초마다 도는 봇 활동용이라 모든 대화의 글 수를 세는 metaOf를 안 거침
+export function lastOwnerChat(root: string): { id: string; updatedAt: number } | undefined {
+  load(root);
+  let hit: Chat | undefined;
+  for (const c of g.chats.values()) if (c.root === root && !c.origin && c.tl.items.length && (!hit || c.updatedAt > hit.updatedAt)) hit = c;
+  return hit && { id: hit.id, updatedAt: hit.updatedAt };
+}
 // #1436 본문 검색 — 이 root의 모든 대화(닫힌 것 포함, 글도 제목도 없는 대화 제외). 결과 = 메타 + 찾은 곳 조각
 export function searchChats(root: string, q: string): { chats: ChatMeta[]; snippets: Record<string, string> } {
   load(root);
