@@ -27,11 +27,11 @@ export function lineOf(t: T, a: BotAct | undefined, desc: string, when: (at: num
 export const SORTS = ["active", "recent", "created", "name"] as const;
 export type Sort = (typeof SORTS)[number];
 export type Row = { id: string; name: string; tier: BotTier; at: number; createdAt: number };
-// 고정한 봇은 늘 위(고정한 순서). active = 나를 기다리는 봇부터, recent = 마지막 대화순.
+// 고정한 봇은 늘 위(고정한 순서). active = 나를 기다리는 봇부터, recent = 마지막 대화순. 아직 대화가 없으면 만든 때로 봄(새 봇이 맨 아래로 안 가게).
 export function sortRows<R extends Row>(rows: R[], sort: Sort, pinned: string[]): R[] {
   const pin = (r: R) => { const i = pinned.indexOf(r.id); return i < 0 ? Infinity : i; };
   const by = (a: R, z: R) => sort === "name" ? a.name.localeCompare(z.name)
     : sort === "created" ? z.createdAt - a.createdAt
-    : (sort === "active" ? TIER_RANK[a.tier] - TIER_RANK[z.tier] : 0) || z.at - a.at || z.createdAt - a.createdAt;
+    : (sort === "active" ? TIER_RANK[a.tier] - TIER_RANK[z.tier] : 0) || (z.at || z.createdAt) - (a.at || a.createdAt);
   return [...rows].sort((a, z) => { const p = pin(a), q = pin(z); return p !== q ? (p < q ? -1 : 1) : by(a, z); });
 }

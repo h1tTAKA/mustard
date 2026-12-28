@@ -1,7 +1,7 @@
 "use client";
 // 봇 목록 한 줄(#1488) — 아바타(상태 점) · 이름 · 마지막 활동 시각 / 지금 상태 한 줄 · 나를 기다리는 수.
 // 우클릭·줄 끝 ⋯ = 메뉴, 마우스를 올려 두면 카드(긴 이름·소개·기다리는 것·다음 자동화), 이름 바꾸기는 줄 안에서.
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { IconDots, IconPinned } from "@tabler/icons-react";
 import { useT } from "@mustard/core";
@@ -24,11 +24,20 @@ export default function BotRow({ name, desc, color, act, tier, on, pinned, renam
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const hide = () => { clearTimeout(timer.current); setCard(null); };
   useEffect(() => () => clearTimeout(timer.current), []);
+  // 목록 순서가 바뀌어 줄이 마우스 밑에서 빠지면 닫음 — 마우스가 안 움직이면 mouseleave가 안 와서 카드가 남고 겹침
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => { if (card && box.current && Math.abs(box.current.getBoundingClientRect().top - card.y) > 1) setCard(null); }); // eslint-disable-line react-hooks/exhaustive-deps -- 순서는 부모가 바꿔 deps로 못 잡음. 닫으면 card가 비어 한 번에 끝남
+  useEffect(() => { // 레포 화면으로 넘어가도(목록은 숨기만 함) 카드가 그 위에 남지 않게 — 마우스가 줄 밖으로 갔거나 키를 누르거나 목록을 굴리면 닫음
+    if (!card) return;
+    const move = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) setCard(null); }, key = () => setCard(null);
+    document.addEventListener("mousemove", move, true); document.addEventListener("keydown", key, true); document.addEventListener("scroll", key, true);
+    return () => { document.removeEventListener("mousemove", move, true); document.removeEventListener("keydown", key, true); document.removeEventListener("scroll", key, true); };
+  }, [card]);
   const menu = (at: MenuAt) => { hide(); onMenu(at); };
   if (renaming) return <Rename name={name} color={color} onDone={onRename} />;
   return (
-    <div className="group relative" onMouseLeave={hide}
-      onMouseEnter={(e) => { const r = e.currentTarget.getBoundingClientRect(); clearTimeout(timer.current); timer.current = setTimeout(() => setCard({ x: r.right + 8, y: r.top }), 550); }}
+    <div ref={box} className="group relative" onMouseLeave={hide}
+      onMouseEnter={() => { clearTimeout(timer.current); timer.current = setTimeout(() => { if (!box.current?.matches(":hover")) return; const r = box.current.getBoundingClientRect(); setCard({ x: r.right + 8, y: r.top }); }, 550); }}
       onContextMenu={(e) => { e.preventDefault(); const r = e.currentTarget.getBoundingClientRect(); menu(e.clientX ? { x: e.clientX, y: e.clientY } : { x: r.left + 40, y: r.bottom }); }}>
       <button type="button" onClick={() => { hide(); onSelect(); }} aria-current={on ? "true" : undefined}
         className={`flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left transition ${on ? "bg-white shadow-sm ring-1 ring-inset ring-zinc-200 dark:bg-zinc-800 dark:ring-zinc-700" : "hover:bg-zinc-200/60 dark:hover:bg-zinc-800/60"}`}>
