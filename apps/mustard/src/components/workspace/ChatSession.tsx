@@ -131,15 +131,16 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
   // 고쳐 쓰기 — 그림도 같이, 입력창에 쓰던 글·그림은 뒤에 남김
   const edit = (text: string, images: Img[] = []) => { const cur = stashOf(id); setDraft({ text: [text, cur.text].filter((x) => x.trim()).join("\n"), images: [...images, ...cur.images] }); };
   // 보낸 글 고쳐 쓰기 — 글은 바로 넣고, 붙였던 그림은 서버에서 다시 읽어 뒤따라 붙임(늦거나 실패해도 글은 남음). 이미 넣은 글이면 또 넣지 않음
-  const alive = useRef(true);
+  const alive = useRef(true), sent = useRef(0); // sent = 입력창에서 보낸 횟수
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   const editSent = async (text: string, names: string[] = []) => {
     const cur = stashOf(id).text;
     if (text && (cur === text || cur.startsWith(`${text}\n`))) return;
+    const at = sent.current;
     edit(text);
     const imgs = (await Promise.all(names.map((n) => readImg(n).catch(() => null)))).filter((x) => x !== null);
     if (imgs.length < names.length) toast(t("achat.editImageFailed", { n: names.length - imgs.length }), "error");
-    if (!imgs.length || !stashOf(id).text.startsWith(text)) return; // 그새 보냈거나 지웠으면 안 붙임(다음 글에 딸려 가지 않게)
+    if (!imgs.length || sent.current !== at || !stashOf(id).text.startsWith(text)) return; // 그새 보냈거나 지웠으면 안 붙임(다음 글에 딸려 가지 않게)
     if (alive.current) edit("", imgs); else stash(id, { images: [...imgs, ...stashOf(id).images] }); // 그새 탭을 옮겼으면 돌아왔을 때 보이게
   };
   const tookSeq = useRef(0); // 같은 글을 두 번 보내지 않게
@@ -239,6 +240,7 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
   }, [root, id, scrollOn, t]);
   // 일하는 중이면 대기열(⌘Enter면 바로) — 쉬게 되면 맨 앞 하나를 보냄
   const onSend = (text: string, images: Img[], immediate: boolean) => {
+    sent.current++;
     if (busy && !immediate && queueOn) { setQueue((q) => [...q, { id: ++qid.current, text, images }]); return; }
     void sendNow(text, images);
   };
