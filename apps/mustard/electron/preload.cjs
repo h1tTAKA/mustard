@@ -32,6 +32,16 @@ contextBridge.exposeInMainWorld("nunopiDesktop", {
   // #989 알림 클릭 → {repoPath, sessionId}. 해제 함수 반환.
   onNotifyActivate: (cb) => { const h = (_e, p) => cb(p); ipcRenderer.on("notify:activate", h); return () => ipcRenderer.removeListener("notify:activate", h); },
   pickRepoFolder: (opts) => ipcRenderer.invoke("repo:pickFolder", opts),
+  // #1501 주소로 받기(진행 onProgress·취소)·새 레포·아직 있는 폴더만 고르기
+  repoGet: {
+    clone: (o) => ipcRenderer.invoke("repo:clone", o),
+    cancelClone: (id) => ipcRenderer.invoke("repo:cloneCancel", id),
+    onCloneProgress: (cb) => { const h = (_e, p) => cb(p); ipcRenderer.on("repo:cloneProgress", h); return () => ipcRenderer.removeListener("repo:cloneProgress", h); },
+    create: (o) => ipcRenderer.invoke("repo:create", o),
+    parseUrl: (s) => ipcRenderer.invoke("repo:parseUrl", s),
+    existing: (paths) => ipcRenderer.invoke("repo:existing", paths),
+    home: () => ipcRenderer.invoke("repo:home"),
+  },
   // 클립보드 이미지를 임시 PNG로 저장하고 경로 반환(#799) — 터미널 Cmd+V 이미지 붙여넣기용. 이미지 없으면 ok:false.
   saveClipboardImage: () => ipcRenderer.invoke("clipboard:save-image"),
   writeClipboardText: (text) => ipcRenderer.invoke("clipboard:write-text", text), // #1196 OSC 52
