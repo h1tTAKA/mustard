@@ -59,6 +59,8 @@ const stash = (id: string, p: Partial<Stash>) => {
   const n = { ...stashOf(id), ...p };
   if (!n.queue.length && !n.text && !n.images.length && n.scroll == null) stashes.delete(id); else stashes.set(id, n);
 };
+// 못 보낸 글을 돌려받을 곳(#1505) — 지금 떠 있는 그 채팅 화면. 보내는 사이 떠났다 돌아오면 새 화면이 받음(없으면 stash에)
+const takeBack = new Map<string, (q: Queued) => void>();
 const secs = (ms: number) => (ms < 60_000 ? `${Math.max(1, Math.round(ms / 1000))}s` : `${Math.floor(ms / 60_000)}m ${Math.round((ms % 60_000) / 1000)}s`);
 
 // 화면 줄 만들기 — 턴(내 말부터 다음 내 말 전까지)마다, 끝난 옛 턴은 접고, 연달은 도구는 묶음
@@ -192,8 +194,11 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
 
   const queueOn = useSetting<boolean>(CHATKEYS.queueWhileBusy, CHAT_DEFAULTS.queueWhileBusy); // 설정 > 채팅
   const scrollOn = useSetting<boolean>(CHATKEYS.scrollOnSend, CHAT_DEFAULTS.scrollOnSend);
-  const alive = useRef(true);
-  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
+  useEffect(() => {
+    const f = (q: Queued) => { setQueue((all) => [q, ...all]); setPaused(true); };
+    takeBack.set(id, f);
+    return () => { if (takeBack.get(id) === f) takeBack.delete(id); };
+  }, [id]);
   const sendNow = useCallback(async (text: string, images: Img[]) => {
     if (scrollOn) stick.current = true;
     setNote("");
@@ -203,7 +208,8 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
     // #1505 서버가 받기 전에 막힘(연결 끊김·넘긴 대화) — 글이 어디에도 안 남으므로 대기열 맨 앞에 붙잡아 둠(다시 보내기·고치기는 대기열 버튼으로)
     if (!r?.kept && r?.error !== "hidden-only") {
       const back = { id: Date.now(), text, images }; // 순번(작은 수)과 안 겹침
-      if (alive.current) { setQueue((q) => [back, ...q]); setPaused(true); }
+      const f = takeBack.get(id);
+      if (f) f(back);
       else stash(id, { queue: [back, ...stashOf(id).queue], paused: true }); // 보내는 사이 다른 대화로 감 — 돌아오면 대기열에 있게
     }
   }, [root, id, scrollOn, t]);

@@ -615,7 +615,7 @@ export async function sendChat(root: string, id: string, text: string, images: {
   c.updatedAt = Date.now(); c.archived = false;
   if (!c.title) c.title = text.replace(/\s+/g, " ").trim().slice(0, 40) || "image";
   setBusy(c, true);
-  try { persist(c, true); } catch (e) { setBusy(c, false); return { ok: false, error: String((e as Error)?.message ?? e).slice(0, 400), kept: true }; } // 디스크 꽉 참 등 — 글은 이미 대화에 있음
+  try { persist(c, true); } catch (e) { const why = String((e as Error)?.message ?? e).slice(0, 400); pushItem(c, { k: "error", text: why }); setBusy(c, false); return { ok: false, error: why, kept: true }; } // 디스크 꽉 참 등 — 글은 이미 대화에 있으니 못 보냈다는 줄을 같이 남김
   let pre: ReturnType<typeof takeResultHeader> = null;
   const taken = c.declined ?? []; c.declined = undefined; if (taken.length) (c.declinedSending ??= new Set()).add(taken); // #1465 거절 이유는 기다리기 전에 꺼냄 — 겹친 보내기가 같은 이유를 두 번 싣지 않게(리뷰). 실패하면 되돌림
   try {

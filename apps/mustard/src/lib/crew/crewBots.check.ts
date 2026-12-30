@@ -143,6 +143,7 @@ assert.doesNotThrow(() => listBots(), "custom 안의 null 칸은 버림");
 // #1505 기본 레포 — 저장·바꾸기·비우기, 없는 폴더는 거절(봇도 안 생김), 폴더가 사라지면 repoGone
 {
   const dir = mkdtempSync(join(import.meta.dirname, ".bot-repo-")), n0 = listBots().length;
+  process.on("exit", () => rmSync(dir, { recursive: true, force: true })); // 중간에 실패해도 소스 폴더에 안 남게
   assert.throws(() => applyBotOp({ op: "create", name: "No Repo", mission: "m", repo: join(dir, "nope") }), /bad repo folder/);
   assert.throws(() => applyBotOp({ op: "create", name: "No Repo", mission: "m", repo: "relative" }), /bad repo folder/);
   for (const r of [homedir(), "/", "/etc"]) assert.throws(() => applyBotOp({ op: "create", name: "No Repo", mission: "m", repo: r }), /bad repo folder/, r);

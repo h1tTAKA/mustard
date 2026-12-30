@@ -84,7 +84,7 @@ export default function ReadyCheck({ onInstalled, onRunning }: { onInstalled?: (
       } else {
         const p = await proc();
         if (p !== undefined && p !== shell) { wasBusy = true; idle = 0; }
-        else if (p && (cut || (wasBusy && !/^-?bash$/.test(p))) && ++idle >= 2) end(); // bash는 설치 스크립트의 bash와 구분이 안 돼 글이나 ⌃C(화면에 ^C가 찍힘)로만 판단 — ⌃C 뒤의 printf는 bash 3.2에선 찍히지만 4.0부터는 줄 전체가 끊김
+        else if (p && (cut || (wasBusy && !/^-?bash$/.test(p))) && ++idle >= (/^-?bash$/.test(p) ? 5 : 2)) end(); // bash는(그래서 더 오래 조용해야 끝으로 봄) 설치 스크립트의 bash와 구분이 안 돼 글이나 ⌃C(화면에 ^C가 찍힘)로만 판단 — ⌃C 뒤의 printf는 bash 3.2에선 찍히지만 4.0부터는 줄 전체가 끊김
       }
       if (!stop && !ended) timer = setTimeout(tick, sent ? 1500 : 500);
     };

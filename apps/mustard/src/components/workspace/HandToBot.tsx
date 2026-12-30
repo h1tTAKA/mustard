@@ -17,8 +17,8 @@ export default function HandToBot({ root, tab = "", agent = null, item, pos, onC
   const [main, setMain] = useState<string | null>(null); // 이 폴더의 메인 레포(worktree면 원본) — 기본 레포가 같은 봇을 먼저 고름
   const [creating, setCreating] = useState(false);
   const free = bots?.filter((b) => !b.paused) ?? [];
-  // 처음 고르는 봇은 한 번만 정함 — 목록을 다시 읽어도 고른 것이 바뀌지 않게(리뷰)
-  if (picked === null && main !== null && free.length) setPick((free.find((b) => b.repo && (b.repo === root || b.repo === main)) ?? free[0]).id);
+  // 고른 봇이 없을 때(처음, 또는 그 봇이 멈춤·삭제됨)만 정함 — 목록을 다시 읽어도 고른 것이 바뀌지 않게(리뷰)
+  if (!free.some((b) => b.id === picked) && main !== null && free.length) setPick((free.find((b) => b.repo && (b.repo === root || b.repo === main)) ?? free[0]).id);
   const pick = free.some((b) => b.id === picked) ? picked : null;
   const [goal, setGoal] = useState("");
   const [busy, setBusy] = useState(false);
