@@ -11,6 +11,12 @@ for (const items of Object.values(SETTINGS_SEARCH)) for (const it of items) {
   for (const k of keys) assert.strictEqual(msgs.split(`"${k}":`).length - 1, 3, `문구 키 없음/중복: ${k}`);
 }
 
+// 왼쪽 메뉴의 칸마다 색인이 있어야 함 — 새 칸을 만들고 검색에서 빠뜨리는 것을 잡음(#1507)
+const src = (p: string) => readFileSync(fileURLToPath(new URL(p, import.meta.url)), "utf8");
+const ids = [...`${src("./SettingsDrawer.tsx")}${src("../../../../../apps/mustard/src/components/settings/appPages.ts")}`.matchAll(/\{ id: "(set-[a-z]+)"/g)].map((m) => m[1]);
+assert.ok(ids.length > 20);
+for (const id of ids) assert.ok(SETTINGS_SEARCH[id]?.length, `검색 색인이 없는 칸: ${id}`);
+
 // 찾기 — 가짜 번역(키 그대로가 아니라 사람 말처럼)
 const ko: Record<string, string> = { "settings.terminalScrollback": "스크롤백 줄 수", "settings.terminalScrollbackHint": "위로 올려 볼 수 있는 줄", "settings.terminalFontSize": "글꼴 크기", "settings.uiFont": "화면 글꼴" };
 const t = (k: string) => ko[k] ?? k;

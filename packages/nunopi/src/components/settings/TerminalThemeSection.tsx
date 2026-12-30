@@ -5,7 +5,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { IconSearch, IconCheck, IconUpload, IconDownload, IconX, IconRotate } from "@tabler/icons-react";
 import { useT, useToast, useSetting, setSetting, getSetting, TKEYS, getTerminalThemePref, resolveTermThemes, unpackTheme, isLightColor, readStoredTheme, parseThemeFile, addCustomThemes, readOverrides, BUILTIN_TERMINAL_THEMES, ANSI_KEYS, BASE_KEYS, THEME_FILE_MAX, type TermTheme, type TermColorKey } from "@mustard/core";
-import { Segmented, SettingRow } from "./settingsControls";
+import Changed from "./Changed";
+import { Segmented, SettingRow, Switch } from "./settingsControls";
 
 const PAGE = 48;
 let catalog: Promise<TermTheme[]> | null = null; // 한 번만 불러옴
@@ -97,15 +98,11 @@ export default function TerminalThemeSection() {
 
   return (
     <div className="space-y-3">
-      <SettingRow title={t("settings.terminalTheme")} desc={t("settings.termTheme.desc", { name: current.name })}>
+      <SettingRow name="settings.terminalTheme" title={t("settings.terminalTheme")} desc={t("settings.termTheme.desc", { name: current.name })}>
         {choice.separate && <Segmented options={["dark", "light"] as const} value={mode} label={t("settings.terminalTheme")} render={(m) => t(`settings.termTheme.${m}`)} onChange={setMode} />}
       </SettingRow>
       <SettingRow title={t("settings.termTheme.separate")} desc={t("settings.termTheme.separateDesc")}>
-        <button type="button" role="switch" aria-checked={choice.separate} aria-label={t("settings.termTheme.separate")}
-          onClick={() => { setSetting(TKEYS.themeDark, choice.dark); setSetting(TKEYS.themeLight, choice.light); setSetting(TKEYS.themeSeparateLight, !choice.separate); }}
-          className={`relative h-6 w-11 shrink-0 rounded-full transition ${choice.separate ? "bg-mustard-600 dark:bg-mustard-400" : "bg-zinc-400 dark:bg-zinc-700"}`}>
-          <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${choice.separate ? "left-[22px]" : "left-0.5"}`} />
-        </button>
+        <Switch on={choice.separate} label={t("settings.termTheme.separate")} onChange={() => { setSetting(TKEYS.themeDark, choice.dark); setSetting(TKEYS.themeLight, choice.light); setSetting(TKEYS.themeSeparateLight, !choice.separate); }} />
       </SettingRow>
       <div className="flex flex-wrap items-center gap-2">
         <input ref={fileRef} type="file" multiple hidden onChange={(e) => void importFiles(e.target.files)} />
@@ -174,7 +171,7 @@ function ColorOverrides({ theme, slot }: { theme: TermTheme; slot: "dark" | "lig
   return (
     <details className="rounded-xl border border-zinc-200 dark:border-zinc-800">
       <summary className="flex cursor-pointer items-center justify-between gap-3 px-3 py-2 text-sm font-medium text-zinc-700 dark:text-zinc-300">
-        <span>{t("settings.termTheme.overrides")}{count > 0 && <span className="ml-1.5 text-xs font-normal text-zinc-400">{t("settings.termTheme.overridesCount", { n: count })}</span>}</span>
+        <span>{t("settings.termTheme.overrides")}<Changed name="settings.termTheme.overrides" />{count > 0 && <span className="ml-1.5 text-xs font-normal text-zinc-400">{t("settings.termTheme.overridesCount", { n: count })}</span>}</span>
         {count > 0 && <button type="button" onClick={(e) => { e.preventDefault(); drop(); setSetting(key, {}); }} className="inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-xs font-normal text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-700 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"><IconRotate size={12} stroke={2} aria-hidden />{t("settings.termTheme.overridesReset")}</button>}
       </summary>
       <div className="space-y-3 border-t border-zinc-200 px-3 py-3 dark:border-zinc-800">

@@ -7,6 +7,8 @@
 import { useState, type ReactNode } from "react";
 import { IconChevronDown, IconExternalLink, IconLoader2, IconCheck, IconSearch } from "@tabler/icons-react";
 import { AKEYS, AGENT_DEFAULTS, getSetting, setSetting, sortAgents, useConfirm, useLocale, useSetting, useT, useToast, type AgentPermission } from "@mustard/core";
+import Changed from "./Changed";
+import { Switch } from "./settingsControls";
 
 const PERMS: AgentPermission[] = ["own", "ask", "auto", "full-access"]; // 전체 세그먼트(편집 수락은 줄 메뉴에서만)
 const FLAG_KEY: Record<string, "ask" | "edits" | "auto" | "full"> = { ask: "ask", "accept-edits": "edits", auto: "auto", "full-access": "full" };
@@ -88,7 +90,7 @@ export default function AgentCatalogSection({ list, checking, onRefresh, agentLo
     <div className="space-y-6">
       {/* 기본 에이전트 — 자동 = 감지되고 켜진 첫 에이전트(목록 순서), 셸만 = 에이전트 없이 */}
       <div className="space-y-2">
-        <h4 className="text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">{t("settings.defaultAgent")}</h4>
+        <h4 className="text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">{t("settings.defaultAgent")}<Changed name="settings.defaultAgent" /></h4>
         <p className="text-xs text-zinc-400 dark:text-zinc-500">{t("settings.defaultAgentHint")}</p>
         <div className="flex flex-wrap gap-1.5">
           {[{ id: "auto", label: t("agents.auto") }, { id: "blank", label: t("agents.shellOnly") }, ...chips.map((a) => ({ id: a.id, label: a.label })),
@@ -106,7 +108,7 @@ export default function AgentCatalogSection({ list, checking, onRefresh, agentLo
       <div className="space-y-2">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="min-w-0 flex-1 space-y-1">
-            <h4 className="text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">{t("agents.permTitle")}</h4>
+            <h4 className="text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">{t("agents.permTitle")}<Changed name="agents.permTitle" /></h4>
             <p className="text-xs text-zinc-400 dark:text-zinc-500">{all === "own" ? t("agents.permOwnHint") : t("agents.permHint")}</p>
           </div>
           <div className="flex shrink-0 gap-0.5 rounded-xl border border-zinc-200 p-0.5 dark:border-zinc-700" role="radiogroup" aria-label={t("agents.permTitle")}>
@@ -124,7 +126,7 @@ export default function AgentCatalogSection({ list, checking, onRefresh, agentLo
       {/* #1197 잠자기 막기 — 에이전트가 오래 일하는 동안 맥이 잠들지 않게(화면은 꺼져도 됨) */}
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0 flex-1 space-y-1">
-          <h4 className="text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">{t("agents.awakeTitle")}</h4>
+          <h4 className="text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">{t("agents.awakeTitle")}<Changed name="agents.awakeTitle" /></h4>
           <p className="text-xs text-zinc-400 dark:text-zinc-500">{t("agents.awakeHint")}</p>
         </div>
         <div className="flex shrink-0 gap-0.5 rounded-xl border border-zinc-200 p-0.5 dark:border-zinc-700" role="radiogroup" aria-label={t("agents.awakeTitle")}>
@@ -135,13 +137,10 @@ export default function AgentCatalogSection({ list, checking, onRefresh, agentLo
       {/* #1216 작업 폴더 자동 신뢰 — 메인 폴더를 믿은 레포의 작업공간에서 Claude가 "이 폴더를 믿나요?"를 안 묻게 */}
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0 flex-1 space-y-1">
-          <h4 className="text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">{t("agents.trustTitle")}</h4>
+          <h4 className="text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">{t("agents.trustTitle")}<Changed name="agents.trustTitle" /></h4>
           <p className="text-xs text-zinc-400 dark:text-zinc-500">{t("agents.trustHint")}</p>
         </div>
-        <button type="button" role="switch" aria-checked={trustFolder} aria-label={t("agents.trustTitle")} onClick={() => setSetting(AKEYS.trustFolder, !trustFolder)}
-          className={`relative h-6 w-11 shrink-0 rounded-full transition ${trustFolder ? "bg-mustard-600 dark:bg-mustard-400" : "bg-zinc-400 dark:bg-zinc-700"}`}>
-          <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${trustFolder ? "left-[22px]" : "left-0.5"}`} />
-        </button>
+        <Switch on={trustFolder} label={t("agents.trustTitle")} onChange={() => setSetting(AKEYS.trustFolder, !trustFolder)} />
       </div>
 
       {/* 설치됨 / 설치 가능 */}

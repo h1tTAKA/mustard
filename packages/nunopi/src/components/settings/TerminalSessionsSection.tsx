@@ -4,6 +4,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { IconRefresh, IconX, IconLoader2, IconTrash } from "@tabler/icons-react";
 import { useT, useConfirm, useToast, useSetting, setSetting, WKEYS, WORKSPACE_DEFAULTS } from "@mustard/core";
+import Changed from "./Changed";
+import { Switch } from "./settingsControls";
 
 type Session = { id: string; cwd: string; process: string; pid: number; agent: string | null; sessionTitle: string };
 type TermApi = { list(opts?: { strict?: boolean }): Promise<Session[] | null>; killSession?(id: string): Promise<boolean>; clearSaved?(): Promise<{ ok: boolean; cleared: number }>; onExit?(cb: (p: { id: string }) => void): () => void };
@@ -83,11 +85,8 @@ export default function TerminalSessionsSection() {
       </div>
       <p className="text-xs text-zinc-400 dark:text-zinc-500">{t("sessions.desc")}</p>
       <div className="flex items-center justify-between gap-3 py-1">
-        <span className="min-w-0"><span className="block text-sm text-zinc-700 dark:text-zinc-300">{t("settings.killTerminalsOnClose")}</span><span className="block text-xs text-zinc-400 dark:text-zinc-500">{t("settings.killTerminalsOnCloseDesc")}</span></span>
-        <button type="button" role="switch" aria-checked={killOnClose} aria-label={t("settings.killTerminalsOnClose")} onClick={() => setSetting(WKEYS.killTerminalsOnClose, !killOnClose)}
-          className={`relative h-6 w-11 shrink-0 rounded-full transition ${killOnClose ? "bg-mustard-600 dark:bg-mustard-400" : "bg-zinc-400 dark:bg-zinc-700"}`}>
-          <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${killOnClose ? "left-[22px]" : "left-0.5"}`} />
-        </button>
+        <span className="min-w-0"><span className="block text-sm text-zinc-700 dark:text-zinc-300">{t("settings.killTerminalsOnClose")}<Changed name="settings.killTerminalsOnClose" /></span><span className="block text-xs text-zinc-400 dark:text-zinc-500">{t("settings.killTerminalsOnCloseDesc")}</span></span>
+        <Switch on={killOnClose} label={t("settings.killTerminalsOnClose")} onChange={() => setSetting(WKEYS.killTerminalsOnClose, !killOnClose)} />
       </div>
       <div className="max-h-72 divide-y divide-zinc-100 overflow-y-auto rounded-xl border border-zinc-200 dark:divide-zinc-800 dark:border-zinc-700">
         {list === null ? <div className="flex items-center gap-1.5 px-3 py-2 text-xs text-zinc-400"><IconLoader2 size={12} className="animate-spin" aria-hidden />{t("sessions.loading")}</div>

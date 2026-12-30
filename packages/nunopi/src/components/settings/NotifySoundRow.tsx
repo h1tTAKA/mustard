@@ -16,7 +16,7 @@ export default function NotifySoundRow() {
   const pick = (v: string) => { setSetting(NKEYS.sound, v); if (v !== "default" && v !== "none") void preview(v, volume); };
   return (
     <>
-      <SettingRow title={t("settings.notifSound")} desc={t("settings.notifSoundDesc")}>
+      <SettingRow name="settings.notifSound" title={t("settings.notifSound")} desc={t("settings.notifSoundDesc")}>
         <div className="flex shrink-0 items-center gap-1.5">
           <select value={sound} onChange={(e) => pick(e.target.value)} aria-label={t("settings.notifSound")} className={select}>
             <option value="default">{t("settings.notifSound.default")}</option>
@@ -32,7 +32,7 @@ export default function NotifySoundRow() {
         </div>
       </SettingRow>
       {named && (
-        <SettingRow title={t("settings.notifVolume")}>
+        <SettingRow name="settings.notifVolume" title={t("settings.notifVolume")}>
           <Stepper value={volume} min={0} max={100} step={10} label={t("settings.notifVolume")} format={(v) => `${v}%`} onChange={(v) => { setSetting(NKEYS.volume, v); void preview(sound, v); }} />
         </SettingRow>
       )}

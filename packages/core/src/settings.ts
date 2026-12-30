@@ -321,6 +321,39 @@ export function setSetting(key: keyof MustardSettings & string, value: unknown):
   writeAll(all);
 }
 
+// #1507 바꾼 설정 — 저장된 값이 기본값과 다른지. 기본값을 모르는 키("" · {} · [] = 정한 적 없음)는 뭔가 들어 있으면 바꾼 것.
+// 여기 없는 기본값은 읽는 쪽 규칙과 같게: gpuMode·macOptionAsAlt = auto, 소리 = default.
+const pair = (keys: object, defaults: object): [string, unknown][] => Object.entries(defaults).flatMap(([n, d]) => { const k = (keys as Record<string, unknown>)[n]; return typeof k === "string" ? [[k, d] as [string, unknown]] : []; });
+export const SETTING_DEFAULTS: Record<string, unknown> = Object.fromEntries([
+  ...pair(TKEYS, TERMINAL_DEFAULTS), ...pair(BROWSER_KEYS, BROWSER_DEFAULTS), ...pair(AKEYS, AGENT_DEFAULTS), ...pair(CHATKEYS, CHAT_DEFAULTS), ...pair(VOICEKEYS, VOICE_DEFAULTS), ...pair(NKEYS, NOTIF_DEFAULTS), ...pair(WKEYS, WORKSPACE_DEFAULTS),
+  ...pair(EKEYS, EDITOR_DEFAULTS), ...pair(CKEYS, CONFIRM_DEFAULTS), ...pair(APKEYS, APPEARANCE_DEFAULTS), ...pair(GKEYS, GIT_DEFAULTS), ...pair(CUKEYS, CATCHUP_DEFAULTS), ...pair(ARCHKEYS, ARCH_DEFAULTS),
+  [UPDATE_KEYS.auto, true], [TKEYS.gpuMode, "auto"], [TKEYS.macOptionAsAlt, "auto"], [NKEYS.sound, "default"], [TKEYS.themeSeparateLight, true],
+]);
+export function isChanged(all: Record<string, unknown>, key: string): boolean {
+  if (!(key in all)) return false;
+  const v = all[key];
+  if (key in SETTING_DEFAULTS) return JSON.stringify(v) !== JSON.stringify(SETTING_DEFAULTS[key]);
+  return v !== null && v !== undefined && v !== "" && !(typeof v === "object" && !Object.keys(v).length);
+}
+export const readSettings = (): Record<string, unknown> => readAll();
+// 설정 전부 — 저장된 글이 그대로면 같은 객체(줄마다 써도 한 번만 풂)
+const NONE: Record<string, unknown> = {};
+let rawSeen = "", allSeen = NONE;
+export function useAllSettings(): Record<string, unknown> {
+  return useSyncExternalStore(subscribeSettings, () => {
+    let raw = ""; try { raw = localStorage.getItem(KEY) ?? ""; } catch { /* 저장소 막힘 = 비어 있음 */ }
+    if (raw !== rawSeen) { rawSeen = raw; allSeen = readAll(); }
+    return allSeen;
+  }, () => NONE);
+}
+// 기본값으로 = 키를 지움(기본값을 써 넣으면 나중에 앱이 기본값을 바꿔도 옛 값에 묶이고, "없으면 다른 설정을 따름"인 것은 뜻이 달라짐). 돌려주는 함수 = 되돌리기.
+export function resetSettings(keys: string[]): () => void {
+  const all = readAll(), old = Object.fromEntries(keys.filter((k) => k in all).map((k) => [k, all[k]]));
+  for (const k of keys) delete all[k];
+  writeAll(all);
+  return () => writeAll({ ...readAll(), ...old });
+}
+
 export function subscribeSettings(listener: Listener): () => void {
   listeners.add(listener);
   return () => { listeners.delete(listener); };

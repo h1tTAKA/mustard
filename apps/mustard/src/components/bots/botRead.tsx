@@ -6,6 +6,8 @@ import { IconAlertTriangle } from "@tabler/icons-react";
 import { useT } from "@mustard/core";
 
 export const READ_MS = 10_000;
+// #1507 설정 화면에서 봇을 고친 뒤 — 뒤에 떠 있던 봇 화면이 다시 읽게
+export const BOTS_CHANGED = "mustard:bots-changed";
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- 라우트마다 모양이 다름(pick이 고름)
 export async function readJson(url: string): Promise<any> {
   const j = await fetch(url, { signal: AbortSignal.timeout(READ_MS) }).then((r) => r.json());
@@ -35,9 +37,9 @@ export function useRead<T>(url: string, pick: (j: any) => T, { active = true, ev
   useEffect(() => {
     if (!active) return;
     reload();
-    if (!every) return;
-    const id = setInterval(() => { if (document.visibilityState === "visible" && !reading.current) reload(); }, every);
-    return () => clearInterval(id);
+    window.addEventListener(BOTS_CHANGED, reload);
+    const id = every ? setInterval(() => { if (document.visibilityState === "visible" && !reading.current) reload(); }, every) : undefined;
+    return () => { window.removeEventListener(BOTS_CHANGED, reload); clearInterval(id); };
   }, [active, reload, every]);
   return { data, error, reload, put };
 }

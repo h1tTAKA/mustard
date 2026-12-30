@@ -6,6 +6,7 @@
 // NOTE: 제대로 된 워크스페이스-우선 홈 UI는 피봇(추후) — 여기선 부팅+게이트 증명 수준의 최소 구성.
 import { useEffect, useState, useRef } from "react";
 import { AppShell } from "@mustard/nunopi";
+import { APP_PAGES } from "@/components/settings/appPages";
 import { AgentLogo, type AgentId } from "@/components/workspace/AgentLogo";
 import { SettingsDrawer } from "@mustard/nunopi";
 import { ConfirmProvider, ToastProvider, I18nProvider, OPEN_SETTINGS_EVENT } from "@mustard/core";
@@ -78,6 +79,7 @@ export default function WorkspaceOnlyHome() {
         }
       />
       <SettingsDrawer
+        appPages={APP_PAGES}
         agentLogo={(id) => <AgentLogo agent={id as AgentId} size={16} />}
         isOpen={isSettingsOpen}
         onClose={() => setIsSettingsOpen(false)}

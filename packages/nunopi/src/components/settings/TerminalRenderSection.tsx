@@ -1,7 +1,8 @@
 "use client";
 // 설정 > 터미널 > 렌더링(#1214) — GPU 자동/켜짐/끄기(새 탭부터), 최소 색상 대비 자동/끄기/직접, 글자 굵기 2개, 여백 가로·세로, 커서 투명도, 타이핑 중 마우스 숨기기(열린 탭 바로).
 import { useT, useSetting, setSetting, TKEYS, TERMINAL_DEFAULTS, readGpuMode, GPU_MODES, readFontWeight, readPadding } from "@mustard/core";
-import { Segmented, SettingRow, Stepper } from "./settingsControls";
+import Changed from "./Changed";
+import { Segmented, SettingRow, Stepper, Switch } from "./settingsControls";
 
 const CONTRAST_MODES = ["auto", "off", "custom"] as const;
 
@@ -25,11 +26,11 @@ export default function TerminalRenderSection() {
   const cMode = typeof contrast !== "number" ? "auto" : contrast <= 1 ? "off" : "custom";
   return (
     <>
-      <SettingRow title={t("settings.terminalGpu")} desc={t("settings.gpuDesc")}>
+      <SettingRow name="settings.terminalGpu" title={t("settings.terminalGpu")} desc={t("settings.gpuDesc")}>
         <Segmented options={GPU_MODES} value={gpu} label={t("settings.terminalGpu")} render={(m) => t(`settings.gpuMode.${m}`)} onChange={(m) => setSetting(TKEYS.gpuMode, m)} />
       </SettingRow>
       <div className="space-y-2">
-        <SettingRow title={t("settings.minContrast")} desc={t("settings.minContrastDesc")}>
+        <SettingRow name="settings.minContrast" title={t("settings.minContrast")} desc={t("settings.minContrastDesc")}>
           <Segmented options={CONTRAST_MODES} value={cMode} label={t("settings.minContrast")} render={(m) => t(`settings.minContrastMode.${m}`)}
             onChange={(m) => setSetting(TKEYS.minContrast, m === "auto" ? "auto" : m === "off" ? 1 : 4.5)} />
         </SettingRow>
@@ -43,17 +44,13 @@ export default function TerminalRenderSection() {
       <div className="divide-y divide-zinc-200 rounded-xl border border-zinc-200 dark:divide-zinc-800 dark:border-zinc-800">
         {rows.map((r) => (
           <div key={r.k} className="flex items-center justify-between gap-3 px-3 py-2.5">
-            <span className="min-w-0"><span className="block text-sm text-zinc-700 dark:text-zinc-300">{t(`settings.render.${r.k}`)}</span><span className="block text-xs text-zinc-400 dark:text-zinc-500">{t(`settings.render.${r.k}Desc`)}</span></span>
+            <span className="min-w-0"><span className="block text-sm text-zinc-700 dark:text-zinc-300">{t(`settings.render.${r.k}`)}<Changed name={r.key} /></span><span className="block text-xs text-zinc-400 dark:text-zinc-500">{t(`settings.render.${r.k}Desc`)}</span></span>
             <Stepper value={r.v} min={r.min} max={r.max} step={r.step} label={t(`settings.render.${r.k}`)} format={r.fmt} onChange={(v) => setSetting(r.key, v)} />
           </div>
         ))}
       </div>
-      <SettingRow title={t("settings.render.hideMouse")} desc={t("settings.render.hideMouseDesc")}>
-        <button type="button" role="switch" aria-checked={hideMouse} aria-label={t("settings.render.hideMouse")}
-          onClick={() => setSetting(TKEYS.hideMouseWhileTyping, !hideMouse)}
-          className={`relative h-6 w-11 shrink-0 rounded-full transition ${hideMouse ? "bg-mustard-600 dark:bg-mustard-400" : "bg-zinc-400 dark:bg-zinc-700"}`}>
-          <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${hideMouse ? "left-[22px]" : "left-0.5"}`} />
-        </button>
+      <SettingRow name="settings.render.hideMouse" title={t("settings.render.hideMouse")} desc={t("settings.render.hideMouseDesc")}>
+        <Switch on={hideMouse} label={t("settings.render.hideMouse")} onChange={() => setSetting(TKEYS.hideMouseWhileTyping, !hideMouse)} />
       </SettingRow>
     </>
   );

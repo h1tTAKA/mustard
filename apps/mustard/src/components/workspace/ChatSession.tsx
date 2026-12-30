@@ -8,11 +8,12 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import BotOfferCard from "@/components/bots/BotOfferCard";
 import { IconX, IconChevronRight, IconChevronDown, IconChevronUp, IconShieldQuestion, IconAlertTriangle, IconCopy, IconRefresh, IconPencil, IconCheck, IconSend, IconMessageCircle, IconTerminal2, IconFileText, IconPencilCode, IconWorld, IconTool, IconServer, IconFolder, IconGitBranch, IconArrowForwardUp, IconClockPlay } from "@tabler/icons-react";
 import { Skeleton } from "@/components/bots/botRead";
-import { useT, Markdown, useSetting, CHATKEYS, CHAT_DEFAULTS } from "@mustard/core";
+import { useT, useToast, Markdown, useSetting, CHATKEYS, CHAT_DEFAULTS } from "@mustard/core";
 import type { ChatItem } from "@/lib/chat/chatTimeline";
 import { editDiffOf, type EditDiff } from "@/lib/chat/editDiff";
 import ChatAskCard from "@/components/workspace/ChatAskCard";
 import type { Answers } from "@/lib/chat/askQuestion";
+import { putBack } from "@/lib/chat/sendQueue";
 import ChatComposer, { P, post, type AppCommand, type Img, type Meta, type PROVIDERS } from "@/components/workspace/ChatComposer";
 
 function toolSummary(input?: string): string {
@@ -30,6 +31,13 @@ const kindOf = (name: string): Kind =>
   : /^(Read|Grep|Glob|LS|NotebookRead)$/i.test(name) ? "read"
   : /^(WebFetch|WebSearch)$/i.test(name) || /browser_/.test(name) ? "web" : "other";
 const imgUrl = (name: string) => `/api/chat/image?name=${encodeURIComponent(name)}`;
+async function readImg(name: string): Promise<Img> {
+  const r = await fetch(imgUrl(name), { signal: AbortSignal.timeout(10_000) });
+  if (!r.ok) throw new Error(String(r.status));
+  const b = await r.blob();
+  const url = await new Promise<string>((ok, no) => { const rd = new FileReader(); rd.onload = () => ok(String(rd.result)); rd.onerror = no; rd.readAsDataURL(b); });
+  return { url, mime: b.type, base64: url.slice(url.indexOf(",") + 1) };
+}
 const COL = "mx-auto w-full max-w-[46rem] px-3 sm:px-4";
 const KIND_ICON = { run: IconTerminal2, edit: IconPencilCode, read: IconFileText, web: IconWorld, other: IconTool };
 // #1461 수정 diff — 줄마다 +/− 색, "@" 줄은 건너뛴 자리·파일 머리
@@ -46,7 +54,8 @@ function DiffLines({ d }: { d: EditDiff }) {
 }
 type ToolItem = Extract<ChatItem, { k: "tool" }>;
 type Row = { k: "item"; i: number } | { k: "tools"; ids: number[] } | { k: "fold"; key: string; ms?: number; tools: number };
-type Queued = { id: number; text: string; images: Img[] };
+type Queued = { id: number; text: string; images: Img[]; n?: number }; // n = 보냈다가 되돌아온 글의 보낸 순번
+let sendSeq = 0;
 // 채팅별로 잠시 들고 있는 것(#1451) — 탭을 바꾸면 이 화면이 지워졌다 다시 그려져 안의 상태(대기열·쓰던 글·스크롤)가 말없이 사라지던 것.
 // 메모리만(앱을 끄면 사라짐 — 지금과 같음). paused = 멈춤을 눌러 대기열을 붙잡은 상태.
 type Stash = { queue: Queued[]; paused: boolean; text: string; images: Img[]; scroll: number | null };
@@ -60,7 +69,7 @@ const stash = (id: string, p: Partial<Stash>) => {
   if (!n.queue.length && !n.text && !n.images.length && n.scroll == null) stashes.delete(id); else stashes.set(id, n);
 };
 // 못 보낸 글을 돌려받을 곳(#1505) — 지금 떠 있는 그 채팅 화면. 보내는 사이 떠났다 돌아오면 새 화면이 받음(없으면 stash에)
-const takeBack = new Map<string, (q: Queued) => void>();
+const takeBack = new Map<string, (q: Queued & { n: number }) => void>();
 const secs = (ms: number) => (ms < 60_000 ? `${Math.max(1, Math.round(ms / 1000))}s` : `${Math.floor(ms / 60_000)}m ${Math.round((ms % 60_000) / 1000)}s`);
 
 // 화면 줄 만들기 — 턴(내 말부터 다음 내 말 전까지)마다, 끝난 옛 턴은 접고, 연달은 도구는 묶음
@@ -104,7 +113,7 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
   // #1416 빈 채팅 가운데 문구(봇 대화는 실행 AI 이름 대신 봇 이름·설명)
   prefill?: { text: string; seq: number; send?: boolean }; onPrefillTaken?: () => void; // #1414 밖에서 입력창에 넣을 글(봇 제안 [시작]) — 넣으면 바로 비움(다시 그려져도 또 안 들어가게)
 }) {
-  const t = useT();
+  const t = useT(), toast = useToast();
   const id = meta.id;
   const [items, setItems] = useState<ChatItem[] | null>(null);
   const [streaming, setStreaming] = useState("");
@@ -118,7 +127,22 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
   const [paused, setPaused] = useState(() => stashOf(meta.id).paused); // 멈춤 뒤 대기열 붙잡음(#1451)
   useEffect(() => { stash(id, { queue, paused: paused && queue.length > 0 }); }, [id, queue, paused]);
   useEffect(() => { if (paused && !queue.length) setPaused(false); }, [paused, queue.length]); // eslint-disable-line react-hooks/set-state-in-effect -- 비면 붙잡기도 풂(다음에 쌓인 건 보통처럼)
-  const [draft, setDraft] = useState<string | undefined>(undefined);
+  const [draft, setDraft] = useState<string | { text: string; images: Img[] } | undefined>(undefined);
+  // 고쳐 쓰기 — 그림도 같이, 입력창에 쓰던 글·그림은 뒤에 남김
+  const edit = (text: string, images: Img[] = []) => { const cur = stashOf(id); setDraft({ text: [text, cur.text].filter((x) => x.trim()).join("\n"), images: [...images, ...cur.images] }); };
+  // 보낸 글 고쳐 쓰기 — 글은 바로 넣고, 붙였던 그림은 서버에서 다시 읽어 뒤따라 붙임(늦거나 실패해도 글은 남음). 이미 넣은 글이면 또 넣지 않음
+  const alive = useRef(true), sent = useRef(0); // sent = 입력창에서 보낸 횟수
+  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
+  const editSent = async (text: string, names: string[] = []) => {
+    const cur = stashOf(id).text;
+    if (text && (cur === text || cur.startsWith(`${text}\n`))) return;
+    const at = sent.current;
+    edit(text);
+    const imgs = (await Promise.all(names.map((n) => readImg(n).catch(() => null)))).filter((x) => x !== null);
+    if (imgs.length < names.length) toast(t("achat.editImageFailed", { n: names.length - imgs.length }), "error");
+    if (!imgs.length || sent.current !== at || !stashOf(id).text.startsWith(text)) return; // 그새 보냈거나 지웠으면 안 붙임(다음 글에 딸려 가지 않게)
+    if (alive.current) edit("", imgs); else stash(id, { images: [...imgs, ...stashOf(id).images] }); // 그새 탭을 옮겼으면 돌아왔을 때 보이게
+  };
   const tookSeq = useRef(0); // 같은 글을 두 번 보내지 않게
   // send(#1501 시작 화면에서 맡기기) = 대기열에 넣음 — 기록을 다 읽고 쉬고 있을 때 나감(일하는 중이면 끝난 뒤)
   useEffect(() => { if (!prefill || tookSeq.current === prefill.seq) return; tookSeq.current = prefill.seq; if (prefill.send) setQueue((q) => [...q, { id: ++qid.current, text: prefill.text, images: [] }]); else setDraft(prefill.text); onPrefillTaken?.(); }, [prefill?.seq]); // eslint-disable-line react-hooks/exhaustive-deps, react-hooks/set-state-in-effect -- seq가 바뀔 때만 한 번
@@ -195,26 +219,28 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
   const queueOn = useSetting<boolean>(CHATKEYS.queueWhileBusy, CHAT_DEFAULTS.queueWhileBusy); // 설정 > 채팅
   const scrollOn = useSetting<boolean>(CHATKEYS.scrollOnSend, CHAT_DEFAULTS.scrollOnSend);
   useLayoutEffect(() => { // 그려지자마자 — 등록 전에 실패가 끝나 stash로 새지 않게
-    const f = (q: Queued) => { setQueue((all) => [q, ...all]); setPaused(true); };
+    const f = (q: Queued & { n: number }) => { setQueue((all) => putBack(all, q)); setPaused(true); };
     takeBack.set(id, f);
     return () => { if (takeBack.get(id) === f) takeBack.delete(id); };
   }, [id]);
   const sendNow = useCallback(async (text: string, images: Img[]) => {
     if (scrollOn) stick.current = true;
     setNote("");
+    const n = ++sendSeq;
     const r = await post("/api/chat/send", { root, id, text, images: images.map(({ base64, mime }) => ({ base64, mime })) });
     if (r?.ok) return;
     setNote(r?.error === "handed-off" ? t("achat.handedOff") : r?.error === "hidden-only" ? t("achat.hiddenOnly") : r?.error ? String(r.error) : t("achat.notSent"));
-    // #1505 서버가 받기 전에 막힘(연결 끊김·넘긴 대화) — 글이 어디에도 안 남으므로 대기열 맨 앞에 붙잡아 둠(다시 보내기·고치기는 대기열 버튼으로)
+    // #1505 서버가 받기 전에 막힘(연결 끊김·넘긴 대화) — 글이 어디에도 안 남으므로 대기열 앞쪽에 붙잡아 둠(다시 보내기·고치기는 대기열 버튼으로)
     if (!r?.kept && r?.error !== "hidden-only") {
-      const back = { id: Date.now(), text, images }; // 순번(작은 수)과 안 겹침
+      const back = { id: -n, n, text, images }; // 음수 — 대기열 순번과 안 겹침
       const f = takeBack.get(id);
       if (f) f(back);
-      else stash(id, { queue: [back, ...stashOf(id).queue], paused: true }); // 보내는 사이 다른 대화로 감 — 돌아오면 대기열에 있게
+      else stash(id, { queue: putBack(stashOf(id).queue, back), paused: true }); // 보내는 사이 다른 대화로 감 — 돌아오면 대기열에 있게
     }
   }, [root, id, scrollOn, t]);
   // 일하는 중이면 대기열(⌘Enter면 바로) — 쉬게 되면 맨 앞 하나를 보냄
   const onSend = (text: string, images: Img[], immediate: boolean) => {
+    sent.current++;
     if (busy && !immediate && queueOn) { setQueue((q) => [...q, { id: ++qid.current, text, images }]); return; }
     void sendNow(text, images);
   };
@@ -334,7 +360,7 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
           {it.text && <div className="max-w-[80%] whitespace-pre-wrap break-words rounded-xl border border-black/[.07] bg-black/[.04] px-3.5 py-2.5 text-sm leading-relaxed text-zinc-800 dark:border-white/[.08] dark:bg-white/[.06] dark:text-zinc-100">{it.text}</div>}
           <div className="flex gap-0.5 opacity-0 transition group-hover/msg:opacity-100 focus-within:opacity-100">
             <button type="button" className={iconBtn} title={t("achat.copy")} aria-label={t("achat.copy")} onClick={() => copy(`u${i}`, it.text)}>{copied === `u${i}` ? <IconCheck size={14} stroke={2} /> : <IconCopy size={14} stroke={1.8} />}</button>
-            <button type="button" className={iconBtn} title={t("achat.edit")} aria-label={t("achat.edit")} onClick={() => setDraft(it.text)}><IconPencil size={14} stroke={1.8} /></button>
+            <button type="button" className={iconBtn} title={t("achat.edit")} aria-label={t("achat.edit")} onClick={() => void editSent(it.text, it.images)}><IconPencil size={14} stroke={1.8} /></button>
             <button type="button" className={iconBtn} title={t("achat.retry")} aria-label={t("achat.retry")} onClick={() => onSend(it.text, [], false)}><IconRefresh size={14} stroke={1.8} /></button>
           </div>
         </div>);
@@ -464,7 +490,7 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
             {queue.map((q) => (
               <div key={q.id} className="flex items-center gap-2 py-1 pl-3 pr-1 text-zinc-700 dark:text-zinc-300">
                 <span className="min-w-0 flex-1 truncate">{q.text || "🖼"}</span>
-                <button type="button" className={iconBtn} title={t("achat.edit")} aria-label={t("achat.edit")} onClick={() => { setQueue((x) => x.filter((y) => y.id !== q.id)); setDraft(q.text); }}><IconPencil size={13} stroke={1.8} /></button>
+                <button type="button" className={iconBtn} title={t("achat.edit")} aria-label={t("achat.edit")} onClick={() => { setQueue((x) => x.filter((y) => y.id !== q.id)); edit(q.text, q.images); }}><IconPencil size={13} stroke={1.8} /></button>
                 <button type="button" onClick={() => { setQueue((x) => x.filter((y) => y.id !== q.id)); void sendNow(q.text, q.images); }}
                   className="flex h-6 items-center gap-1 rounded-md px-2 text-xs text-zinc-600 hover:bg-black/[.05] dark:text-zinc-300 dark:hover:bg-white/[.08]"><IconSend size={12} stroke={1.8} aria-hidden />{t("achat.sendNow")}</button>
                 <button type="button" className={iconBtn} title={t("achat.removeQueued")} aria-label={t("achat.removeQueued")} onClick={() => setQueue((x) => x.filter((y) => y.id !== q.id))}><IconX size={13} stroke={2} /></button>

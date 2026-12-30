@@ -1,11 +1,11 @@
 // 봇 목록 훅(#1397) — GET/POST /api/crew/bots. 이름·설명 표시 규칙도 여기(기본 역할은 i18n).
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Bot, BotOp } from "@/lib/crew/crewBots";
-import { readJson } from "./botRead";
+import { BOTS_CHANGED, readJson } from "./botRead";
 
 export type { Bot };
 export type OpResult = { bots: Bot[]; created?: string; trashed?: string } | "rejected" | "badRepo" | "unknown"; // badRepo = 기본 레포로 못 쓰는 폴더(#1505)
-// // trashed = 삭제로 비켜 둔 봇 폴더(#1399)
+// trashed = 삭제로 비켜 둔 봇 폴더(#1399)
 type T = (k: string, v?: Record<string, string | number>) => string;
 
 // 기본 역할은 role.name이 비어 있어 i18n 이름. 봇 이름을 바꿨으면(meta.name) listBots가 이미 덮어 줌.
@@ -29,7 +29,12 @@ export function useBots(active: boolean) {
     }).catch(() => { if (my === seq.current && g === gen.current) setError(true); }); // 못 읽음 ≠ 봇 없음 — 빈 목록으로 두지 않음(첫 실행 화면으로 착각 방지)
   }, []);
   // 봇 홈이 보일 때마다 다시 읽음(다른 창·레포 패널에서 바뀌었을 수 있음)
-  useEffect(() => { if (active) reload(); }, [active, reload]);
+  useEffect(() => {
+    if (!active) return;
+    reload();
+    window.addEventListener(BOTS_CHANGED, reload);
+    return () => window.removeEventListener(BOTS_CHANGED, reload);
+  }, [active, reload]);
   // 결과: 성공 {bots, created?} / 서버 거절 "rejected" / 시간 초과·연결 끊김 "unknown"(서버가 했을 수도 있음 — 다시 하기 전에 목록 확인)
   const op = useCallback((body: BotOp): Promise<OpResult> => {
     const run = async (): Promise<OpResult> => {
