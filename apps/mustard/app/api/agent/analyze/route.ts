@@ -287,7 +287,8 @@ function isValidAnalyzeRequestPayload(
     value.mode !== "dedup-cards" &&
     value.mode !== "deck-agent" &&
     value.mode !== "quiz" &&
-    value.mode !== "pr-review"
+    value.mode !== "pr-review" &&
+    value.mode !== "draft"
   ) {
     return false;
   }

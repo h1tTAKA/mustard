@@ -1,6 +1,7 @@
 "use client";
 // 워크스페이스 깃 그래프(#649) — /api/repo/git-log → 파싱 → 레인 배정 → SVG(점·선) + 커밋행.
 // 커밋 클릭 → 바뀐 파일(M/A/D) 펼침, 파일 클릭 → onOpenDiff(diff 뷰).
+import DraftWithAi, { type DraftAgent } from "@/components/workspace/DraftWithAi";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { IconCheck, IconLoader2, IconRefresh, IconGitBranch, IconTag, IconChevronRight, IconChevronDown, IconGitCommit, IconCloudDownload, IconArrowDown, IconPlus, IconMinus, IconCloud, IconAlertTriangle } from "@tabler/icons-react";
 import { useT, useToast, useConfirm, getSetting, GKEYS, GIT_DEFAULTS } from "@mustard/core";
@@ -55,7 +56,7 @@ function changeBadge(c: Change): { ch: string; cls: string } {
   return { ch: "M", cls: staged ? "text-emerald-600 dark:text-emerald-500" : "text-amber-600 dark:text-amber-500" };
 }
 
-export default function GitGraph({ root, onOpenDiff, onFocusBranch, onOpenChange, onRefreshed, refreshNonce, focus, onFocusResult }: { root: string; onOpenDiff: (hash: string, file: string) => void; onFocusBranch: (branch: string) => void; onOpenChange?: (file: string, kind: WorktreeKind) => void; onRefreshed?: () => void; refreshNonce?: number; focus?: { hash: string; n: number; file?: string }; onFocusResult?: (found: boolean) => void }) {
+export default function GitGraph({ agent, root, onOpenDiff, onFocusBranch, onOpenChange, onRefreshed, refreshNonce, focus, onFocusResult }: { agent?: DraftAgent; root: string; onOpenDiff: (hash: string, file: string) => void; onFocusBranch: (branch: string) => void; onOpenChange?: (file: string, kind: WorktreeKind) => void; onRefreshed?: () => void; refreshNonce?: number; focus?: { hash: string; n: number; file?: string }; onFocusResult?: (found: boolean) => void }) {
   const t = useT();
   const toast = useToast();
   const [model, setModel] = useState<GitGraphModel | null>(null);
@@ -452,6 +453,7 @@ export default function GitGraph({ root, onOpenDiff, onFocusBranch, onOpenChange
               {/* 커밋 박스(#947·#962) — staged 있으면 메시지 + 커밋(개수 표시). */}
               {changesOpen && staged.length > 0 && (
                 <div className="shrink-0 space-y-1.5 border-t border-zinc-200 p-2 dark:border-zinc-800">
+                  {agent && <DraftWithAi key={root} root={root} kind="commit" value={commitMsg} onChange={setCommitMsg} agent={agent} disabled={committing} />}
                   <textarea value={commitMsg} onChange={(e) => setCommitMsg(e.target.value)} placeholder={t("workspace.gitCommitPlaceholder")} rows={2}
                     onKeyDown={(e) => { if ((e.metaKey || e.ctrlKey) && e.key === "Enter") { e.preventDefault(); void doCommit(); } }}
                     className="w-full resize-none rounded border border-zinc-200 bg-zinc-50 px-2 py-1 text-[11px] text-zinc-900 outline-none focus:border-zinc-400 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-50" />

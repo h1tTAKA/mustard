@@ -23,7 +23,7 @@ type OpenItem = { kind: "issue" | "pr"; number: number } | { kind: "tracker"; is
 // 진단 안내 중 앱이 낸 문구는 표시 때 번역(언어 바뀌어도 재진단 없이 따라옴, #1125) — gh/glab detail은 원문 그대로.
 const DESKTOP_ONLY = "\u0000desktopOnly";
 
-export default function GithubPanel({ root, ciDot, onOpenPrDiff, agent }: { root: string; ciDot?: CiDot; onOpenPrDiff?: (pr: number, file: string) => void; agent?: { providerId: AgentProviderKind; providerSettings: ProviderSettings } }) {
+export default function GithubPanel({ root, ciDot, onOpenPrDiff, agent, draftAgent }: { draftAgent?: { providerId: AgentProviderKind; providerSettings: ProviderSettings }; root: string; ciDot?: CiDot; onOpenPrDiff?: (pr: number, file: string) => void; agent?: { providerId: AgentProviderKind; providerSettings: ProviderSettings } }) {
   const t = useT();
   const [probe, setProbe] = useState<Probe>({ loading: true });
   const [owner, setOwner] = useState<string | null>(null);
@@ -197,7 +197,7 @@ export default function GithubPanel({ root, ciDot, onOpenPrDiff, agent }: { root
                 {t("github.prs")}
                 {ciDot && <span aria-hidden className={`h-1.5 w-1.5 rounded-full ${ciDot === "running" ? "animate-pulse bg-amber-400" : ciDot === "failure" ? "bg-rose-500" : "bg-emerald-500"}`} />}
               </div>
-              <div className="min-h-0 flex-1"><PrList root={root} reloadKey={reload} host={host} onOpen={(n) => setOpen({ kind: "pr", number: n })} /></div>
+              <div className="min-h-0 flex-1"><PrList root={root} draftAgent={draftAgent} reloadKey={reload} host={host} onOpen={(n) => setOpen({ kind: "pr", number: n })} /></div>
             </section>
           </div>
         ) : (

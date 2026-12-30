@@ -312,7 +312,7 @@ export default function SettingsDrawer({
           {activeSection === "set-terminal" && <TerminalSection />}
           {activeSection === "set-workspace" && <WorkspaceSection />}
           {activeSection === "set-code" && <CodeDiffSection />}
-          {activeSection === "set-git" && <GitSection />}
+          {activeSection === "set-git" && <GitSection modeProviders={modeProviders} />}
           {activeSection === "set-quick" && <section id="set-quick" className="scroll-mt-4"><QuickCommandsSection /></section>}
           {activeSection === "set-browser" && <BrowserSection />}
           {activeSection === "set-shortcuts" && <ShortcutsSection />}
