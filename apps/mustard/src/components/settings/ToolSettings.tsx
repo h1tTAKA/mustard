@@ -63,7 +63,7 @@ function McpServers() {
             <li key={s.name} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3">
               <span className="min-w-0 flex-1 basis-40">
                 <span className="block truncate text-sm font-medium text-zinc-700 dark:text-zinc-300">{s.name}</span>
-                <span className="block truncate font-mono text-[11.5px] text-zinc-400 dark:text-zinc-500">{s.own ? t("tools.own") : s.brief || t("tools.locked")}</span>
+                <span className={`block truncate text-[11.5px] text-zinc-400 dark:text-zinc-500 ${!s.own && s.brief ? "font-mono" : ""}`}>{s.own ? t("tools.own") : s.brief || t("tools.locked")}</span>
               </span>
               <span className="flex flex-wrap gap-1.5">
                 {data.agents.map((a) => {
