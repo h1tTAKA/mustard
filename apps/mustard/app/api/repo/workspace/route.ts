@@ -1,6 +1,6 @@
 import { existsSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute } from "node:path";
-import { autoNamable, autoRename, checkWorkspace, createWorkspace, forceDeleteBranch, removeWorkspace, findWorktree, mainRoot, mergedCheck, removeMerged, type PrStart } from "@/lib/repo/workspaces";
+import { autoNamable, autoRename, checkWorkspace, createWorkspace, forceDeleteBranch, removeWorkspace, findWorktree, mainRoot, mergedCheck, removeMerged, runsIn, type PrStart } from "@/lib/repo/workspaces";
 import { chatBusyIn } from "@/lib/chat/chatSessions";
 import { botHome, listBots } from "@/lib/crew/crewBots";
 import { crossSite } from "@/lib/crew/crewPolicy";
@@ -35,7 +35,7 @@ export async function POST(request: Request): Promise<Response> {
       }
       case "merged-check": case "merged-remove": { // #1343 머지된 PR의 작업공간 — 채팅이 일하는 중이면 안 건드림(터미널은 화면이 확인)
         const pr = { headRefName: str(b.headRefName), headRefOid: str(b.headRefOid) };
-        if (await chatBusyIn(dir, listBots().map((x) => botHome(x.id)))) return Response.json({ ok: true, removed: false, why: "busy" });
+        if ((await chatBusyIn(dir, listBots().map((x) => botHome(x.id)))) || (b.action === "merged-remove" && (await runsIn(dir)))) return Response.json({ ok: true, removed: false, why: "busy" });
         return Response.json({ ok: true, at: existsSync(dir) ? realpathSync.native(dir) : dir, ...(b.action === "merged-check" ? await mergedCheck(root, dir, pr) : await removeMerged(root, dir, pr)) });
       }
       case "check": return Response.json({ ok: true, ...(await checkWorkspace(root, dir)) });

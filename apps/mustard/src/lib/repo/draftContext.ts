@@ -12,8 +12,8 @@ const quiet = (p: Promise<string>) => p.then((s) => s.trim(), () => "");
 export interface DraftContext { branch: string; files: string; patch: string; log: string; commits: string; template: string; hidden: string[] }
 
 export const PATCH_MAX = 40_000;
-const SECRET = /(^|\/)([^/]*\.env|\.env\..+|\.envrc|\.npmrc|\.netrc|\.pgpass|\.my\.cnf|\.s3cfg|\.pypirc|\.htpasswd|\.git-credentials|kubeconfig|[^/]*\.tfvars(\.json)?|([^/]*[._-])?secrets?([._-][^/]*)?\.(ya?ml|json|toml|ini|txt|properties)|id_(rsa|dsa|ecdsa|ed25519)|credentials(\.(json|ya?ml|toml|ini))?|auth\.json|\.docker(cfg|configjson)|[^/]*\.tfstate(\.backup)?|service-account[^/]*\.json|[^/]*\.(pem|key|p8|ppk|kdbx|p12|pfx|keystore|jks))$/i;
-const SAMPLE = /\.(example|sample|template|dist)$/i;
+const SECRET = /(^|\/)(\.docker\/config\.json|[^/]*\.env([._-][^/]*)?|google-services\.json|GoogleService-Info\.plist|\.envrc|\.npmrc|\.netrc|\.pgpass|\.my\.cnf|\.s3cfg|\.pypirc|\.htpasswd|\.git-credentials|([^/]*[._-])?kube-?config([._-][^/]*)?|[^/]*\.tfvars(\.json)?|([^/]*[._-])?secrets?([._-][^/]*)?\.(ya?ml|json|toml|ini|txt|properties)|id_(rsa|dsa|ecdsa|ed25519)([._-][^/]*)?|([^/]*[._-])?credentials(\.(json|ya?ml|toml|ini))?|auth\.json|\.docker(cfg|configjson)|[^/]*\.tfstate(\.backup)?|service-account[^/]*\.json|[^/]*\.(pem|key|p8|ppk|kdbx|p12|pfx|keystore|jks))$/i;
+const SAMPLE = /[._-](example|sample|template|dist|pub)$/i; // .pub = 공개 키
 export const isSecretPath = (p: string) => SECRET.test(p) && !SAMPLE.test(p);
 
 // 길면 파일마다 고르게 자름 — 앞 파일 하나가 자리를 다 쓰지 않게. 작은 파일이 남긴 몫은 큰 파일이 나눠 씀

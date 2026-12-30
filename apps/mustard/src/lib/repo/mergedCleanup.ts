@@ -2,7 +2,7 @@
 // 물어보기 = 한 번 알림 + 작업 폴더 목록에 "머지됨" 표시(지우기는 원래 창에서). 자동 = 아무도 안 쓰면 지우고, 못 지우면 이유를 한 번 알림.
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { getSetting, useT, useToast, WKEYS, WORKSPACE_DEFAULTS, type MergedCleanup } from "@mustard/core";
-import { closeWorkspace, openRemoveWorkspace } from "@/lib/repo/workspaceEvents";
+import { CLOSE_WORKSPACE_EVENT, closeWorkspace, openRemoveWorkspace } from "@/lib/repo/workspaceEvents";
 
 const EVERY = 10 * 60_000, GAP = 2 * 60_000; // 창으로 돌아올 때도 보되, 2분 안에는 다시 안 물음(gh 호출)
 const TOLD_KEY = "mustard:merged-told"; // 이미 알린 것 — 앱을 다시 켜도 같은 말을 반복하지 않게
@@ -19,6 +19,7 @@ const setReady = (root: string, found: [string, number][]) => {
 export const mergedPr = (dir: string) => ready.get(dir)?.n;
 export const useMerged = (root: string) => useSyncExternalStore((f) => { subs.add(f); return () => { subs.delete(f); }; }, () => [...ready.values()].filter((v) => v.root === root).length, () => 0);
 
+const wasTold = (key: string): boolean => { try { return (JSON.parse(localStorage.getItem(TOLD_KEY) ?? "[]") as string[]).includes(key); } catch { return false; } };
 const told = (key: string): boolean => { // 처음이면 적고 false
   try {
     const l = JSON.parse(localStorage.getItem(TOLD_KEY) ?? "[]") as string[];
@@ -72,9 +73,11 @@ export function useMergedCleanup(on: boolean, repos: { root: string; seen: strin
         if (c.why) { if (c.why !== "busy") kept(c.why); continue; }
         // 자동 — 지금 보고 있거나 터미널에서 뭔가 돌면 다음에(말하지 않음, 곧 끝날 일)
         if (cur.current.repos.some((x) => x.seen === w.path || x.seen === c.at) || (await termBusy([w.path, c.at ?? w.path]))) { found.push([w.path, pr.number]); continue; }
+        if (wasTold(`${key}:archive-failed`)) { found.push([w.path, pr.number]); continue; } // 정리 스크립트가 실패했으면 되풀이해 돌리지 않음 — 사람이 지우기 창에서(승인 전이면 서버가 안 돌리니 다시 물어봐도 됨)
         const d = await post({ action: "merged-remove", ...ref });
         if (d?.removed) { closeWorkspace(w.path); toast(t("merged.done", { name, n: pr.number })); }
-        else if (d?.ok && d.why !== "busy") kept(d.why === "archive-untrusted" || d.why === "archive-failed" ? "archive" : d.why);
+        else if (d?.ok && (d.why === "busy" || d.why.startsWith("archive"))) { found.push([w.path, pr.number]); if (d.why !== "busy") kept(d.why); } // 그대로 지울 수 있는 것 — 표시는 둠
+        else if (d?.ok) kept(d.why);
       }
       if (alive) setReady(root, found);
     };
@@ -86,6 +89,8 @@ export function useMergedCleanup(on: boolean, repos: { root: string; seen: strin
     const first = setTimeout(() => void run(), 8000), iv = setInterval(() => void run(), EVERY); // 켜자마자 몰리지 않게 조금 뒤
     const focus = () => void run();
     window.addEventListener("focus", focus);
-    return () => { alive = false; clearTimeout(first); clearInterval(iv); window.removeEventListener("focus", focus); };
+    const gone = (e: Event) => { const d = String((e as CustomEvent<string>).detail || "").replace(/\/+$/, ""), r = ready.get(d)?.root; if (r) setReady(r, [...ready].filter(([k, v]) => v.root === r && k !== d).map(([k, v]) => [k, v.n])); }; // 손으로 지우면 "머지됨" 표시도 바로
+    window.addEventListener(CLOSE_WORKSPACE_EVENT, gone);
+    return () => { alive = false; clearTimeout(first); clearInterval(iv); window.removeEventListener("focus", focus); window.removeEventListener(CLOSE_WORKSPACE_EVENT, gone); };
   }, [on, roots]);
 }
