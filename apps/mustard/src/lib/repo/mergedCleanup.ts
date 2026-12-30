@@ -27,11 +27,11 @@ const told = (key: string): boolean => { // 처음이면 적고 false
   } catch { return false; }
 };
 // 그 폴더에 셸이 아닌 것이 도는 터미널이 있나 — 모르면(조회 실패) 있는 것으로
-async function termBusy(dir: string): Promise<boolean> {
+async function termBusy(dirs: string[]): Promise<boolean> {
   const list = window.nunopiDesktop?.terminal?.list;
   if (!list) return true;
   const ss = await list({ strict: true }).catch(() => null);
-  return !ss || ss.some((s) => { const c = (s.cwd ?? "").replace(/\/+$/, ""); return (c === dir || c.startsWith(`${dir}/`)) && (!!s.agent || !/^-?(zsh|bash|sh|fish|dash|ksh|tcsh|nu|pwsh)$/.test(base(s.process ?? ""))); });
+  return !ss || ss.some((s) => { const c = (s.cwd ?? "").replace(/\/+$/, ""); return dirs.some((dir) => c === dir || c.startsWith(`${dir}/`)) && (!!s.agent || !/^-?(zsh|bash|sh|fish|dash|ksh|tcsh|nu|pwsh)$/.test(base(s.process ?? ""))); });
 }
 
 export function useMergedCleanup(on: boolean, repos: { root: string; seen: string }[]) {
@@ -71,7 +71,7 @@ export function useMergedCleanup(on: boolean, repos: { root: string; seen: strin
         }
         if (c.why) { if (c.why !== "busy") kept(c.why); continue; }
         // 자동 — 지금 보고 있거나 터미널에서 뭔가 돌면 다음에(말하지 않음, 곧 끝날 일)
-        if (cur.current.repos.some((x) => x.seen === w.path) || (await termBusy(w.path))) { found.push([w.path, pr.number]); continue; }
+        if (cur.current.repos.some((x) => x.seen === w.path || x.seen === c.at) || (await termBusy([w.path, c.at ?? w.path]))) { found.push([w.path, pr.number]); continue; }
         const d = await post({ action: "merged-remove", ...ref });
         if (d?.removed) { closeWorkspace(w.path); toast(t("merged.done", { name, n: pr.number })); }
         else if (d?.ok && d.why !== "busy") kept(d.why === "archive-untrusted" || d.why === "archive-failed" ? "archive" : d.why);

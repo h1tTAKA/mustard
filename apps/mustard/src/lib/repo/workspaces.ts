@@ -243,8 +243,8 @@ export async function removeWorkspace(root: string, dir: string, o: RemoveOpts =
 // 지금 커밋 = PR의 마지막 커밋일 때만: 머지 뒤 더 커밋했거나, 같은 이름으로 새로 시작한 브랜치면 안 지움. squash 머지도 이걸로 앎(main에는 원래 커밋이 없음).
 export type KeepWhy = "not-ours" | "locked" | "moved" | "dirty" | "ignored" | "env";
 const REMAKE = /^(node_modules|\.next|\.turbo|\.cache|\.parcel-cache|\.vite|__pycache__|\.pytest_cache|\.venv|venv|\.DS_Store|next-env\.d\.ts|.*\.tsbuildinfo)$/; // 다시 만들 수 있는 것
-// 흔한 이름(build·out…)은 손으로 넣은 자료일 수도 있어, 옆에 빌드 설정이 있을 때만(리뷰)
-const BUILT = /^(dist|build|out|coverage|target)$/, MANIFEST = ["package.json", "Cargo.toml", "pyproject.toml", "setup.py", "go.mod", "pom.xml", "build.gradle", "build.gradle.kts", "CMakeLists.txt", "Makefile"];
+// 흔한 이름(build·dist…)은 손으로 넣은 자료일 수도 있어, 옆에 빌드 설정이 있을 때만(리뷰)
+const BUILT = /^(dist|build|coverage|target)$/, MANIFEST = ["package.json", "Cargo.toml", "pyproject.toml", "setup.py", "go.mod", "pom.xml", "build.gradle", "build.gradle.kts", "CMakeLists.txt", "Makefile"];
 const remakable = (dir: string, p: string) => REMAKE.test(basename(p)) || (BUILT.test(basename(p)) && MANIFEST.some((m) => existsSync(join(dir, p, "..", m))));
 export async function mergedCheck(root: string, dir: string, pr: { headRefName: string; headRefOid: string }): Promise<{ why?: KeepWhy; branch: string; ignoredCount: number }> {
   const { branch, locked } = await findWorktree(root, dir);

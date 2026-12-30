@@ -258,8 +258,10 @@ export async function closeChat(root: string, id: string): Promise<boolean> {
 // 막 불러온 채팅은 살아 있는 세션을 확인할 때까지 기다림
 export async function chatBusyIn(dir: string, roots: string[]): Promise<boolean> {
   for (const r of [dir, ...roots]) load(r);
-  await Promise.all([dir, ...roots].map((r) => g.attach?.get(r)));
-  return [...g.chats.values()].some((c) => worksIn(c, dir));
+  const late = Symbol(), r = await Promise.race([Promise.all([dir, ...roots].map((x) => g.attach?.get(x))), new Promise((f) => setTimeout(f, 5000, late))]);
+  if (r === late) return true; // 채팅 서버가 답이 없으면 모르는 것 → 일하는 중으로(리뷰)
+  const real = (p: string) => { try { return realpathSync.native(p); } catch { return p; } }; // 위치가 링크여도 같은 폴더로(리뷰)
+  return [...g.chats.values()].some((c) => worksIn({ ...c, cwd: real(c.cwd) }, real(dir)));
 }
 // #1406 자동화 실행기용 — 대화 상태(바쁨·항목)와 Home Chat 노트 넣기
 export function chatState(root: string, id: string): { busy: boolean; items: ChatItem[]; idleAt?: number } | null {
