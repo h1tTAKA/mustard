@@ -45,8 +45,8 @@ export default function StartHome({ active, picking, text, onText, onOpenFolder,
     return () => window.removeEventListener("keydown", esc);
   }, [menu]);
 
-  const usable = bots?.filter((b) => !b.paused) ?? [];
-  const bot = usable.find((b) => b.id === botId) ?? usable[0] ?? null;
+  const usable = bots ?? []; // 멈춘 봇도 직접 하는 대화는 됨(멈춤은 자동화·요청만) — 저절로 고를 때만 뒤로
+  const bot = usable.find((b) => b.id === botId) ?? usable.find((b) => !b.paused) ?? usable[0] ?? null;
   const send = () => { const s = text.trim(); if (s && bots) onAskBot(bot?.id ?? null, s); };
   const forget = (p: string) => { const n = dropRecent(readRecent(), p); writeRecent(n); setRecent(n); };
   const shown = all ? recent : recent.slice(0, 5);
@@ -99,6 +99,7 @@ export default function StartHome({ active, picking, text, onText, onOpenFolder,
                       <button key={b.id} type="button" role="menuitemradio" aria-checked={b.id === bot?.id} onClick={() => { setBotId(b.id); setMenu(false); taRef.current?.focus(); }}
                         className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[13px] text-zinc-700 outline-none transition hover:bg-black/[.05] focus:bg-black/[.05] dark:text-zinc-200 dark:hover:bg-white/[.08] dark:focus:bg-white/[.08]">
                         <BotAvatar name={botName(t, b)} color={b.color} size={20} /><span className="min-w-0 flex-1 truncate">{botName(t, b)}</span>
+                        {b.paused && <span className="shrink-0 text-[11.5px] text-zinc-500 dark:text-zinc-400">{t("bots.paused")}</span>}
                         {b.id === bot?.id && <IconCheck size={14} stroke={2} className="shrink-0 text-mustard-600 dark:text-mustard-400" aria-hidden />}
                       </button>
                     ))}

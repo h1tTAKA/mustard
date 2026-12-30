@@ -52,16 +52,26 @@ function cloneErrorKind(err) {
   return "failed";
 }
 
-// 주소에 적힌 비밀번호·토큰을 뺀 주소(없으면 null) — 받은 뒤 .git/config에 평문으로 남지 않게. 다음부턴 git의 로그인 저장소(키체인 등)를 씀.
-function withoutSecret(url) {
-  if (!/^https?:/i.test(url)) return null;
+// 주소에 적힌 로그인을 떼어 냄 → { url: 깨끗한 주소, args, env } | null(못 읽는 값).
+// git은 받기 시작할 때 주소를 그대로 .git/config에 적으므로, 처음부터 깨끗한 주소로 받고 로그인은 환경값으로만 넘김(파일·프로세스 인자에 안 남음).
+// 그 서버에만 답함(credential.<서버>.helper) — 다른 곳으로 돌려보내도 토큰이 안 따라감. 저장도 안 하니 다음부턴 이 컴퓨터의 git 로그인을 씀.
+function splitLogin(url) {
+  if (!/^https?:/i.test(url)) return { url, args: [], env: {} };
   const u = new URL(url);
-  if (!u.username && !u.password) return null;
+  if (!u.username && !u.password) return { url, args: [], env: {} };
+  let user, pass;
+  try { user = decodeURIComponent(u.username); pass = decodeURIComponent(u.password); } catch { return null; }
+  if (/[\u0000-\u001f]/.test(user + pass)) return null; // 줄바꿈으로 로그인 답을 바꿔치기 못 하게
   u.username = ""; u.password = "";
-  return u.toString();
+  const key = `credential.${u.origin}.helper`;
+  return {
+    url: u.toString(),
+    args: [...(pass ? ["-c", `${key}=`] : []), "-c", `${key}=!f() { test "$1" = get && printf 'username=%s\\npassword=%s\\n' "$MUSTARD_GIT_USER" "$MUSTARD_GIT_PASS"; }; f`], // 비밀번호까지 적었으면 그것만 씀(저장된 다른 로그인보다 먼저)
+    env: { MUSTARD_GIT_USER: user, MUSTARD_GIT_PASS: pass },
+  };
 }
 
-const running = new Map(); // id → { cancel, kill }
+const running = new Map(); // id → { dir, cancel, kill }
 const ENV = () => ({ ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_ALLOW_PROTOCOL: "https:http:ssh", SSH_ASKPASS_REQUIRE: "never", LC_ALL: "C" });
 
 // 폴더 자리 잡기 — { dir } | { error }
@@ -73,34 +83,31 @@ function claim(parent, name) {
   return { dir };
 }
 
-function cloneRepo({ id, url, parent, name }, onProgress, git = "git") {
-  const u = parseRepoUrl(url);
-  if (!u) return Promise.resolve({ ok: false, kind: "badUrl" });
+function cloneRepo({ id, url, parent, name }, onProgress, git = "git", idleMs = 180_000) {
+  const u = parseRepoUrl(url), login = u && splitLogin(u.url);
+  if (!login) return Promise.resolve({ ok: false, kind: "badUrl" });
   if (typeof id !== "string" || !id || running.has(id)) return Promise.resolve({ ok: false, kind: "failed" });
   const c = claim(parent, name || u.name);
   if (c.error) return Promise.resolve({ ok: false, kind: c.error });
   return new Promise((res) => {
-    let err = "", last = -1, cancelled = false, done = false, child;
+    let err = "", last = -1, cancelled = false, done = false, child, idle;
+    // 아무 소식 없이 멈춘 받기는 끊음(ssh는 git에 멈춤 제한이 없음)
+    const alive = () => { clearTimeout(idle); idle = setTimeout(() => { err += "\nfatal: operation timed out"; stop("SIGTERM"); }, idleMs); };
+    const stop = (sig) => { try { process.kill(-child.pid, sig); } catch { /* 이미 끝남 */ } };
     const finish = (code) => {
-      if (done) return; done = true; running.delete(id);
-      if (code === 0 && !cancelled) {
-        const clean = withoutSecret(u.url);
-        if (!clean) return res({ ok: true, path: c.dir });
-        const wipe = () => { try { rmSync(c.dir, { recursive: true, force: true }); } catch { /* 아래와 같음 */ } res({ ok: false, kind: "failed" }); }; // 토큰을 못 지우면 받은 것도 안 남김
-        const s = spawn(git, ["remote", "set-url", "origin", clean], { cwd: c.dir, env: ENV(), stdio: "ignore" });
-        s.on("error", wipe); s.on("exit", (x) => (x === 0 ? res({ ok: true, path: c.dir }) : wipe()));
-        return;
-      }
+      if (done) return; done = true; running.delete(id); clearTimeout(idle);
+      if (code === 0 && !cancelled) return res({ ok: true, path: c.dir });
       try { rmSync(c.dir, { recursive: true, force: true }); } catch { /* 못 지우면 남음 — 다음에 '이미 있음'으로 보임 */ }
       const kind = cancelled ? "cancelled" : cloneErrorKind(err);
       const lines = mask(err).split(/[\r\n]+/).map((x) => x.trim()).filter((x) => /^(fatal|error|remote: (?!Counting|Compressing|Enumerating|Total)|ssh:)/i.test(x));
       res({ ok: false, kind, detail: cancelled ? undefined : (lines.pop() || "").slice(0, 300) });
     };
-    try { child = spawn(git, ["-c", "http.lowSpeedLimit=1", "-c", "http.lowSpeedTime=60", "clone", "--progress", "--", u.url, c.dir], { cwd: parent, env: ENV(), detached: true, stdio: ["ignore", "ignore", "pipe"] }); }
+    try { child = spawn(git, ["-c", "http.lowSpeedLimit=1", "-c", "http.lowSpeedTime=60", ...login.args, "clone", "--progress", "--", login.url, c.dir], { cwd: parent, env: { ...ENV(), ...login.env }, detached: true, stdio: ["ignore", "ignore", "pipe"] }); }
     catch { return finish(-1); }
-    running.set(id, { cancel: () => { cancelled = true; try { process.kill(-child.pid, "SIGTERM"); } catch { child.kill(); } },
-      kill: () => { cancelled = true; try { process.kill(-child.pid, "SIGKILL"); } catch { /* 이미 끝남 */ } try { rmSync(c.dir, { recursive: true, force: true, maxRetries: 3 }); } catch { /* 위와 같음 */ } } });
+    alive();
+    running.set(id, { dir: c.dir, cancel: () => { cancelled = true; stop("SIGTERM"); }, kill: () => { cancelled = true; stop("SIGKILL"); } });
     child.stderr.on("data", (b) => {
+      alive();
       err = (err + b).slice(-20_000);
       const p = progressOf(b);
       if (p !== null && p > last) { last = p; onProgress?.(p); }
@@ -110,7 +117,13 @@ function cloneRepo({ id, url, parent, name }, onProgress, git = "git") {
   });
 }
 const cancelClone = (id) => { const r = running.get(id); r?.cancel(); return !!r; };
-const cancelAll = () => { for (const r of running.values()) r.kill(); }; // 앱 종료 — 끝나길 기다릴 수 없으니 바로 죽이고 폴더도 여기서 지움
+// 앱 종료 — 바로 죽이고, 다 죽을 틈(0.2초)을 준 뒤 받던 폴더를 지움(살아 있으면 지운 폴더를 다시 만듦)
+const cancelAll = () => {
+  if (!running.size) return;
+  for (const r of running.values()) r.kill();
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200);
+  for (const r of running.values()) try { rmSync(r.dir, { recursive: true, force: true, maxRetries: 3 }); } catch { /* 못 지우면 남음 */ }
+};
 
 function createRepo({ parent, name }, git = "git") {
   const c = claim(parent, typeof name === "string" ? name.trim() : "");
@@ -123,4 +136,4 @@ function createRepo({ parent, name }, git = "git") {
   });
 }
 
-module.exports = { parseRepoUrl, validName, progressOf, cloneErrorKind, mask, withoutSecret, cloneRepo, cancelClone, cancelAll, createRepo, isDir };
+module.exports = { parseRepoUrl, validName, progressOf, cloneErrorKind, mask, splitLogin, cloneRepo, cancelClone, cancelAll, createRepo, isDir };
