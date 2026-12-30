@@ -54,7 +54,7 @@ function Wave({ levels }: { levels: number[] }) {
 export default function ChatComposer({ root, meta, providers, busy, history, ctx, onSend, onStop, onOptions, onAppCommand, draft, onDraftTaken, initialText, initialImages, onText }: {
   root: string; meta: Meta; providers: typeof PROVIDERS; busy: boolean; history: string[]; ctx?: { used: number; win: number };
   onSend: (text: string, images: Img[], now: boolean) => void; onStop: () => void; onOptions: (o: Partial<Pick<Meta, "provider" | "model" | "effort" | "mode">>) => void; onAppCommand: (c: AppCommand) => void;
-  draft?: string; onDraftTaken?: () => void;
+  draft?: string | { text: string; images: Img[] }; onDraftTaken?: () => void;
   initialText?: string; initialImages?: Img[]; onText?: (text: string, images: Img[]) => void; // #1451 탭을 바꿔도 쓰던 글·붙인 그림이 남게(바깥이 채팅별로 들고 있음)
 }) {
   const t = useT();
@@ -166,7 +166,7 @@ export default function ChatComposer({ root, meta, providers, busy, history, ctx
     if (!typing && !document.querySelector('[role="dialog"][aria-modal="true"]')) taRef.current?.focus();
   }, [meta.id]);
   // 편집(내 말 다시 쓰기)·대기열 편집으로 넘어온 글
-  useEffect(() => { if (draft != null) { setInput(draft); onDraftTaken?.(); taRef.current?.focus(); } }, [draft, onDraftTaken]); // eslint-disable-line react-hooks/set-state-in-effect -- 바깥에서 넘긴 글을 입력창으로
+  useEffect(() => { if (draft != null) { if (typeof draft === "string") setInput(draft); else { setInput(draft.text); setImages(draft.images); } onDraftTaken?.(); taRef.current?.focus(); } }, [draft, onDraftTaken]); // eslint-disable-line react-hooks/set-state-in-effect -- 바깥에서 넘긴 글을 입력창으로
   // 실행 AI가 바뀌면 그 모델 목록·커맨드
   useEffect(() => {
     let alive = true;

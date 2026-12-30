@@ -5,7 +5,7 @@ import { readJson } from "./botRead";
 
 export type { Bot };
 export type OpResult = { bots: Bot[]; created?: string; trashed?: string } | "rejected" | "badRepo" | "unknown"; // badRepo = 기본 레포로 못 쓰는 폴더(#1505)
-// // trashed = 삭제로 비켜 둔 봇 폴더(#1399)
+// trashed = 삭제로 비켜 둔 봇 폴더(#1399)
 type T = (k: string, v?: Record<string, string | number>) => string;
 
 // 기본 역할은 role.name이 비어 있어 i18n 이름. 봇 이름을 바꿨으면(meta.name) listBots가 이미 덮어 줌.

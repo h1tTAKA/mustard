@@ -7007,7 +7007,7 @@ const en: Dict = {
   "handToBot.goal": "Goal (optional) — if empty, the bot sums up what's left and asks",
   "handToBot.send": "Hand off",
   "handToBot.noBots": "No bots yet.",
-  "handToBot.newNote": "It gets selected once created. Then press Hand over.",
+  "handToBot.newNote": "It gets selected once created. Then press Hand off.",
   "bots.repo.label": "Default repository",
   "bots.repo.hint": "optional, permissions stay the same",
   "bots.repo.none": "None",
