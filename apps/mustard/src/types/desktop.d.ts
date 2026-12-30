@@ -96,6 +96,15 @@ interface NunopiDesktopApi {
   onNotifyActivate?(cb: (p: { repoPath: string; sessionId?: string }) => void): () => void;
   // 레포 폴더 선택(OS 네이티브 창). 취소 시 { canceled: true }. defaultPath=시작 경로(#939).
   pickRepoFolder(opts?: { defaultPath?: string }): Promise<{ canceled: boolean; path?: string }>;
+  repoGet?: { // #1501
+    clone(o: { id: string; url: string; parent: string; name?: string }): Promise<{ ok: true; path: string } | { ok: false; kind: string; detail?: string }>;
+    cancelClone(id: string): Promise<boolean>;
+    onCloneProgress(cb: (p: { id: string; pct: number }) => void): () => void;
+    create(o: { parent: string; name: string }): Promise<{ ok: true; path: string } | { ok: false; kind: string }>;
+    parseUrl(s: string): Promise<{ url: string; name: string } | null>;
+    existing(paths: string[]): Promise<string[]>;
+    home(): Promise<string>;
+  };
   // 클립보드 이미지를 임시 PNG로 저장하고 경로 반환(#799) — 터미널 Cmd+V 이미지 붙여넣기. 이미지 없으면 ok:false.
   saveClipboardImage?(): Promise<{ ok: boolean; path?: string; error?: string }>;
   // 학습 모드를 별도 창으로 열기(#789) — 멀티모니터. ok:false(reason:"exists")면 이미 떠 있음.

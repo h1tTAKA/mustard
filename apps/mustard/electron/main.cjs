@@ -1420,6 +1420,16 @@ ipcMain.handle("repo:pickFolder", async (_e, opts) => {
   return { canceled: false, path: res.filePaths[0] };
 });
 
+// #1501 주소로 받기·새 레포·최근 레포 확인
+const repoCreate = require("./repo-create.cjs");
+ipcMain.handle("repo:clone", (e, o) => repoCreate.cloneRepo(o ?? {}, (pct) => { if (!e.sender.isDestroyed()) e.sender.send("repo:cloneProgress", { id: o?.id, pct }); }));
+ipcMain.handle("repo:cloneCancel", (_e, id) => repoCreate.cancelClone(id));
+ipcMain.handle("repo:create", (_e, o) => repoCreate.createRepo(o ?? {}));
+ipcMain.handle("repo:parseUrl", (_e, s) => repoCreate.parseRepoUrl(s));
+ipcMain.handle("repo:existing", (_e, paths) => (Array.isArray(paths) ? paths.slice(0, 50).filter((p) => typeof p === "string" && repoCreate.isDir(p)) : []));
+ipcMain.handle("repo:home", () => app.getPath("home"));
+app.on("before-quit", () => repoCreate.cancelAll());
+
 // ── 터미널 — pty를 detached 데몬(terminal-daemon.cjs)이 소유(#682). 앱 종료에도 세션(프로세스) 생존.
 // 메인은 데몬에 소켓 프록시만. terminal:* IPC 계약(ensure/input/resize/kill/data/exit)은 그대로.
 const PTY_BUFFER_MAX = 200_000; // 재생용 스크롤백 상한(문자)

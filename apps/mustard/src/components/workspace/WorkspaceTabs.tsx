@@ -1,7 +1,7 @@
 "use client";
 
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
-import { IconFiles, IconFolderOpen, IconPlus, IconX, IconMessages, IconFileCode, IconFileText, IconCards, IconBell, IconBellOff } from "@tabler/icons-react";
+import { IconFiles, IconPlus, IconX, IconMessages, IconFileCode, IconFileText, IconCards, IconBell, IconBellOff } from "@tabler/icons-react";
 import { useT, useShortcut } from "@mustard/core";
 import { agentNotifyOn, getSetting, setSetting, subscribeSettings, useSetting, AKEYS, AGENT_DEFAULTS, UPDATE_KEYS, BROWSER_KEYS, BROWSER_DEFAULTS, NKEYS, NOTIF_DEFAULTS, CKEYS, desktopNotify, WKEYS, WORKSPACE_DEFAULTS } from "@mustard/core";
 import { crewRoomOpen } from "./crew/crewUi";
@@ -21,10 +21,13 @@ import DaemonOutdatedNotice from "@/components/workspace/DaemonOutdatedNotice";
 import { AgentStateIcon } from "@/components/workspace/AgentStateIcon";
 import { markUnread, publishRepoSessions, repoUnread, useAgentSessionStates } from "@/lib/agentSessionStates";
 import { requestTerminalFocus } from "@/components/workspace/TerminalPane";
-import MustardMark from "@/components/brand/MustardMark";
 import ModeSwitch, { type WsMode } from "@/components/bots/ModeSwitch";
+import { needsOf } from "@/components/bots/botLine";
+import StartHome from "@/components/workspace/StartHome";
+import RepoGetDialog, { type GetKind } from "@/components/workspace/RepoGetDialog";
+import { addRecent, readRecent, seedRecent, writeRecent } from "@/lib/recentRepos";
 import { useBotActivity } from "@/components/bots/useBotActivity";
-import BotHome from "@/components/bots/BotHome";
+import BotHome, { type BotAskIn } from "@/components/bots/BotHome";
 import { useFullscreen } from "@mustard/nunopi";
 import type { AgentProviderKind, ProviderSettings } from "@mustard/core";
 const TABS_KEY = "nunopi:ws-tabs";       // 열린 탭 배열(#731, #769에서 태그드 유니온으로 확장)
@@ -114,6 +117,8 @@ const WorkspaceTabs = forwardRef<WorkspaceTabsHandle, WorkspaceTabsProps>(functi
   // 한 번이라도 활성화된 탭 키 — 이 집합만 실제 마운트(keep-alive). 안 연 탭은 마운트 안 함.
   const [visited, setVisited] = useState<Set<string>>(new Set());
   const [picking, setPicking] = useState(false);
+  const [getRepo, setGetRepo] = useState<GetKind | null>(null); // #1501 주소로 받기·새로 만들기 창
+  const [askText, setAskText] = useState(""), [botAsk, setBotAsk] = useState<BotAskIn | null>(null); // #1501 시작 화면에서 봇에게 맡기는 말(보내지면 비움)
   // #1397 작업 모드 — 봇이면 레포 화면은 숨기기만(터미널·에이전트 그대로), 봇 홈은 한 번 열면 살려 둠.
   const [mode, setMode] = useState<WsMode>("repo");
   const botActivity = useBotActivity(active && mode === "bots", t); // #1470 봇 상태 점·알림 — 봇 화면을 안 열어도 알림
@@ -354,6 +359,9 @@ const WorkspaceTabs = forwardRef<WorkspaceTabsHandle, WorkspaceTabsProps>(functi
 
   // 영속.
   useEffect(() => { if (!mounted) return; try { localStorage.setItem(TABS_KEY, JSON.stringify(tabs)); } catch { /* ignore */ } }, [tabs, mounted]);
+  // #1501 최근 레포 — 이미 열려 있던 탭으로 채우고, 레포 탭을 볼 때마다 맨 앞으로
+  useEffect(() => { if (mounted) writeRecent(seedRecent(readRecent(), tabs.flatMap((x) => (x.type === "repo" ? [x.path] : [])))); }, [mounted, tabs]);
+  useEffect(() => { if (mounted && activeKey?.startsWith("repo:")) writeRecent(addRecent(readRecent(), activeKey.slice(5), Date.now())); }, [mounted, activeKey]);
   useEffect(() => { if (!mounted) return; try { localStorage.setItem(MODE_KEY, mode); } catch { /* ignore */ } }, [mode, mounted]);
   useEffect(() => { if (!mounted) return; try { if (activeKey) localStorage.setItem(ACTIVE_KEY, activeKey); else localStorage.removeItem(ACTIVE_KEY); } catch { /* ignore */ } }, [activeKey, mounted]);
 
@@ -544,21 +552,25 @@ const WorkspaceTabs = forwardRef<WorkspaceTabsHandle, WorkspaceTabsProps>(functi
     setOverKey(null);
   }
 
+  // 경로로 레포 열기(#1501) — 폴더 고르기·받기·새로 만들기·최근이 모두 여기로. 이미 열려 있으면 그 탭으로.
+  function openRepoPath(path: string) {
+    const key = `repo:${path}`;
+    // 추가는 updater 내에서 재확인 — 폴더 피커 동시 resolve 등 레이스 시 이중 추가 방지.
+    setTabs((prev) => (prev.some((x) => tabKey(x) === key) ? prev : [...prev, { type: "repo", path }]));
+    activate(key);
+  }
   async function addRepoTab() {
     if (!desktop?.pickRepoFolder || picking) return;
     setPicking(true);
     try {
       const r = await desktop.pickRepoFolder({ defaultPath: getSetting<string>(WKEYS.defaultFolder, WORKSPACE_DEFAULTS.defaultFolder) || undefined });
       if (!r.canceled && r.path) {
-        const path = r.path;
-        const key = `repo:${path}`;
+        const key = `repo:${r.path}`;
         if (tabs.some((x) => tabKey(x) === key)) { // 이미 열린 레포면 새 탭 없이 안내(자동이동 X, 버튼으로 이동, #787)
           toast(t("workspace.repoAlreadyOpen"), "error", { label: t("workspace.goToTab"), onClick: () => activate(key) });
           return;
         }
-        // 추가는 updater 내에서 재확인 — 폴더 피커 동시 resolve 등 레이스 시 이중 추가 방지.
-        setTabs((prev) => (prev.some((x) => tabKey(x) === key) ? prev : [...prev, { type: "repo", path }]));
-        activate(key);
+        openRepoPath(r.path);
       }
     } catch { /* 무시 */ } finally { setPicking(false); }
   }
@@ -594,6 +606,7 @@ const WorkspaceTabs = forwardRef<WorkspaceTabsHandle, WorkspaceTabsProps>(functi
   // 메뉴 선택 → 레포는 폴더 다이얼로그, 모드는 탭 추가 또는 새 창(#789).
   const onPick = (kind: AddKind, target: "tab" | "window" = "tab") => {
     if (kind === "repo") { void addRepoTab(); return; }
+    if (kind === "clone" || kind === "create") { setGetRepo(kind); return; } // #1501
     if (target === "window") void openModeInWindow(kind);
     else void addModeTab(kind);
   };
@@ -654,7 +667,10 @@ const WorkspaceTabs = forwardRef<WorkspaceTabsHandle, WorkspaceTabsProps>(functi
     return <div className="flex h-full flex-1 items-center justify-center p-8 text-center text-[13px] text-zinc-400 dark:text-zinc-500">{t("workspace.desktopOnly")}</div>;
   }
 
-  const modeSwitch = <ModeSwitch mode={mode} onChange={switchMode} />;
+  // #1501 안 보이는 쪽이 나를 기다리는 수 — 봇 = 답할 카드·'나 필요' 할 일(알림 끈 봇은 뺌), 레포 = 에이전트가 묻거나 막힌 레포
+  const waitBots = Object.entries(botActivity.act).reduce((n, [id, a]) => n + (botActivity.muted[id] ? 0 : needsOf(a)), 0);
+  const waitRepos = tabs.filter((x) => x.type === "repo" && ["waiting", "blocked"].includes(repoStatus[x.wt ?? x.path] ?? "")).length;
+  const modeSwitch = <ModeSwitch mode={mode} onChange={switchMode} waiting={{ repo: waitRepos, bots: waitBots }} />;
 
   // 탭 스트립 — WorkspaceView 헤더 한 줄의 좌측에 pill 형태로(#731). 헤더가 border-b 제공, 자체 bar 없음.
   const tabStrip = (
@@ -713,31 +729,18 @@ const WorkspaceTabs = forwardRef<WorkspaceTabsHandle, WorkspaceTabsProps>(functi
       {/* #1397 봇 홈 — 한 번 열면 살려 둠. 레포 화면은 아래에서 hidden으로만 가림. */}
       {botsSeen && (
         <div className={mode === "bots" ? "flex min-h-0 flex-1" : "hidden"}>
-          <BotHome modeSwitch={modeSwitch} active={active && mode === "bots"} onOpenProject={activate} activity={botActivity}
+          <BotHome modeSwitch={modeSwitch} active={active && mode === "bots"} onOpenProject={activate} activity={botActivity} ask={botAsk} onAskTaken={(sent) => { setBotAsk(null); if (sent) setAskText(""); }}
             projects={tabs.flatMap((x) => (x.type === "repo" ? [{ key: tabKey(x), path: x.wt ?? x.path }] : []))} />
         </div>
       )}
       {/* 본문 — 방문한 탭들 keep-alive(활성만 보임). 탭 스트립은 각 WorkspaceView 헤더 아래에. 탭 없으면 빈 상태. */}
       <div className={mode === "repo" ? "relative flex min-h-0 flex-1" : "hidden"}>
         {tabs.length === 0 ? (
-          <div className="flex h-full flex-1 items-center justify-center p-8">
+          <div className="flex h-full min-w-0 flex-1 flex-col">
             {/* #1397 헤더가 없는 빈 화면에도 모드 전환(신호등 오른쪽) */}
-            <div className={`titlebar-drag absolute inset-x-0 top-0 flex h-10 items-center ${fullscreen ? "pl-2" : "pl-[78px]"}`}>{modeSwitch}</div>
-            <div className="flex max-w-sm flex-col items-center gap-4 text-center">
-              {/* 브랜드 심볼(#906 겨자 꽃가지) + 워드마크. 브랜드명이라 무번역. */}
-              <MustardMark size={60} />
-              <div className="text-2xl font-bold tracking-tight text-mustard-600 dark:text-mustard-400">Mustard</div>
-              <p className="text-[13px] leading-relaxed text-zinc-500 dark:text-zinc-400">{t("workspace.intro")}</p>
-              <button type="button" onClick={(e) => openAddMenu(e.currentTarget)} disabled={picking || !mounted}
-                className="inline-flex items-center gap-2 rounded-xl bg-mustard-500 px-4 py-2 text-[13px] font-semibold text-brown-900 transition hover:bg-mustard-400 disabled:opacity-50">
-                <IconFolderOpen size={16} stroke={2} aria-hidden /> {t("workspace.pickFolder")}
-              </button>
-              {/* 키보드 힌트 — ⌘K 명령 팔레트(컴팩트 치트시트). */}
-              <div className="mt-1 flex items-center gap-2 text-[11px] text-zinc-400 dark:text-zinc-500">
-                <kbd className="rounded border border-zinc-200 bg-zinc-50 px-1.5 py-0.5 font-mono text-[10px] dark:border-zinc-700 dark:bg-zinc-800">⌘K</kbd>
-                <span>{t("workspace.hintPalette")}</span>
-              </div>
-            </div>
+            <div className={`titlebar-drag absolute inset-x-0 top-0 z-10 flex h-10 items-center ${fullscreen ? "pl-2" : "pl-[78px]"}`}>{modeSwitch}</div>
+            {mounted && <StartHome active={active && mode === "repo"} picking={picking} text={askText} onText={setAskText} onOpenFolder={() => void addRepoTab()} onGet={setGetRepo} onOpenPath={openRepoPath}
+              onAskBot={(bot, text) => { setBotAsk({ bot, text, seq: Date.now() }); switchMode("bots"); }} />}
           </div>
         ) : (
           tabs.filter((tab) => visited.has(tabKey(tab))).map((tab) => {
@@ -796,6 +799,7 @@ const WorkspaceTabs = forwardRef<WorkspaceTabsHandle, WorkspaceTabsProps>(functi
         );
       })()}
       <WorkspaceAddMenu anchor={addMenu} onClose={closeAddMenu} onPick={onPick} />
+      {getRepo && <RepoGetDialog key={getRepo} kind={getRepo} onClose={() => setGetRepo(null)} onDone={(p) => { setGetRepo(null); openRepoPath(p); }} />}
       {newWs && <NewWorkspaceDialog root={newWs.root} initial={newWs.initial} onClose={() => setNewWs(null)} />}
       {wsSettings && <WorkspaceSettingsDialog root={wsSettings} onClose={() => setWsSettings(null)} />}
       {rmWs && <RemoveWorkspaceDialog root={rmWs.root} dir={rmWs.dir} onClose={() => setRmWs(null)} />}

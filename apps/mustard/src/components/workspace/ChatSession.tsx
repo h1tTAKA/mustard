@@ -100,7 +100,7 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
   emptyText?: { title: string; sub: string; icon?: ReactNode }; // icon = 가운데 그림(봇 아바타, #1488)
   place?: string; // 아래 줄에 폴더 이름 대신 보일 것(봇 폴더는 bot-xxxx라 알아볼 수 없음, #1488)
   // #1416 빈 채팅 가운데 문구(봇 대화는 실행 AI 이름 대신 봇 이름·설명)
-  prefill?: { text: string; seq: number }; onPrefillTaken?: () => void; // #1414 밖에서 입력창에 넣을 글(봇 제안 [시작]) — 넣으면 바로 비움(다시 그려져도 또 안 들어가게)
+  prefill?: { text: string; seq: number; send?: boolean }; onPrefillTaken?: () => void; // #1414 밖에서 입력창에 넣을 글(봇 제안 [시작]) — 넣으면 바로 비움(다시 그려져도 또 안 들어가게)
 }) {
   const t = useT();
   const id = meta.id;
@@ -117,7 +117,9 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
   useEffect(() => { stash(id, { queue, paused: paused && queue.length > 0 }); }, [id, queue, paused]);
   useEffect(() => { if (paused && !queue.length) setPaused(false); }, [paused, queue.length]); // eslint-disable-line react-hooks/set-state-in-effect -- 비면 붙잡기도 풂(다음에 쌓인 건 보통처럼)
   const [draft, setDraft] = useState<string | undefined>(undefined);
-  useEffect(() => { if (prefill) { setDraft(prefill.text); onPrefillTaken?.(); } }, [prefill?.seq]); // eslint-disable-line react-hooks/exhaustive-deps, react-hooks/set-state-in-effect -- seq가 바뀔 때만 한 번
+  const tookSeq = useRef(0); // 같은 글을 두 번 보내지 않게
+  // send(#1501 시작 화면에서 맡기기) = 대기열에 넣음 — 기록을 다 읽고 쉬고 있을 때 나감(일하는 중이면 끝난 뒤)
+  useEffect(() => { if (!prefill || tookSeq.current === prefill.seq) return; tookSeq.current = prefill.seq; if (prefill.send) setQueue((q) => [...q, { id: ++qid.current, text: prefill.text, images: [] }]); else setDraft(prefill.text); onPrefillTaken?.(); }, [prefill?.seq]); // eslint-disable-line react-hooks/exhaustive-deps, react-hooks/set-state-in-effect -- seq가 바뀔 때만 한 번
   const [note, setNote] = useState("");
   const [copied, setCopied] = useState<string | null>(null);
   const [find, setFind] = useState<{ q: string; idx: number; n: number } | null>(null);
