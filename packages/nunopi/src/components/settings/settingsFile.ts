@@ -23,9 +23,8 @@ const ONE_OF: Record<string, readonly string[]> = { ...Object.fromEntries(AI_KEY
   [VOICEKEYS.mode]: ["auto", "hold", "toggle"], [WKEYS.startMode]: ["last", "repo", "bots"], [AKEYS.keepAwake]: ["off", "working", "always"], [BROWSER_KEYS.userAgent]: ["clean", "default"], [TKEYS.cursorStyle]: ["bar", "block", "underline"], [TKEYS.linkTarget]: ["app", "external"], [TKEYS.linkClick]: ["open", "menu", "off"], [TKEYS.shortcutPriority]: ["app", "terminal"] };
 const OBJECTS: string[] = [TKEYS.customThemes, TKEYS.colorOverridesDark, TKEYS.colorOverridesLight]; // 읽는 쪽이 항목마다 다시 확인함
 
-const theme = (v: unknown) => { const t = readStoredTheme(v); return t && t.name.length <= 200 ? t : null; }; // 파일에서 온 것이라 이름 길이도 봄
 function fits(k: string, v: unknown): boolean {
-  if (k === TKEYS.themeDark || k === TKEYS.themeLight) return !!theme(v); // 고른 터미널 테마 {name, colors}
+  if (k === TKEYS.themeDark || k === TKEYS.themeLight) return !!readStoredTheme(v); // 고른 터미널 테마 {name, colors}
   if (OBJECTS.includes(k)) return typeof v === "object" && v !== null && Array.isArray(v) === (k === TKEYS.customThemes);
   if (typeof v === "string" ? v.length > 20_000 : typeof v === "number" ? !Number.isFinite(v) : typeof v !== "boolean") return false;
   if (k in RANGE) return typeof v === "number" && v >= RANGE[k][0] && v <= RANGE[k][1];
@@ -47,9 +46,10 @@ export function readSettingsFile(text: string, now: Record<string, unknown>, vis
   const can = portable(visible), rows = Object.entries(j.settings as Record<string, unknown>), fit = rows.filter(([k, v]) => can.has(k) && fits(k, v));
   let skipped = rows.length - fit.length;
   const ok = fit.filter((r) => {
+    if (r[0] === TKEYS.themeDark || r[0] === TKEYS.themeLight) r[1] = readStoredTheme(r[1]); // 이름을 자르고 모르는 칸을 뺀 모양으로 저장
     if (r[0] !== TKEYS.customThemes) return true;
     // 내 테마에 더함 — 이름이 같으면 내 것을 둠. 못 넣은 것(모양이 틀림, 이름만 같고 색이 다름, 개수 넘침)이 있으면 건너뛴 것으로 셈
-    const mine = addCustomThemes(now[r[0]], []), from = (r[1] as unknown[]).map(theme), more = addCustomThemes([], from.flatMap((x) => x ?? [])).filter((x) => !mine.some((m) => m.name === x.name));
+    const mine = addCustomThemes(now[r[0]], []), from = (r[1] as unknown[]).map(readStoredTheme), more = addCustomThemes([], from.flatMap((x) => x ?? [])).filter((x) => !mine.some((m) => m.name === x.name));
     const all = [...mine, ...more].slice(0, CUSTOM_THEMES_MAX), has = new Set(all.map((x) => JSON.stringify(x)));
     if (from.some((x) => !x || !has.has(JSON.stringify(x)))) skipped++;
     r[1] = all;
