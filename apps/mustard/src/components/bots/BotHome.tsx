@@ -3,7 +3,7 @@
 // 좁은 폭: 본문 폭을 재서 오른쪽 칸(900px 미만) → 왼쪽 칸(560px 미만) 순으로 붙박이에서 빠짐.
 // 빠진 칸은 헤더 토글로 가운데 위에 덮어 열고, 가운데를 누르면 닫힘. 붙박이 칸의 토글은 그냥 접기/펴기.
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { IconBell, IconBellOff, IconCopy, IconFileExport, IconMail, IconMailOpened, IconPencil, IconPinned, IconPinnedOff, IconPlayerPause, IconPlayerPlay, IconPlus, IconRobot, IconSettings, IconTrash, IconLayoutSidebarLeftExpand, IconLayoutSidebarLeftCollapse, IconLayoutSidebarRightExpand, IconLayoutSidebarRightCollapse } from "@tabler/icons-react";
+import { IconBell, IconBellOff, IconCopy, IconFileExport, IconFolder, IconMail, IconMailOpened, IconPencil, IconPinned, IconPinnedOff, IconPlayerPause, IconPlayerPlay, IconPlus, IconRobot, IconSettings, IconTrash, IconLayoutSidebarLeftExpand, IconLayoutSidebarLeftCollapse, IconLayoutSidebarRightExpand, IconLayoutSidebarRightCollapse } from "@tabler/icons-react";
 import { useConfirm, useT, useToast } from "@mustard/core";
 import { useFullscreen } from "@mustard/nunopi";
 import type { BotActivity } from "./useBotActivity";
@@ -49,7 +49,7 @@ const LEFT_MIN = 560, RIGHT_MIN = 900;
 // ask(#1501) = 시작 화면에서 봇에게 맡긴 말. bot이 없으면(봇이 하나도 없음) 새 봇 창부터 열고, 만들면 그 봇에게 보냄.
 // onAskTaken(보냄?) — false면 못 보냄·그만둠이라 시작 화면이 글을 그대로 둠.
 export type BotAskIn = { bot: string | null; text: string; seq: number };
-export default function BotHome({ modeSwitch, active, projects, onOpenProject, activity, ask, onAskTaken }: { modeSwitch: ReactNode; active: boolean; projects: BotProject[]; onOpenProject: (key: string) => void; activity?: BotActivity; ask?: BotAskIn | null; onAskTaken?: (sent: boolean) => void }) {
+export default function BotHome({ modeSwitch, active, projects, onOpenProject, onOpenRepo, activity, ask, onAskTaken }: { modeSwitch: ReactNode; active: boolean; projects: BotProject[]; onOpenProject: (key: string) => void; onOpenRepo: (path: string) => void; activity?: BotActivity; ask?: BotAskIn | null; onAskTaken?: (sent: boolean) => void }) {
   const t = useT();
   const { bots, error, reload, op, trashLeft } = useBots(active);
   // 고른 봇 — 기억해 두고, 없어졌으면(빼기·다른 창) 맨 위 봇.
@@ -106,7 +106,7 @@ export default function BotHome({ modeSwitch, active, projects, onOpenProject, a
   }, [reload]); // pick은 매번 새로 만들어지지만 하는 일은 같음
   const bot = bots?.find((b) => b.id === picked) ?? bots?.[0] ?? null;
   // 삭제 → 서버가 비켜 둔 봇 폴더를 데스크톱에 휴지통으로 부탁(웹·실패면 봇 폴더 안 .deleted-* 로 남음 — 목록엔 안 보임)
-  const remove = async (id: string): Promise<"ok" | "rejected" | "unknown"> => {
+  const remove = async (id: string): Promise<CreateResult> => {
     const r = await op({ op: "delete", id });
     if (typeof r !== "object") return r;
     if (r.trashed) void trashOnce(r.trashed)?.then((x) => { if (!x?.ok) toast(t("bots.trashFailed"), "error"); }, () => toast(t("bots.trashFailed"), "error"));
@@ -115,7 +115,7 @@ export default function BotHome({ modeSwitch, active, projects, onOpenProject, a
   const save = async (id: string, b: BotFields): Promise<CreateResult> => { const r = await op({ op: "update", id, ...b }); return typeof r === "object" ? "ok" : r; };
   // 새 봇 창에서 만들기 → 서버가 알려 준 새 봇 id를 고름
   const create = async (b: BotFields): Promise<CreateResult> => {
-    const r = await op({ op: "create", name: b.name ?? "", mission: b.mission ?? "", provider: b.provider, model: b.model, color: b.color });
+    const r = await op({ op: "create", name: b.name ?? "", mission: b.mission ?? "", provider: b.provider, model: b.model, color: b.color, repo: b.repo });
     if (typeof r !== "object") return r;
     if (r.created) { pick(r.created); if (waiting) { setView(null); setPrefill({ botId: r.created, text: waiting, seq: Date.now(), send: true }); setWaiting(null); onAskTaken?.(true); } }
     return "ok";
@@ -177,7 +177,7 @@ export default function BotHome({ modeSwitch, active, projects, onOpenProject, a
     groups={groups} selectedGroup={group?.id ?? null} onSelectGroup={setGroupSel} onNewGroup={(bots?.length ?? 0) >= 2 ? () => setNewGroup(true) : undefined} />;
   const center = group && bots ? <BotGroupChat key={group.id} groupId={group.id} bots={bots} /> : bot ? (<>
     {!!bot.paused && <PausedBanner onResume={() => void pause(bot, false)} />}
-    <BotChat key={bot.id} bot={bot} view={view?.botId === bot.id ? view.chatId : null} onCloseView={() => setView(null)} prefill={prefill?.botId === bot.id ? prefill : undefined} onPrefillTaken={() => setPrefill(null)} fresh={fresh} />{/* #1401 Home Chat */}
+    <BotChat key={bot.id} bot={bot} view={view?.botId === bot.id ? view.chatId : null} onCloseView={() => setView(null)} prefill={prefill?.botId === bot.id ? prefill : undefined} onPrefillTaken={() => setPrefill(null)} fresh={fresh} onOpenRepo={onOpenRepo} />{/* #1401 Home Chat */}
   </>) : bots && bots.length === 0 ? (
     // 봇 없음 — 처음 보는 화면: 무엇인지 + [새 봇](만들기는 창으로)
     <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
@@ -236,6 +236,13 @@ export default function BotHome({ modeSwitch, active, projects, onOpenProject, a
         <div className="flex min-w-0 flex-1 items-center">
           {!rightShown && group && <span className="min-w-0 truncate pl-1 text-[13px] font-semibold text-zinc-800 dark:text-zinc-100">{group.name}</span>}
           {!rightShown && !group && bot && <BotTitle name={botName(t, bot)} color={bot.color} act={act} />}
+          {/* #1505 기본 레포 — 누르면 그 레포로 */}
+          {!group && bot?.repo && (
+            <button type="button" onClick={() => onOpenRepo(bot.repo!)} title={bot.repoGone ? `${t("home.gone")} — ${bot.repo}` : t("bots.repo.open", { name: bot.repo })}
+              className={`ml-1.5 flex h-6 min-w-0 max-w-[14rem] shrink items-center gap-1 rounded-md px-1.5 text-[12px] font-medium transition hover:bg-zinc-100 dark:hover:bg-zinc-800 ${bot.repoGone ? "text-amber-700 dark:text-amber-400" : "text-zinc-600 dark:text-zinc-300"}`}>
+              <IconFolder size={14} stroke={1.8} className="shrink-0" aria-hidden /><span className="min-w-0 truncate">{bot.repo.split("/").pop()}</span>
+            </button>
+          )}
         </div>
         <button type="button" onClick={toggleRight} disabled={!right} aria-pressed={rightShown} title={t("bots.rightPanel")} aria-label={t("bots.rightPanel")} className={`${TOGGLE} disabled:pointer-events-none disabled:opacity-40`}>
           {rightShown ? <IconLayoutSidebarRightCollapse size={18} stroke={2} aria-hidden /> : <IconLayoutSidebarRightExpand size={18} stroke={2} aria-hidden />}

@@ -4,7 +4,7 @@
 // Home Chat = 봇 폴더의 열린 대화 중 최근 것. 없으면 봇 설정(실행 AI·모델)으로 하나 만듦. /new = 지금 대화는 기록으로, 새 Home Chat.
 // view = 자동화 탭에서 연 실행 대화(#1406) — Home Chat 대신 보여 주고 [← Home Chat]으로 돌아감(Home Chat 상태는 그대로).
 import { useCallback, useEffect, useState, useRef } from "react";
-import { IconChevronLeft } from "@tabler/icons-react";
+import { IconChevronLeft, IconFolder } from "@tabler/icons-react";
 import { getSetting, useConfirm, useT, CHATKEYS, CHAT_DEFAULTS } from "@mustard/core";
 import ChatSession from "@/components/workspace/ChatSession";
 import { PROVIDERS, post, type AppCommand, type Meta } from "@/components/workspace/ChatComposer";
@@ -32,7 +32,7 @@ const openOnce = (bot: Bot, fresh = false) => {
   return p;
 };
 
-export default function BotChat({ bot, view, onCloseView, prefill, onPrefillTaken, fresh = 0 }: { bot: Bot; view: string | null; onCloseView: () => void; prefill?: { text: string; seq: number; send?: boolean }; onPrefillTaken?: () => void; fresh?: number }) { // fresh = 늘어날 때마다 새 대화(#1492 [대화] 탭의 +)
+export default function BotChat({ bot, view, onCloseView, prefill, onPrefillTaken, fresh = 0, onOpenRepo }: { bot: Bot; view: string | null; onCloseView: () => void; prefill?: { text: string; seq: number; send?: boolean }; onPrefillTaken?: () => void; fresh?: number; onOpenRepo?: (path: string) => void }) { // fresh = 늘어날 때마다 새 대화(#1492 [대화] 탭의 +)
   const t = useT();
   const [chat, setChat] = useState<Meta | null>(null);
   const [failed, setFailed] = useState(false);
@@ -64,7 +64,7 @@ export default function BotChat({ bot, view, onCloseView, prefill, onPrefillTake
     void cmdRef.current("new");
   }, [fresh]);
 
-  if (view) return <RunChat key={view} bot={bot} id={view} onBack={onCloseView} />;
+  if (view) return <RunChat key={view} bot={bot} id={view} onBack={onCloseView} onOpenRepo={onOpenRepo} />;
   if (failed && !chat) return (
     <div className="flex flex-1 items-center justify-center p-8"><ReadFailed text={t("bots.chat.failed")} onRetry={() => void load()} className="max-w-sm" /></div>
   );
@@ -78,9 +78,9 @@ export default function BotChat({ bot, view, onCloseView, prefill, onPrefillTake
 }
 
 // 자동화 실행 대화 보기 — 기록(닫힌 것 포함)에서 찾아 같은 대화 화면으로. 실행 중이면 권한 요청도 여기서 답함.
-function RunChat({ bot, id, onBack }: { bot: Bot; id: string; onBack: () => void }) {
+function RunChat({ bot, id, onBack, onOpenRepo }: { bot: Bot; id: string; onBack: () => void; onOpenRepo?: (path: string) => void }) {
   const t = useT();
-  const [meta, setMeta] = useState<Meta | null | false>(null); // false = 못 찾음
+  const [meta, setMeta] = useState<(Meta & { repo?: string }) | null | false>(null); // false = 못 찾음
   const [failed, setFailed] = useState(false), [again, setAgain] = useState(0);
   useEffect(() => {
     let alive = true;
@@ -97,6 +97,13 @@ function RunChat({ bot, id, onBack }: { bot: Bot; id: string; onBack: () => void
           <IconChevronLeft size={14} stroke={2} aria-hidden /> {t("bots.auto.backHome")}
         </button>
         {meta && <span className="min-w-0 truncate text-[12px] text-zinc-500 dark:text-zinc-400">{meta.title}</span>}
+        {/* #1505 이 대화가 다루는 레포로(넘겨받은 요청·레포 대화) */}
+        {meta && meta.repo && onOpenRepo && (
+          <button type="button" onClick={() => onOpenRepo(meta.repo!)} title={t("bots.repo.open", { name: meta.repo })}
+            className="ml-auto inline-flex min-w-0 max-w-[50%] shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-[11.5px] font-medium text-zinc-600 transition hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-800">
+            <IconFolder size={13} stroke={1.8} className="shrink-0" aria-hidden /><span className="min-w-0 truncate">{t("bots.repo.continue", { name: meta.repo.split("/").pop() ?? "" })}</span>
+          </button>
+        )}
       </div>
       {meta === null && (failed ? <ReadFailed text={t("bots.chat.failed")} onRetry={() => { setFailed(false); setAgain((n) => n + 1); }} className="mx-auto max-w-sm p-8" /> : <Skeleton rows={6} className="mx-auto w-full max-w-xl px-6 py-10" />)}
       {meta === false && <p className="p-8 text-center text-[13px] text-zinc-500 dark:text-zinc-400">{t("bots.auto.chatGone")}</p>}

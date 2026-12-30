@@ -4,7 +4,7 @@
 // 도구는 카드 없이 흐린 한 줄(연달으면 한 문장 요약으로 묶음), 진행은 글자 위 빛(mustard-shimmer), 실패만 빨간 배지.
 // 끝난 턴은 '내 말 · N초 동안 작업 › · 마지막 답'으로 접힘(펼치기 가능). 일하는 중 보낸 말은 대기열(쉬면 하나씩 보냄).
 // ⌘F 찾기(CSS 하이라이트), 내 말 hover = 복사·다시 보내기·고쳐 쓰기, 답 hover = 복사, 코드 블록 hover = 복사.
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import BotOfferCard from "@/components/bots/BotOfferCard";
 import { IconX, IconChevronRight, IconChevronDown, IconChevronUp, IconShieldQuestion, IconAlertTriangle, IconCopy, IconRefresh, IconPencil, IconCheck, IconSend, IconMessageCircle, IconTerminal2, IconFileText, IconPencilCode, IconWorld, IconTool, IconServer, IconFolder, IconGitBranch, IconArrowForwardUp, IconClockPlay } from "@tabler/icons-react";
 import { Skeleton } from "@/components/bots/botRead";
@@ -59,6 +59,8 @@ const stash = (id: string, p: Partial<Stash>) => {
   const n = { ...stashOf(id), ...p };
   if (!n.queue.length && !n.text && !n.images.length && n.scroll == null) stashes.delete(id); else stashes.set(id, n);
 };
+// 못 보낸 글을 돌려받을 곳(#1505) — 지금 떠 있는 그 채팅 화면. 보내는 사이 떠났다 돌아오면 새 화면이 받음(없으면 stash에)
+const takeBack = new Map<string, (q: Queued) => void>();
 const secs = (ms: number) => (ms < 60_000 ? `${Math.max(1, Math.round(ms / 1000))}s` : `${Math.floor(ms / 60_000)}m ${Math.round((ms % 60_000) / 1000)}s`);
 
 // 화면 줄 만들기 — 턴(내 말부터 다음 내 말 전까지)마다, 끝난 옛 턴은 접고, 연달은 도구는 묶음
@@ -192,11 +194,24 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
 
   const queueOn = useSetting<boolean>(CHATKEYS.queueWhileBusy, CHAT_DEFAULTS.queueWhileBusy); // 설정 > 채팅
   const scrollOn = useSetting<boolean>(CHATKEYS.scrollOnSend, CHAT_DEFAULTS.scrollOnSend);
+  useLayoutEffect(() => { // 그려지자마자 — 등록 전에 실패가 끝나 stash로 새지 않게
+    const f = (q: Queued) => { setQueue((all) => [q, ...all]); setPaused(true); };
+    takeBack.set(id, f);
+    return () => { if (takeBack.get(id) === f) takeBack.delete(id); };
+  }, [id]);
   const sendNow = useCallback(async (text: string, images: Img[]) => {
     if (scrollOn) stick.current = true;
     setNote("");
     const r = await post("/api/chat/send", { root, id, text, images: images.map(({ base64, mime }) => ({ base64, mime })) });
-    if (!r?.ok && r?.error) setNote(r.error === "handed-off" ? t("achat.handedOff") : r.error === "hidden-only" ? t("achat.hiddenOnly") : String(r.error));
+    if (r?.ok) return;
+    setNote(r?.error === "handed-off" ? t("achat.handedOff") : r?.error === "hidden-only" ? t("achat.hiddenOnly") : r?.error ? String(r.error) : t("achat.notSent"));
+    // #1505 서버가 받기 전에 막힘(연결 끊김·넘긴 대화) — 글이 어디에도 안 남으므로 대기열 맨 앞에 붙잡아 둠(다시 보내기·고치기는 대기열 버튼으로)
+    if (!r?.kept && r?.error !== "hidden-only") {
+      const back = { id: Date.now(), text, images }; // 순번(작은 수)과 안 겹침
+      const f = takeBack.get(id);
+      if (f) f(back);
+      else stash(id, { queue: [back, ...stashOf(id).queue], paused: true }); // 보내는 사이 다른 대화로 감 — 돌아오면 대기열에 있게
+    }
   }, [root, id, scrollOn, t]);
   // 일하는 중이면 대기열(⌘Enter면 바로) — 쉬게 되면 맨 앞 하나를 보냄
   const onSend = (text: string, images: Img[], immediate: boolean) => {

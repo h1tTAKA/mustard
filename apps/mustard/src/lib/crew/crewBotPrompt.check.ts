@@ -46,6 +46,16 @@ assert.ok(!botSystemPrompt(bot.home, false)!.includes("## Workers"), "Home Chat�
 // MCP 허용 목록(#1440) — 고르면 안내, all이면 없음
 assert.ok(buildBotPrompt({ name: "R", about: "", memory: "", firstRun: false, mcp: ["github"] }).includes('MCP servers you may use: "github"'));
 assert.ok(!buildBotPrompt({ name: "R", about: "", memory: "", firstRun: false }).includes("## Tools"));
+// #1505 기본 레포 — 지시문에 위치, 레포 대화엔 없음. 대화 중 바뀌면 한 번 알림
+assert.ok(buildBotPrompt({ name: "R", about: "", memory: "", firstRun: false, repo: "/r/a b" }).includes('default repository: "/r/a b"'));
+assert.ok(!buildBotPrompt({ name: "R", about: "", memory: "", firstRun: false, repo: "/r/a", home: "/h", workdir: "/r/b" }).includes("## Default repository"));
+{
+  const f = (repo: string) => ({ about: "", memory: "", repo, bf: { a: "", m: "", r: repo } });
+  assert.strictEqual(botFilesNote({ a: "", m: "" }, f("")), "", "이 기능 전 대화 + 레포 없음 = 조용");
+  assert.ok(botFilesNote({ a: "", m: "" }, f("/r/a")).includes('"/r/a"'));
+  assert.strictEqual(botFilesNote(f("/r/a").bf, f("/r/a")), "");
+  assert.ok(botFilesNote(f("/r/a").bf, f("")).includes("removed or its folder is gone"));
+}
 // #1472 대화 중 바뀐 기억 — 바뀐 파일만, 같으면 빈 글, 모르면 통째로
 {
   const h = join(botsDir(), "memtest"); mkdirSync(h, { recursive: true });

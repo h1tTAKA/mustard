@@ -67,9 +67,9 @@ export default function ReadyCheck({ onInstalled, onRunning }: { onInstalled?: (
   useEffect(() => {
     if (!run || !cwd || !nd?.terminal.shellInput) return;
     const term = nd.terminal, { id, row } = run;
-    let stop = false, sent = false, ended = false, shell = "", idle = 0, wasBusy = false, tries = 0, tail = "", timer: ReturnType<typeof setTimeout>;
+    let stop = false, sent = false, ended = false, shell = "", idle = 0, wasBusy = false, tries = 0, tail = "", cut = false, timer: ReturnType<typeof setTimeout>;
     const end = () => { if (ended || stop) return; ended = true; setLive(false); void check(true); };
-    const off = term.onData((p) => { if (p.id !== id || !sent || ended) return; tail = (tail + p.data).slice(-400); if (sawDone(tail)) end(); });
+    const off = term.onData((p) => { if (p.id !== id || !sent || ended) return; tail = (tail + p.data).slice(-400); if (tail.includes("^C")) cut = true; if (cut) idle = 0; /* 아직 뭔가 찍히면 도는 중 */ if (sawDone(tail)) end(); });
     const offExit = term.onExit((p) => { if (p.id === id) { sent = true; end(); } }); // 셸이 닫힘(exit) — 끝 표시가 안 찍힘
     const proc = async () => (await term.list({ setup: true }).catch(() => []))?.find((x) => x.id === id)?.process?.trim();
     const tick = async () => {
@@ -84,7 +84,7 @@ export default function ReadyCheck({ onInstalled, onRunning }: { onInstalled?: (
       } else {
         const p = await proc();
         if (p !== undefined && p !== shell) { wasBusy = true; idle = 0; }
-        else if (p && wasBusy && !/^-?bash$/.test(p) && ++idle >= 2) end(); // bash는 설치 스크립트의 bash와 구분이 안 돼 글로만 판단(bash는 ⌃C로 끊어도 뒤의 printf가 찍힘 — 실제로 확인)
+        else if (p && (cut || (wasBusy && !/^-?bash$/.test(p))) && ++idle >= (/^-?bash$/.test(p) ? 5 : 2)) end(); // bash는(그래서 더 오래 조용해야 끝으로 봄) 설치 스크립트의 bash와 구분이 안 돼 글이나 ⌃C(화면에 ^C가 찍힘)로만 판단 — ⌃C 뒤의 printf는 bash 3.2에선 찍히지만 4.0부터는 줄 전체가 끊김
       }
       if (!stop && !ended) timer = setTimeout(tick, sent ? 1500 : 500);
     };
