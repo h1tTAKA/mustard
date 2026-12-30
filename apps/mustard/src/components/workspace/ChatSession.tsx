@@ -4,7 +4,7 @@
 // 도구는 카드 없이 흐린 한 줄(연달으면 한 문장 요약으로 묶음), 진행은 글자 위 빛(mustard-shimmer), 실패만 빨간 배지.
 // 끝난 턴은 '내 말 · N초 동안 작업 › · 마지막 답'으로 접힘(펼치기 가능). 일하는 중 보낸 말은 대기열(쉬면 하나씩 보냄).
 // ⌘F 찾기(CSS 하이라이트), 내 말 hover = 복사·다시 보내기·고쳐 쓰기, 답 hover = 복사, 코드 블록 hover = 복사.
-import { promptSent } from "@/lib/autoBranch";
+import { promptSent } from "@/lib/promptEvent";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import BotOfferCard from "@/components/bots/BotOfferCard";
 import { IconX, IconChevronRight, IconChevronDown, IconChevronUp, IconShieldQuestion, IconAlertTriangle, IconCopy, IconRefresh, IconPencil, IconCheck, IconSend, IconMessageCircle, IconTerminal2, IconFileText, IconPencilCode, IconWorld, IconTool, IconServer, IconFolder, IconGitBranch, IconArrowForwardUp, IconClockPlay } from "@tabler/icons-react";

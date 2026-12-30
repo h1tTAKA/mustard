@@ -1,7 +1,8 @@
 "use client";
 
 import { useMergedCleanup } from "@/lib/repo/mergedCleanup";
-import { autoNameBranch, PROMPT_EVENT } from "@/lib/autoBranch";
+import { autoNameBranch } from "@/lib/autoBranch";
+import { PROMPT_EVENT } from "@/lib/promptEvent";
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { IconFiles, IconPlus, IconX, IconMessages, IconFileCode, IconFileText, IconCards, IconBell, IconBellOff, IconCopy, IconRobot } from "@tabler/icons-react";
 import { GKEYS, withModel, useT, useShortcut } from "@mustard/core";

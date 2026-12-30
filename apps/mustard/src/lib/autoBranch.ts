@@ -4,8 +4,6 @@ import type { AgentProviderKind, ProviderSettings } from "@mustard/core";
 import { askAgent } from "@/lib/hunkNotes";
 import { cleanDraft } from "@/lib/gitDraft";
 
-export const PROMPT_EVENT = "mustard:prompt-sent"; // 채팅에서 지시를 보냄 {root, text}
-export const promptSent = (root: string, text: string) => window.dispatchEvent(new CustomEvent(PROMPT_EVENT, { detail: { root, text } }));
 const MAX_TRIES = 3; // 인사말 등으로 이름을 못 지으면 다음 지시에서 다시 — 작업공간마다 이만큼만
 const seen = new Map<string, { /* said = 이미 본 글(터미널이 둘이면 번갈아 와서 하나만 기억하면 같은 글로 횟수를 다 씀) */ tries: number; said: Set<string>; busy: boolean; done: boolean }>();
 

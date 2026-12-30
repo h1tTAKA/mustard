@@ -1,4 +1,4 @@
-import { promptSent } from "@/lib/autoBranch";
+import { promptSent } from "../promptEvent.ts";
 import { CHATKEYS, CHAT_DEFAULTS, getSetting } from "@mustard/core/settings";
 // #1372 인앱 브라우저 '에이전트로 보내기' 받을 곳 — 이 레포의 터미널 에이전트 탭 + 열린 채팅 탭.
 // 하나면 바로, 여럿이면 고르게. 터미널 쪽 "셸이면 안 보냄"은 main이 보낼 때 다시 확인(목록은 보여 주기만).
