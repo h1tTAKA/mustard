@@ -18,7 +18,8 @@ export const workspacesDir = () => process.env.MUSTARD_WORKSPACES_DIR || join(ho
 const madeFile = () => process.env.MUSTARD_WORKSPACES_FILE || join(homedir(), ".nunopi", "workspaces.json");
 const readMade = (): string[] => { try { const j: unknown = JSON.parse(readFileSync(madeFile(), "utf8")); return Array.isArray(j) ? j.filter((x): x is string => typeof x === "string") : []; } catch { return []; } };
 function noteMade(dir: string) {
-  const f = madeFile(), list = [...new Set([...readMade(), real(dir)])].slice(-500);
+  // 앱 밖에서 지운 것(윗폴더는 있는데 그 폴더만 없음)은 뺌. 윗폴더도 없으면 뺀 외장 디스크일 수 있어 둠
+  const f = madeFile(), list = [...new Set([...readMade().filter((d) => existsSync(d) || !existsSync(join(d, ".."))), real(dir)])].slice(-500);
   mkdirSync(join(f, ".."), { recursive: true });
   writeFileSync(`${f}.tmp`, JSON.stringify(list), { mode: 0o600 }); renameSync(`${f}.tmp`, f);
 }
@@ -265,11 +266,11 @@ export async function mergedCheck(root: string, dir: string, pr: { headRefName: 
   return keep(undefined, c.ignoredCount);
 }
 // 이 폴더 안에서 도는 프로그램이 있나(셸은 뺌 — 노는 터미널) — 터미널 목록은 띄운 폴더만 알아 cd로 들어온 것·앱 밖 터미널을 못 봄
-// 한계: lsof가 없으면 모름 → false(다른 확인만으로)
+// 모르면(시간 초과, lsof를 못 돌림) 도는 것으로 침 — 지우지 않게. 끝난 코드 1은 "없음"이거나 일부를 못 읽은 것이라 나온 것만 봄
 const SHELLS = /^-?(zsh|bash|sh|fish|dash|ksh|tcsh|nu|pwsh|login)$/;
 export async function runsIn(dir: string): Promise<boolean> {
-  const out = await new Promise<string>((res) => execFile(process.platform === "darwin" ? "/usr/sbin/lsof" : "lsof", ["-w", "-d", "cwd", "-Fcn"], { timeout: 15_000, maxBuffer: 20_000_000 }, (e, o) => res(e && (e as { killed?: boolean }).killed ? "\0" : String(o)))); // 일부를 못 읽으면 1로 끝나지만 읽은 것은 나옴
-  if (out === "\0") return true; // 시간 초과 = 모름 → 일하는 중으로
+  const out = await new Promise<string>((res) => execFile(process.platform === "darwin" ? "/usr/sbin/lsof" : "lsof", ["-w", "-d", "cwd", "-Fcn"], { timeout: 15_000, maxBuffer: 20_000_000 }, (e, o) => res(e && typeof (e as { code?: unknown }).code !== "number" ? "\0" : String(o))));
+  if (out === "\0") return true;
   const at = real(dir); let cmd = "";
   for (const l of out.split("\n")) { if (l[0] === "c") cmd = l.slice(1); else if (l[0] === "n" && (l.slice(1) === at || l.startsWith(`${at}/`, 1)) && !SHELLS.test(cmd)) return true; }
   return false;

@@ -73,10 +73,11 @@ export function useMergedCleanup(on: boolean, repos: { root: string; seen: strin
         if (c.why) { if (c.why !== "busy") kept(c.why); continue; }
         // 자동 — 지금 보고 있거나 터미널에서 뭔가 돌면 다음에(말하지 않음, 곧 끝날 일)
         if (cur.current.repos.some((x) => x.seen === w.path || x.seen === c.at) || (await termBusy([w.path, c.at ?? w.path]))) { found.push([w.path, pr.number]); continue; }
-        if (wasTold(`${key}:archive`)) { found.push([w.path, pr.number]); continue; } // 정리 스크립트가 실패·승인 전이면 되풀이해 돌리지 않음 — 사람이 지우기 창에서
+        if (wasTold(`${key}:archive-failed`)) { found.push([w.path, pr.number]); continue; } // 정리 스크립트가 실패했으면 되풀이해 돌리지 않음 — 사람이 지우기 창에서(승인 전이면 서버가 안 돌리니 다시 물어봐도 됨)
         const d = await post({ action: "merged-remove", ...ref });
         if (d?.removed) { closeWorkspace(w.path); toast(t("merged.done", { name, n: pr.number })); }
-        else if (d?.ok && d.why !== "busy") kept(d.why === "archive-untrusted" || d.why === "archive-failed" ? "archive" : d.why);
+        else if (d?.ok && (d.why === "busy" || d.why.startsWith("archive"))) { found.push([w.path, pr.number]); if (d.why !== "busy") kept(d.why); } // 그대로 지울 수 있는 것 — 표시는 둠
+        else if (d?.ok) kept(d.why);
       }
       if (alive) setReady(root, found);
     };
