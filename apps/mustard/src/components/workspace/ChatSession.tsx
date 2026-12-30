@@ -139,7 +139,7 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
     edit(text);
     const imgs = (await Promise.all(names.map((n) => readImg(n).catch(() => null)))).filter((x) => x !== null);
     if (imgs.length < names.length) toast(t("achat.editImageFailed", { n: names.length - imgs.length }), "error");
-    if (!imgs.length) return;
+    if (!imgs.length || !stashOf(id).text.startsWith(text)) return; // 그새 보냈거나 지웠으면 안 붙임(다음 글에 딸려 가지 않게)
     if (alive.current) edit("", imgs); else stash(id, { images: [...imgs, ...stashOf(id).images] }); // 그새 탭을 옮겼으면 돌아왔을 때 보이게
   };
   const tookSeq = useRef(0); // 같은 글을 두 번 보내지 않게
