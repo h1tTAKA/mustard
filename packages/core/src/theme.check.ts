@@ -7,7 +7,7 @@ import { THEMES, DARK_THEME_IDS, DEFAULT_THEME } from "./theme.ts";
 const read = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8");
 const css = read("./styles/themes.css");
 const msgs = read("./i18n/messages.ts");
-const drawer = read("../../nunopi/src/components/settings/SettingsDrawer.tsx");
+const drawer = read("../../nunopi/src/components/settings/AppearanceSection.tsx");
 
 // 상대 휘도 대비(WCAG).
 const lum = (hex: string) => {

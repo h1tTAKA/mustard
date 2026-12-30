@@ -16,6 +16,8 @@ export const SETTINGS_SEARCH: Record<string, SearchItem[]> = {
   "set-quick": [["quick.title", "quick.desc"], "quick.howTo"],
   "set-browser": [["browser.agentControl", "browser.agentControlDesc"], ["browser.homePage", "browser.homePageDesc"], ["settings.terminalLinkTarget", "browser.linkTargetDesc"], ["browser.linkBackground", "browser.linkBackgroundDesc"], ["browser.userAgent", "browser.userAgentDesc"], ["browser.searchEngine", "browser.searchEngineDesc"], ["browser.defaultZoom", "browser.defaultZoomDesc"], ["browser.clearData", "browser.clearDataDesc"]], // #1209
   "set-shortcuts": ["settings.shortcutsSearch"],
+  "set-bots": ["bots.settings.title", "bots.tidy.title", "bots.look.title", "bots.conn.title"], // #1507 앱이 끼워 넣는 페이지(없는 앱에서는 결과에서 빠짐)
+  "set-repos": [["wsSettings.setup", "wsSettings.setupHint"], "wsSettings.setupAuto", ["wsSettings.archive", "wsSettings.archiveHint"], ["wsSettings.shared", "wsSettings.sharedHint"], "settings.reposBots"],
   "set-agents": [["setup.reopen", "setup.reopenDesc"], ["settings.defaultAgent", "settings.defaultAgentHint"], "agents.permTitle", ["agents.awakeTitle", "agents.awakeHint"], ["agents.trustTitle", "agents.trustHint"], "settings.agentExtraArgs", ["agents.env", "agents.envHint"], "settings.cliPath", "settings.model", "agents.installed", "agents.available"],
   "set-catchup": [["settings.catchupEnabled", "settings.catchupEnabledDesc"], ["settings.catchupExplain", "settings.catchupExplainDesc"], ["settings.catchupDiff", "settings.catchupDiffDesc"],
     ["settings.catchupSessions", "settings.catchupSessionsDesc"], ["settings.catchupTerms", "settings.catchupTermsDesc"], ["settings.catchupChat", "settings.catchupChatDesc"], "settings.catchupChatCards", "settings.catchupBeginner"],

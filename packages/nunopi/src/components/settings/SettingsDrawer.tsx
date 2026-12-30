@@ -1,7 +1,7 @@
 "use client";
 // 설정 화면의 틀 — 왼쪽 메뉴·검색·이동. 칸마다의 내용은 *Section.tsx(#1507).
-import { Fragment, useState, useEffect, useRef, type ReactNode } from "react";
-import { IconMessageCircle, IconMicrophone, IconLayoutKanban, IconKeyboard, IconCode, IconWorld, IconRefresh, IconArrowLeft, IconAdjustments, IconPalette, IconLanguage, IconRobot, IconSparkles, IconTerminal2, IconBell, IconShieldHalf, IconFolder, IconGitBranch, IconPlug, IconActivity, IconDeviceDesktop, IconBolt, IconSearch, IconX, IconSitemap } from "@tabler/icons-react";
+import { Fragment, useState, useEffect, useRef, type ComponentType, type ReactNode } from "react";
+import { IconMessageCircle, IconMicrophone, IconLayoutKanban, IconKeyboard, IconCode, IconWorld, IconRefresh, IconArrowLeft, IconAdjustments, IconPalette, IconLanguage, IconRobot, IconSparkles, IconTerminal2, IconBell, IconShieldHalf, IconFolder, IconGitBranch, IconPlug, IconActivity, IconDeviceDesktop, IconBolt, IconSearch, IconX, IconMenu2, IconSitemap } from "@tabler/icons-react";
 import { type AgentProviderKind, type AnalyzeMode, type ProviderSettings, useT, useAllSettings, OPEN_SETTINGS_EVENT, type ThemeId } from "@mustard/core";
 import type { LearnProviderMode, ModeModels, ModeProviders } from "../../lib/modeProviders";
 import { XIcon } from "../learning/icons";
@@ -60,6 +60,8 @@ interface SettingsDrawerProps {
   workspaceSettings?: boolean;
   // 에이전트 CLI 상태 목록의 브랜드 로고(#1171) — AgentLogo는 apps 소유(패키지 경계)라 주입. 없으면 이름만.
   agentLogo?: (id: string) => ReactNode;
+  // 앱이 끼워 넣는 페이지(#1507 봇·레포별) — label = 문구 키. 상수로 넘길 것.
+  appPages?: { id: string; label: string; Icon: typeof IconPalette; Page: ComponentType }[];
 }
 
 export default function SettingsDrawer({
@@ -83,6 +85,7 @@ export default function SettingsDrawer({
   onNunopiEnabledChange,
   workspaceSettings = true,
   agentLogo,
+  appPages = [],
 }: SettingsDrawerProps) {
   const t = useT(), all = useAllSettings();
   const [activeSection, setActiveSection] = useState("set-appearance"); // 좌측 선택 = 우측 그 섹션만 렌더(#925). 훅은 early-return 위에.
@@ -97,6 +100,8 @@ export default function SettingsDrawer({
   const [q, setQ] = useState("");
   const [sel, setSel] = useState(0);
   const [jump, setJump] = useState<{ label: string; n: number } | null>(null); // 이동 후 찾을 항목 이름(n = 같은 항목 다시 눌러도 다시 강조)
+  const [menu, setMenu] = useState(false); // #1507 좁은 창(720px 아래)에서 왼쪽 메뉴를 펼쳤나 — 넓은 창에서는 늘 보임
+  const go = (id: string) => { setActiveSection(id); setMenu(false); };
   const searchRef = useRef<HTMLInputElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   // ⌘F(Ctrl+F) = 검색칸 — 설정이 열려 있을 때만(설정은 전체 화면이라 터미널 ⌘F와 안 겹침)
@@ -108,7 +113,7 @@ export default function SettingsDrawer({
       if ((e.key.toLowerCase() !== "f" && e.code !== "KeyF") || e.shiftKey || e.altKey || (mac ? !e.metaKey || e.ctrlKey : !e.ctrlKey || e.metaKey)) return;
       const tg = e.target as HTMLElement | null;
       if (tg && tg !== searchRef.current && (tg.closest("input:not([type=checkbox]):not([type=radio]):not([type=range]), textarea, [contenteditable='true']"))) return;
-      e.preventDefault(); searchRef.current?.focus(); searchRef.current?.select();
+      e.preventDefault(); setMenu(true); requestAnimationFrame(() => { searchRef.current?.focus(); searchRef.current?.select(); }); // 접힌 메뉴면 펴진 뒤에
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -165,6 +170,7 @@ export default function SettingsDrawer({
     { id: "set-quick", label: t("quick.title"), Icon: IconBolt, show: workspaceSettings, group: t("settings.groupEnvironment") }, // #1194
     { id: "set-browser", label: t("browser.section"), Icon: IconWorld, show: workspaceSettings, group: t("settings.groupEnvironment") }, // #1209
     { id: "set-shortcuts", label: t("settings.shortcutsSection"), Icon: IconKeyboard, show: true, group: t("settings.groupEnvironment") }, // #1027
+    ...appPages.map((p) => ({ id: p.id, label: t(p.label), Icon: p.Icon, show: true, group: t("settings.groupBots") })),
     { id: "set-agents", label: t("settings.provider"), Icon: IconRobot, show: true, group: t("settings.groupAgents") },
     { id: "set-catchup", label: t("settings.catchupSection"), Icon: IconActivity, show: workspaceSettings, group: t("settings.groupAgents") }, // #1049
     { id: "set-arch", label: t("settings.archSection"), Icon: IconSitemap, show: workspaceSettings, group: t("settings.groupAgents") }, // #1322
@@ -177,13 +183,16 @@ export default function SettingsDrawer({
   ];
   // #1195 검색 결과 — 섹션 이름은 SECTIONS에서, 안 보이는 섹션은 뺌. 결과는 싸서 매 렌더 계산(이 아래는 훅을 못 씀).
   const hits = q.trim() ? searchSettings(q, (k) => t(k), (id) => SECTIONS.find((x) => x.id === id)?.label ?? id, (id) => !!SECTIONS.find((x) => x.id === id)?.show) : [];
-  const openHit = (h: { section: string; label: string }) => { setActiveSection(h.section); setJump((p) => ({ label: h.label, n: (p?.n ?? 0) + 1 })); };
+  const openHit = (h: { section: string; label: string }) => { go(h.section); setJump((p) => ({ label: h.label, n: (p?.n ?? 0) + 1 })); };
   const changed = changedSettings(all, (id) => !!SECTIONS.find((x) => x.id === id)?.show).length; // #1507
   void variant;
   return (
     <div className="fixed inset-0 z-[90] flex bg-white text-zinc-900 dark:bg-[var(--ink)] dark:text-zinc-100">
       {/* 좌측 섹션 사이드바 — 상단 titlebar 공간(pt) 확보(macOS 신호등 버튼 겹침 방지) + 창 이동 드래그. */}
-      <nav className="titlebar-drag flex w-56 shrink-0 flex-col gap-0.5 border-r border-zinc-200 px-3 pb-3 pt-10 dark:border-zinc-800">
+      {/* 좁은 창에서는 접어 두고 [메뉴]로 내용 위에 펼침(#1507) */}
+      {menu && <div className="absolute inset-0 z-10 bg-black/40 min-[720px]:hidden" onClick={() => setMenu(false)} aria-hidden />}
+      <nav onKeyDown={(e) => { if (e.key === "Escape" && menu) setMenu(false); }}
+        className={`titlebar-drag flex w-56 shrink-0 flex-col gap-0.5 border-r border-zinc-200 px-3 pb-3 pt-10 dark:border-zinc-800 max-[719px]:absolute max-[719px]:inset-y-0 max-[719px]:left-0 max-[719px]:z-20 max-[719px]:bg-white max-[719px]:shadow-xl max-[719px]:dark:bg-[var(--ink)] ${menu ? "" : "max-[719px]:hidden"}`}>
         <button type="button" onClick={onClose} className="mb-2 flex items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[13px] font-medium text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-700 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-200">
           <IconArrowLeft size={16} stroke={2} aria-hidden /> {t("settings.backToApp")}
         </button>
@@ -212,7 +221,7 @@ export default function SettingsDrawer({
                   <Fragment key={`${h.section}:${h.label}:${i}`}>
                     {/* 섹션 줄 — 왼쪽 메뉴와 같은 아이콘·이름, 누르면 그 섹션으로 */}
                     {newSec && sec && (
-                      <button type="button" onClick={() => setActiveSection(sec.id)}
+                      <button type="button" onClick={() => go(sec.id)}
                         className={`mt-1.5 flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[13px] font-semibold transition hover:bg-zinc-100 dark:hover:bg-zinc-800 ${activeSection === sec.id ? "text-zinc-900 dark:text-zinc-50" : "text-zinc-600 dark:text-zinc-300"}`}>
                         <sec.Icon size={16} stroke={1.75} className={`shrink-0 ${activeSection === sec.id ? "text-mustard-500" : "text-zinc-400 dark:text-zinc-500"}`} aria-hidden />{sec.label}
                       </button>
@@ -231,10 +240,10 @@ export default function SettingsDrawer({
               })}
             </div>
           )
-        ) : <>
+        ) : <div className="nunopi-scroll -mx-1 flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-1">{/* 창이 낮으면 메뉴만 스크롤 */}
         {/* #1507 바꾼 것만 모아 보기 — 있을 때만(보고 있는 중에는 0이 돼도 남김) */}
         {(changed > 0 || activeSection === "set-changed") && (
-          <button type="button" aria-current={activeSection === "set-changed"} onClick={() => setActiveSection("set-changed")}
+          <button type="button" aria-current={activeSection === "set-changed"} onClick={() => go("set-changed")}
             className={`mb-1 flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] font-medium transition ${activeSection === "set-changed" ? "bg-zinc-100 text-zinc-900 dark:bg-zinc-800 dark:text-zinc-50" : "text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-zinc-50"}`}>
             <IconAdjustments size={16} stroke={1.75} className={`shrink-0 ${activeSection === "set-changed" ? "text-mustard-500" : "text-zinc-400 dark:text-zinc-500"}`} aria-hidden /> <span className="min-w-0 flex-1 truncate">{t("settings.changed")}</span>
             <span className="shrink-0 font-mono text-[11px] tabular-nums text-zinc-400 dark:text-zinc-500">{changed}</span>
@@ -248,18 +257,20 @@ export default function SettingsDrawer({
             {header && (
               <div className={`px-2.5 pb-1 text-[11px] font-semibold uppercase tracking-wide text-zinc-400 dark:text-zinc-500 ${i === 0 ? "pt-1" : "pt-4"}`}>{s.group}</div>
             )}
-            <button type="button" aria-current={on} onClick={() => setActiveSection(s.id)}
+            <button type="button" aria-current={on} onClick={() => go(s.id)}
               className={`flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] font-medium transition ${on ? "bg-zinc-100 text-zinc-900 dark:bg-zinc-800 dark:text-zinc-50" : "text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-zinc-50"}`}>
               <s.Icon size={16} stroke={1.75} className={`shrink-0 ${on ? "text-mustard-500" : "text-zinc-400 dark:text-zinc-500"}`} aria-hidden /> {s.label}
             </button>
             </Fragment>
           );
-        })}</>}
+        })}</div>}
       </nav>
       {/* 우측 내용 */}
       <div className="flex min-w-0 flex-1 flex-col">
-        <div className="flex items-center justify-between border-b border-zinc-200 px-6 py-4 dark:border-zinc-800">
-          <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-50">
+        <div className="titlebar-drag flex items-center justify-between gap-2 border-b border-zinc-200 px-6 py-4 dark:border-zinc-800 max-[719px]:px-4 max-[719px]:pt-10">
+          <button type="button" onClick={() => setMenu(true)} aria-label={t("settings.menu")} title={t("settings.menu")} aria-expanded={menu}
+            className="rounded-lg p-1 text-zinc-500 hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-200 min-[720px]:hidden"><IconMenu2 size={16} stroke={2} aria-hidden /></button>
+          <h2 className="min-w-0 flex-1 text-sm font-semibold text-zinc-900 dark:text-zinc-50">
             {t("settings.title")}
           </h2>
           <button
@@ -272,7 +283,7 @@ export default function SettingsDrawer({
           </button>
         </div>
 
-        <div ref={contentRef} className="flex-1 overflow-y-auto px-6 py-5">
+        <div ref={contentRef} className="flex-1 overflow-y-auto px-6 py-5 max-[719px]:px-4">
         {/* 내용 폭 제한(#983) — 넓은 창서 카드가 끝까지 늘어나지 않게 가운데 정렬. */}
         <div className="mx-auto w-full max-w-3xl space-y-4">
           {/* 섹션 제목(#983) — 카드 밖 페이지 제목. 카드 안 중복 h3는 제거(하위 카드 제목은 유지). */}
@@ -280,6 +291,7 @@ export default function SettingsDrawer({
             {activeSection === "set-changed" ? t("settings.changed") : SECTIONS.find((s) => s.id === activeSection)?.label}
           </h2>
           {activeSection === "set-changed" && <ChangedSection sections={SECTIONS} onOpen={(section, label) => openHit({ section, label })} />}
+          {appPages.map((p) => activeSection === p.id && <p.Page key={p.id} />)}
           {activeSection === "set-appearance" && <AppearanceSection theme={theme} onThemeChange={onThemeChange} />}
           {activeSection === "set-language" && <LanguageSection />}
           {activeSection === "set-notifications" && <NotificationsSection />}
@@ -307,9 +319,11 @@ export default function SettingsDrawer({
           {/* 제외 목록 — nunopi 설정 아래(유저 요청). 학습 기능이라 nunopi 학습 모듈 탭에(그 탭이 없는 단독 앱은 프로바이더 탭에). Mustard-only서 숨김. */}
           {showLearning && activeSection === (onNunopiEnabledChange ? "set-nunopi" : "set-agents") && <ExclusionSection excludedTerms={excludedTerms} onRemoveExclusion={onRemoveExclusion} />}
 
-          <p className="text-xs text-zinc-400 dark:text-zinc-500">
-            {t("settings.storageNote")}
-          </p>
+          {!appPages.some((p) => p.id === activeSection) && ( /* 봇·레포 설정은 파일에 저장됨(#1507) */
+            <p className="text-xs text-zinc-400 dark:text-zinc-500">
+              {t("settings.storageNote")}
+            </p>
+          )}
         </div>
         </div>
 
