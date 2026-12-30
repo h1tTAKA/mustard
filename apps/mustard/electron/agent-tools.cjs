@@ -23,12 +23,12 @@ const AGENTS = [
 
 // ── 읽기: 파일 → { 이름: 정의 | null(읽었지만 옮길 수 없는 모양) } ──
 // 정의 = { command, args, env } 또는 { url, headers, sse? }
-// 옮길 때 빠지면 뜻이 달라지는 것(쓸 도구 제한, 폴더, 로그인, 글이 아닌 값, ${변수} 참조)이 있으면 null — 반쪽만 옮기지 않게
-const KEYS = new Set(["command", "args", "env", "environment", "url", "httpUrl", "serverUrl", "headers", "http_headers", "type", "enabled", "disabled", "timeout", "description", "startup_timeout_sec", "startup_timeout_ms", "tool_timeout_sec"]);
+// 옮길 때 빠지면 뜻이 달라지는 것(쓸 도구 제한, 기다리는 시간, 폴더, 로그인, 글이 아닌 값, ${변수} 참조)이 있으면 null — 반쪽만 옮기지 않게
+const KEYS = new Set(["command", "args", "env", "environment", "url", "httpUrl", "serverUrl", "headers", "http_headers", "type", "enabled", "disabled", "description"]);
 const isOff = (v) => isObj(v) && (v.enabled === false || v.disabled === true);
 const allStr = (o) => o === undefined || (isObj(o) && Object.values(o).every((x) => typeof x === "string"));
 function fromJson(v) {
-  if (!isObj(v) || Object.keys(v).some((k) => !KEYS.has(k)) || ![v.env, v.environment, v.headers].every(allStr) || /\$\{\w|\{(env|file):|"\$\w+"/.test(JSON.stringify(v))) return null;
+  if (!isObj(v) || Object.keys(v).some((k) => !KEYS.has(k)) || ![v.env, v.environment, v.headers].every(allStr) || (v.args !== undefined && !Array.isArray(v.args)) || /\$\{\w|\{(env|file):|"\$\w+"/.test(JSON.stringify(v))) return null;
   const url = v.httpUrl ?? v.url ?? v.serverUrl;
   if (typeof url === "string") return { url, headers: strs(v.headers), ...(v.type === "sse" ? { sse: true } : {}) };
   const all = Array.isArray(v.command) ? v.command : typeof v.command === "string" ? [v.command, ...(Array.isArray(v.args) ? v.args : [])] : [];
@@ -182,7 +182,7 @@ function short(s, d) {
   const all = [...vals, ...dec, ...vals.flatMap((v) => v.split(/[\s=?&/]+/).filter((x) => x.length > 5))].filter((v) => v.length > 3).flatMap((v) => [v, JSON.stringify(v).slice(1, -1)]);
   return [...new Set(all)].sort((a, b) => b.length - a.length).reduce((x, v) => x.split(v).join("•••"), s).split("\n")[0].slice(0, 200);
 }
-// 이미 쓰는 에이전트의 정의를 그대로 다른 에이전트에 — 값은 화면을 거치지 않음
+// 이미 있는 정의를 그대로 다른 에이전트에(거기서 꺼 뒀어도 됨 — 사람이 이 에이전트에서 켜려고 누른 것) — 값은 화면을 거치지 않음
 async function copyMcp(o, { name, agent }) {
   const c = ctxOf(o);
   for (const a of AGENTS) { const s = readAgent(a, c).servers; if (a.id !== agent && Object.hasOwn(s, name) && s[name]) return addMcp(o, { name, agent, def: s[name] }); }

@@ -24,8 +24,8 @@ const T = require("./agent-tools.cjs");
   const B = (command, ...args) => T.brief({ command, args, env: {} });
   assert.deepStrictEqual([B("npx", "-y", "pkg", "--token", "sk-1"), B("npx", "--token", "sk-1"), B("npx", "-y", "--api-key", "sk-1", "pkg"), B("node", "/a/s.js", "sk-1"), B("srv", "sk-1")], ["npx pkg", "npx", "npx", "node s.js", "srv"]);
   // 다 못 옮기는 것·꺼 둔 것
-  const off = new Set(), odd = T.fromToml(`[mcp_servers]\n# 주석\n[mcp_servers.a]\ncommand = "x"\nenabled = false\nstartup_timeout_sec = 9\n[mcp_servers.b]\ncommand = "x"\nenabled_tools = ["read"]\n[mcp_servers.c]\ncommand = "x"\nenv.K = "v"\n[projects."/a[b]"]\ncommand = "no"\n[mcp_servers.'d']\ncommand = "x"\n`, off);
-  assert.deepStrictEqual(odd, { a: { command: "x", args: [], env: {} }, b: null, c: null, d: { command: "x", args: [], env: {} } }); assert.deepStrictEqual([...off], ["a"]);
+  const off = new Set(), odd = T.fromToml(`[mcp_servers]\n# 주석\n[mcp_servers.a]\ncommand = "x"\nenabled = false\n[mcp_servers.b]\ncommand = "x"\nenabled_tools = ["read"]\n[mcp_servers.c]\ncommand = "x"\nenv.K = "v"\n[mcp_servers.e]\ncommand = "x"\ntool_timeout_sec = 300\n[mcp_servers.f]\ncommand = "x"\nargs = "-y p"\n[projects."/a[b]"]\ncommand = "no"\n[mcp_servers.'d']\ncommand = "x"\n`, off);
+  assert.deepStrictEqual(odd, { a: { command: "x", args: [], env: {} }, b: null, c: null, e: null, f: null, d: { command: "x", args: [], env: {} } }); assert.deepStrictEqual([...off], ["a"]);
   for (const t of ['mcp_servers.docs.command = "x"', 'mcp_servers = { docs = { command = "x" } }', '[mcp_servers]\ndocs = { command = "x" }', '[mcp_servers]\ndocs.command = "x"', '["mcp_servers".docs]\ncommand = "x"', '[ mcp_servers . docs ]\ncommand = "x"']) {
     assert.throws(() => T.fromToml(t), /unreadable/, t);
   }
