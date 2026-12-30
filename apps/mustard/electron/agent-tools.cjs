@@ -23,8 +23,12 @@ const AGENTS = [
 
 // ── 읽기: 파일 → { 이름: 정의 | null(읽었지만 옮길 수 없는 모양) } ──
 // 정의 = { command, args, env } 또는 { url, headers, sse? }
+// 옮길 때 빠지면 뜻이 달라지는 것(쓸 도구 제한, 폴더, 로그인, 글이 아닌 값, ${변수} 참조)이 있으면 null — 반쪽만 옮기지 않게
+const KEYS = new Set(["command", "args", "env", "environment", "url", "httpUrl", "serverUrl", "headers", "http_headers", "type", "enabled", "disabled", "timeout", "description", "startup_timeout_sec", "startup_timeout_ms", "tool_timeout_sec"]);
+const isOff = (v) => isObj(v) && (v.enabled === false || v.disabled === true);
+const allStr = (o) => o === undefined || (isObj(o) && Object.values(o).every((x) => typeof x === "string"));
 function fromJson(v) {
-  if (!isObj(v)) return null;
+  if (!isObj(v) || Object.keys(v).some((k) => !KEYS.has(k)) || ![v.env, v.environment, v.headers].every(allStr) || /\$\{\w|\{(env|file):|"\$\w+"/.test(JSON.stringify(v))) return null;
   const url = v.httpUrl ?? v.url ?? v.serverUrl;
   if (typeof url === "string") return { url, headers: strs(v.headers), ...(v.type === "sse" ? { sse: true } : {}) };
   const all = Array.isArray(v.command) ? v.command : typeof v.command === "string" ? [v.command, ...(Array.isArray(v.args) ? v.args : [])] : [];
@@ -36,9 +40,10 @@ function tomlVal(s) {
   if (/^'[^']*'$/.test(t)) return t.slice(1, -1);
   try { const v = JSON.parse(t.replace(/,\s*\]$/, "]")); return v; } catch { return undefined; }
 }
-function fromToml(text) {
-  const out = Object.create(null), odd = new Set();
-  let name = null, sub = null, open = null;
+// 서버가 [mcp_servers.이름] 표가 아닌 모양(mcp_servers.x.command = …, mcp_servers = { … })으로 적혀 있으면 못 읽는 파일로 침 — 없는 줄 알고 덮지 않게
+function fromToml(text, offs = new Set()) {
+  const out = Object.create(null), odd = new Set(), no = () => { throw new Error("unreadable"); };
+  let name = null, sub = null, open = null, bare = false;
   for (const raw of text.replace(/^\uFEFF/, "").split(/\r?\n/)) {
     if (open) { // 여러 줄 배열
       open.v += raw.replace(/^\s*#.*$/, "");
@@ -47,19 +52,22 @@ function fromToml(text) {
     }
     const h = /^\s*\[([^[\]]+)\]\s*(#.*)?$/.exec(raw);
     if (h) {
-      const m = /^mcp_servers\.(?:"([^"]+)"|([\w-]+))(?:\.(.+))?$/.exec(h[1].trim());
-      name = m ? m[1] ?? m[2] : null; sub = m?.[3] ?? null;
+      const t = h[1].trim(), m = /^mcp_servers\.(?:"([^"\\]+)"|'([^']+)'|([\w-]+))(?:\.(.+))?$/.exec(t);
+      bare = t === "mcp_servers"; if (!m && !bare && /^["']?mcp_servers\b/.test(t)) no();
+      name = m ? m[1] ?? m[2] ?? m[3] : null; sub = m?.[4] ?? null;
       if (name) out[name] ??= {};
       if (name && sub && !["env", "http_headers", "headers"].includes(sub)) odd.add(name);
       continue;
     }
-    if (/^\s*\[\[/.test(raw)) { name = null; continue; }
-    if (!name) continue;
+    if (/^\s*\[/.test(raw)) { if (/^\s*\[+\s*["']?mcp_servers\b/.test(raw)) no(); name = null; bare = false; continue; }
+    if (!raw.trim() || /^\s*#/.test(raw)) continue;
+    if (!name) { if (bare || /^\s*["']?mcp_servers["']?\s*[.=]/.test(raw)) no(); continue; }
     const kv = /^\s*(?:"([^"]+)"|([\w-]+))\s*=\s*(.*)$/.exec(raw);
-    if (!kv) continue;
+    if (!kv) { odd.add(name); continue; } // env.K = … 같은 모양
     const k = kv[1] ?? kv[2], v = kv[3];
     if (v.startsWith("[") && !/\]\s*(#.*)?$/.test(v)) open = { k, v }; else put(k, v);
   }
+  if (open) no();
   function put(k, v) {
     const s = out[name], val = tomlVal(v) ?? tomlVal(v.replace(/\s+#[^"']*$/, ""));
     if (sub) { if (typeof val === "string") (s[sub === "env" ? "env" : "headers"] ??= {})[k] = val; else odd.add(name); return; }
@@ -70,33 +78,35 @@ function fromToml(text) {
       return;
     }
     if (["command", "url", "args"].includes(k)) { if (val === undefined) odd.add(name); else s[k] = val; }
-    else if (/token|env_vars|cwd|headers/.test(k)) odd.add(name); // 옮기면 빠져 안 되는 것
-    if (k === "enabled" && val === false) s.off = true;
+    else if (!KEYS.has(k)) odd.add(name);
+    if (k === "enabled" && val === false) offs.add(name);
   }
   return Object.fromEntries(Object.entries(out).map(([n, s]) => [n, odd.has(n) ? null : fromJson(s)]));
 }
 function readAgent(a, { home, env }) {
   const f = a.file(home, env);
-  if (!existsSync(f)) return { file: f, servers: {}, state: a.kind === "json" && existsSync(dirname(f)) ? "ok" : "none" };
+  if (!existsSync(f)) return { file: f, servers: {}, offs: new Set(), state: a.kind === "json" && existsSync(dirname(f)) ? "ok" : "none" };
   try {
-    const text = readFileSync(f, "utf8");
-    if (f.endsWith(".toml")) return { file: f, servers: fromToml(text), state: "ok" };
+    const text = readFileSync(f, "utf8"), offs = new Set();
+    if (f.endsWith(".toml")) return { file: f, servers: fromToml(text, offs), offs, state: "ok" };
     const doc = text.trim() ? parseJson(text) : {};
-    if (!isObj(doc) || (doc[a.key] !== undefined && !isObj(doc[a.key]))) return { file: f, servers: {}, state: "unreadable" };
-    return { file: f, servers: Object.fromEntries(Object.entries(doc[a.key] ?? {}).map(([n, v]) => [n, fromJson(v)])), state: "ok" };
-  } catch { return { file: f, servers: {}, state: "unreadable" }; }
+    if (!isObj(doc) || (doc[a.key] !== undefined && !isObj(doc[a.key]))) return { file: f, servers: {}, offs, state: "unreadable" };
+    const all = Object.entries(doc[a.key] ?? {}); for (const [n, v] of all) if (isOff(v)) offs.add(n);
+    return { file: f, servers: Object.fromEntries(all.map(([n, v]) => [n, fromJson(v)])), offs, state: "ok" };
+  } catch { return { file: f, servers: {}, offs: new Set(), state: "unreadable" }; }
 }
-// 화면에 보일 짧은 요약 — 주소는 호스트까지만, 명령은 이름과(npx 등이면) 패키지 이름까지만
+// 화면에 보일 짧은 요약 — 주소는 호스트까지만, 명령은 이름과(npx 등이면) 바로 뒤의 패키지 이름까지만(--key 값 같은 것이 보이지 않게)
 const RUNNERS = /^(npx|bunx|uvx|pnpx|node|python3?|deno)$/;
 function brief(d) {
   if (!d) return "";
   if (d.url) { try { return new URL(d.url).host; } catch { return ""; } }
-  const cmd = basename(d.command), first = d.args.find((x) => !x.startsWith("-"));
-  return RUNNERS.test(cmd) && first && /^[@\w./-]{1,100}$/.test(first) ? `${cmd} ${basename(first) === first || first.startsWith("@") ? first : basename(first)}` : cmd;
+  const cmd = basename(d.command), first = d.args.find((x) => !/^(-y|--yes|-q|--quiet|-u)$/.test(x));
+  return RUNNERS.test(cmd) && first && /^[@\w./][@\w./-]{0,99}$/.test(first) ? `${cmd} ${basename(first) === first || first.startsWith("@") ? first : basename(first)}` : cmd;
 }
 const ctxOf = (o = {}) => ({ home: o.home ?? homedir(), env: o.env ?? process.env, clis: o.clis ?? {}, run: o.run ?? runCli });
+// 오류 글은 자르지 않고 줌(가린 다음 자름). err.message에는 명령줄이 통째로 들어 있어 안 씀
 function runCli(cmd, args, home) {
-  return new Promise((res) => execFile(cmd, args, { timeout: 30_000, cwd: home }, (err, _o, stderr) => res({ ok: !err, out: String(stderr || err?.message || "").trim().split("\n")[0].slice(0, 200) })));
+  return new Promise((res) => execFile(cmd, args, { timeout: 30_000, cwd: home }, (err, _o, stderr) => res({ ok: !err, out: String(stderr || "").trim() || (err?.killed ? "timeout" : `exit ${err?.code ?? "?"}`) })));
 }
 
 function listMcp(o) {
@@ -106,8 +116,8 @@ function listMcp(o) {
     if (r.state === "none" && !usable) continue; // 안 깔림
     agents.push({ id: a.id, label: a.label, ok: usable && r.state !== "unreadable", unreadable: r.state === "unreadable" });
     for (const [n, d] of Object.entries(r.servers)) {
-      const s = by.get(n) ?? { name: n, own: n === OWN, remote: false, brief: "", agents: [], movable: false };
-      s.agents.push(a.id);
+      const s = by.get(n) ?? { name: n, own: n === OWN, remote: false, brief: "", agents: [], off: [], movable: false };
+      s.agents.push(a.id); if (r.offs.has(n)) s.off.push(a.id); // off = 있지만 그 에이전트 설정에서 꺼 둠
       if (d) { s.movable = NAME_RE.test(n); s.brief ||= brief(d); s.remote ||= !!d.url; }
       by.set(n, s);
     }
@@ -162,11 +172,16 @@ async function addMcp(o, { name, agent, def }) {
   else {
     if (!c.clis[a.id]) throw new Error("no-cli");
     const r = await c.run(c.clis[a.id], cliAdd(a.id, name, d), c.home);
-    if (!r.ok) throw new Error(`cli: ${hide(r.out, d)}`);
+    if (!r.ok) throw new Error(`cli: ${short(r.out, d)}`);
   }
 }
-// CLI 오류 글에 우리가 넘긴 비밀이 그대로 나올 수 있어 가림
-const hide = (s, d) => [...Object.values(d.env ?? {}), ...Object.values(d.headers ?? {}), ...(d.args ?? [])].filter((v) => v.length > 3).reduce((x, v) => x.split(v).join("•••"), s);
+// CLI 오류 글에 우리가 넘긴 비밀이 나올 수 있어 가림 — 통째로, 조각으로("Bearer x"의 x, --key=x의 x, 주소의 ?token=x), 따옴표 안 모양으로. 긴 것부터 가리고 그다음 자름
+function short(s, d) {
+  const vals = [...Object.values(d?.env ?? {}), ...Object.values(d?.headers ?? {}), ...(d?.args ?? []), ...(d?.url ? [d.url] : [])];
+  let dec = []; try { const u = new URL(d.url); dec = [...u.searchParams.values(), u.password, decodeURIComponent(u.password)]; } catch { /* 주소 아님 */ }
+  const all = [...vals, ...dec, ...vals.flatMap((v) => v.split(/[\s=?&/]+/).filter((x) => x.length > 5))].filter((v) => v.length > 3).flatMap((v) => [v, JSON.stringify(v).slice(1, -1)]);
+  return [...new Set(all)].sort((a, b) => b.length - a.length).reduce((x, v) => x.split(v).join("•••"), s).split("\n")[0].slice(0, 200);
+}
 // 이미 쓰는 에이전트의 정의를 그대로 다른 에이전트에 — 값은 화면을 거치지 않음
 async function copyMcp(o, { name, agent }) {
   const c = ctxOf(o);
@@ -174,12 +189,12 @@ async function copyMcp(o, { name, agent }) {
   throw new Error("cannot copy");
 }
 async function removeMcp(o, { name, agent }) {
-  const c = ctxOf(o), a = AGENTS.find((x) => x.id === agent);
-  if (!a || typeof name !== "string" || name === OWN || name.startsWith("-") || !Object.hasOwn(readAgent(a, c).servers, name)) throw new Error("not found");
+  const c = ctxOf(o), a = AGENTS.find((x) => x.id === agent), had = a ? readAgent(a, c).servers : {};
+  if (!a || typeof name !== "string" || name === OWN || name.startsWith("-") || !Object.hasOwn(had, name)) throw new Error("not found");
   if (a.kind === "json") return editJson(a, c, (s) => { delete s[name]; });
   if (!c.clis[a.id]) throw new Error("no-cli");
   const r = await c.run(c.clis[a.id], ["mcp", "remove", ...(a.id === "codex" ? [] : ["-s", "user"]), name], c.home);
-  if (!r.ok) throw new Error(`cli: ${r.out}`);
+  if (!r.ok) throw new Error(`cli: ${short(r.out, had[name])}`);
 }
 
 // ── 스킬: 폴더마다 SKILL.md. 끄기 = SKILL.md.off로 이름만 바꿈(내용은 그대로, 다시 켤 수 있음) ──
@@ -209,7 +224,10 @@ function listSkills(o) {
 const findSkill = (o, dir) => { const s = listSkills(o).find((x) => x.dir === dir); if (!s) throw new Error("not found"); return s; }; // 목록에 있는 폴더만
 function setSkill(o, { dir, on }) {
   const s = findSkill(o, dir);
-  if (s.on !== !!on) renameSync(join(dir, on ? "SKILL.md.off" : "SKILL.md"), join(dir, on ? "SKILL.md" : "SKILL.md.off"));
+  if (s.on === !!on) return;
+  const [from, to] = on ? ["SKILL.md.off", "SKILL.md"] : ["SKILL.md", "SKILL.md.off"];
+  if (existsSync(join(dir, to))) throw new Error("both"); // 둘 다 있으면 하나를 덮게 됨
+  renameSync(join(dir, from), join(dir, to));
 }
 
 module.exports = { listMcp, addMcp, copyMcp, removeMcp, listSkills, setSkill, findSkill, fromToml, brief, cliAdd };

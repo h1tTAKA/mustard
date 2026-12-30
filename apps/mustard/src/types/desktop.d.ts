@@ -16,7 +16,7 @@ interface GhMilestone { title: string }
 interface GhIssueDetail extends GhIssue { assignees: GhActor[]; milestone: GhMilestone | null; body: string; comments: GhComment[]; url: string; reactionGroups?: GhReactionGroup[] }
 // PR(#814). statusCheckRollup 항목은 CheckRun|StatusContext 혼재 — 필드 옵셔널로 흡수(정규화는 렌더러 checks.ts).
 interface GhCheckRaw { __typename?: string; name?: string; context?: string; status?: string; conclusion?: string; state?: string; detailsUrl?: string; targetUrl?: string; workflowName?: string; startedAt?: string; completedAt?: string; description?: string }
-interface McpList { agents: { id: string; label: string; ok: boolean; unreadable: boolean }[]; servers: { name: string; own: boolean; remote: boolean; brief: string; agents: string[]; movable: boolean }[] }
+interface McpList { agents: { id: string; label: string; ok: boolean; unreadable: boolean }[]; servers: { name: string; own: boolean; remote: boolean; brief: string; agents: string[]; off: string[]; movable: boolean }[] }
 interface SkillRow { name: string; dir: string; on: boolean; description: string; where: string[] }
 interface GhPr { number: number; title: string; state: string; isDraft: boolean; author: GhActor; createdAt: string; updatedAt: string; statusCheckRollup: GhCheckRaw[]; headRefName?: string; headRefOid?: string }
 interface GhReview { author: GhActor; state: string; body: string; submittedAt: string } // state = APPROVED | CHANGES_REQUESTED | COMMENTED | DISMISSED | PENDING

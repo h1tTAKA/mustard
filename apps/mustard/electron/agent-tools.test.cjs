@@ -20,6 +20,20 @@ const T = require("./agent-tools.cjs");
   assert.deepStrictEqual(T.fromToml(readFileSync(join(home, ".codex/config.toml"), "utf8")).docs, { command: "node", args: ["/a/b/server.js", "--v"], env: { K: "v#1" } });
   assert.deepStrictEqual(T.fromToml(readFileSync(join(home, ".codex/config.toml"), "utf8")).inline.env, { A: "1,2", B: "x" });
 
+  // 요약에 옵션 값이 안 나옴
+  const B = (command, ...args) => T.brief({ command, args, env: {} });
+  assert.deepStrictEqual([B("npx", "-y", "pkg", "--token", "sk-1"), B("npx", "--token", "sk-1"), B("npx", "-y", "--api-key", "sk-1", "pkg"), B("node", "/a/s.js", "sk-1"), B("srv", "sk-1")], ["npx pkg", "npx", "npx", "node s.js", "srv"]);
+  // 다 못 옮기는 것·꺼 둔 것
+  const off = new Set(), odd = T.fromToml(`[mcp_servers]\n# 주석\n[mcp_servers.a]\ncommand = "x"\nenabled = false\nstartup_timeout_sec = 9\n[mcp_servers.b]\ncommand = "x"\nenabled_tools = ["read"]\n[mcp_servers.c]\ncommand = "x"\nenv.K = "v"\n[projects."/a[b]"]\ncommand = "no"\n[mcp_servers.'d']\ncommand = "x"\n`, off);
+  assert.deepStrictEqual(odd, { a: { command: "x", args: [], env: {} }, b: null, c: null, d: { command: "x", args: [], env: {} } }); assert.deepStrictEqual([...off], ["a"]);
+  for (const t of ['mcp_servers.docs.command = "x"', 'mcp_servers = { docs = { command = "x" } }', '[mcp_servers]\ndocs = { command = "x" }', '[mcp_servers]\ndocs.command = "x"', '["mcp_servers".docs]\ncommand = "x"', '[ mcp_servers . docs ]\ncommand = "x"']) {
+    assert.throws(() => T.fromToml(t), /unreadable/, t);
+  }
+  const h2 = realpathSync(mkdtempSync(join(tmpdir(), "tools2-"))), o2 = { ...o, home: h2 }; mkdirSync(join(h2, ".codex")); mkdirSync(join(h2, ".cursor")); writeFileSync(join(h2, ".codex/config.toml"), 'mcp_servers.docs.command = "x"');
+  const n0 = calls.length; await assert.rejects(T.addMcp(o2, { name: "docs", agent: "codex", def: { command: "y", args: [] } }), /unreadable/); assert.strictEqual(calls.length, n0, "못 읽으면 CLI도 안 부름");
+  writeFileSync(join(h2, ".cursor/mcp.json"), JSON.stringify({ mcpServers: { a: { command: "x", disabled: true }, b: { command: "x", includeTools: ["r"] }, c: { command: "x", env: { K: "${TOKEN}" } }, d: { command: "x", env: { N: 1 } } } }));
+  assert.deepStrictEqual(T.listMcp(o2).servers.map((s) => [s.name, s.off.join(), s.movable]), [["a", "cursor", true], ["b", "", false], ["c", "", false], ["d", "", false]]);
+
   // 옮기기 — 값 그대로, 다른 설정은 안 건드림
   await T.copyMcp(o, { name: "docs", agent: "cursor" });
   const cur = JSON.parse(readFileSync(join(home, ".cursor/mcp.json"), "utf8"));
@@ -38,6 +52,11 @@ const T = require("./agent-tools.cjs");
   await T.addMcp(o, { name: "r", agent: "claude", def: { url: "https://a.b/mcp", headers: { "X-K": "1" } } });
   assert.deepStrictEqual(calls.at(-1).slice(1), ["mcp", "add", "-s", "user", "--transport", "http", "r", "https://a.b/mcp", "-H", "X-K: 1"]);
   await assert.rejects(T.addMcp({ ...o, run: async () => ({ ok: false, out: "bad TOPSECRET" }) }, { name: "z", agent: "claude", def: { command: "x", args: [], env: { K: "TOPSECRET" } } }), (e) => /•••/.test(e.message) && !/TOPSECRET/.test(e.message), "오류 글에서도 비밀을 가림");
+  const leak = async (def, out) => { let m = ""; await T.addMcp({ ...o, run: async () => ({ ok: false, out }) }, { name: "z", agent: "claude", def }).catch((e) => { m = e.message; }); assert.ok(m.startsWith("cli: ") && !/sk-/.test(m), m); };
+  await leak({ url: "https://a.b/mcp?token=sk-12345", headers: {} }, "cannot reach https://a.b/mcp?token=sk-12345"); await leak({ url: "https://a.b/mcp?token=sk-12345", headers: {} }, "bad token sk-12345");
+  await leak({ url: "https://a.b/mcp", headers: { Authorization: "Bearer sk-abcdef" } }, "401 for sk-abcdef"); await leak({ command: "x", args: ["--key=sk-abcdef"] }, "no sk-abcdef");
+  await leak({ command: "x", args: [], env: { K: `sk-${"q".repeat(150)}` } }, `${"e".repeat(150)} sk-${"q".repeat(150)}`); // 자르는 자리에 걸친 비밀
+  const quiet = await T.addMcp({ ...o, run: undefined, clis: { claude: "/usr/bin/false" } }, { name: "z", agent: "claude", def: { command: "x", args: ["sk-abcdef"] } }).catch((e) => e.message); assert.strictEqual(quiet, "cli: exit 1", "명령줄이 오류 글에 안 나옴");
   await T.removeMcp(o, { name: "docs", agent: "cursor" });
   assert.ok(!JSON.parse(readFileSync(join(home, ".cursor/mcp.json"), "utf8")).mcpServers.docs);
   await assert.rejects(T.removeMcp(o, { name: "mustard", agent: "claude" }), /not found/, "우리 것은 못 뺌(켤 때 다시 들어옴)");
@@ -53,6 +72,7 @@ const T = require("./agent-tools.cjs");
   const dir = join(home, ".claude/skills/two");
   T.setSkill(o, { dir, on: false }); assert.ok(!existsSync(join(dir, "SKILL.md")) && existsSync(join(dir, "SKILL.md.off")));
   assert.strictEqual(T.listSkills(o).find((s) => s.name === "two").on, false); T.setSkill(o, { dir, on: true }); assert.ok(existsSync(join(dir, "SKILL.md")));
+  put(".claude/skills/two/SKILL.md.off", "옛것"); assert.throws(() => T.setSkill(o, { dir, on: false }), /both/); assert.strictEqual(readFileSync(join(dir, "SKILL.md.off"), "utf8"), "옛것", "덮지 않음");
   assert.throws(() => T.setSkill(o, { dir: join(home, ".codex"), on: false }), /not found/, "목록에 없는 폴더는 안 건드림");
   console.log("agent-tools ok");
 })().catch((e) => { console.error(e); process.exit(1); });
