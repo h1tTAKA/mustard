@@ -6,6 +6,8 @@
 // - 주의: claude의 -e는 값을 여러 개 받는 옵션이라 이름을 -e 뒤에 두면 이름까지 env로 먹음(#1041 리뷰) → 이름 먼저.
 const { readFileSync, writeFileSync, mkdirSync, existsSync, renameSync, statSync, unlinkSync, realpathSync, lstatSync, readlinkSync } = require("node:fs");
 const { execFile } = require("node:child_process");
+// npm으로 깐 CLI(codex 등)는 node로 도는 스크립트 — Dock에서 켜면 PATH에 node가 없을 수 있어, 보통 옆에 있는 node를 찾게 그 폴더를 앞에 붙임
+const cliEnv = (cmd, { isAbsolute, dirname } = require("node:path")) => ({ ...process.env, PATH: [...(isAbsolute(cmd) ? [dirname(cmd)] : []), process.env.PATH || "/usr/bin:/bin:/usr/sbin:/sbin"].join(":") });
 const { join, dirname, resolve } = require("node:path");
 const { homedir } = require("node:os");
 
@@ -27,7 +29,7 @@ function writeAtomic(p, text) {
   try { writeFileSync(tmp, text, mode ? { mode } : undefined); renameSync(tmp, real); }
   catch (e) { try { unlinkSync(tmp); } catch { /* 무시 */ } throw e; } // 쓰다 실패(디스크·권한)해도 임시 파일 안 남김(리뷰)
 }
-const run = (cmd, args) => new Promise((resolve) => execFile(cmd, args, { timeout: 20000 }, (err, stdout, stderr) => resolve({ ok: !err, out: String(stdout || stderr || err?.message || "").slice(0, 300) })));
+const run = (cmd, args) => new Promise((resolve) => execFile(cmd, args, { timeout: 20000, env: cliEnv(cmd) }, (err, stdout, stderr) => resolve({ ok: !err, out: String(stdout || stderr || err?.message || "").slice(0, 300) })));
 
 // ── 순수 판정(테스트) ──
 function claudeHasSame(claudeJsonText, want, name = NAME) {
@@ -138,4 +140,4 @@ async function installMustardMcp({ userData, execPath, claudePath, codexPath, gr
   return result;
 }
 
-module.exports = { installMustardMcp, claudeHasSame, tomlHasSame, tomlSection, mergeJsonConfig, dropLegacyProjectEntry, NAME, writeAtomic };
+module.exports = { cliEnv, installMustardMcp, claudeHasSame, tomlHasSame, tomlSection, mergeJsonConfig, dropLegacyProjectEntry, NAME, writeAtomic };

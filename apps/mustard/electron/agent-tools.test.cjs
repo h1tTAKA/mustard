@@ -62,6 +62,10 @@ const T = require("./agent-tools.cjs");
   await leak({ url: "https://a.b/mcp", headers: { Authorization: "Bearer sk-abcdef" } }, "401 for sk-abcdef"); await leak({ command: "x", args: ["--key=sk-abcdef"] }, "no sk-abcdef");
   await leak({ command: "x", args: [], env: { K: `sk-${"q".repeat(150)}` } }, `${"e".repeat(150)} sk-${"q".repeat(150)}`); // 자르는 자리에 걸친 비밀
   const quiet = await T.addMcp({ ...o, run: undefined, clis: { claude: "/usr/bin/false" } }, { name: "z", agent: "claude", def: { command: "x", args: ["sk-abcdef"] } }).catch((e) => e.message); assert.strictEqual(quiet, "cli: exit 1", "명령줄이 오류 글에 안 나옴");
+  // PATH에 없는 자리의 node로 도는 CLI(Dock에서 켠 앱) — 옆에 있는 것을 찾음
+  assert.ok(!require("./mustard-mcp-install.cjs").cliEnv("codex").PATH.startsWith("."), "경로 없는 이름이면 지금 폴더를 PATH에 넣지 않음");
+  put("nv/bin/node-x", "#!/bin/sh\nexit 0\n"); put("nv/bin/codex", "#!/usr/bin/env node-x\n"); for (const f of ["node-x", "codex"]) require("node:fs").chmodSync(join(home, "nv/bin", f), 0o755);
+  await T.addMcp({ ...o, run: undefined, clis: { codex: join(home, "nv/bin/codex") } }, { name: "z", agent: "codex", def: { command: "x", args: [] } });
   await T.removeMcp(o, { name: "docs", agent: "cursor" });
   assert.ok(!JSON.parse(readFileSync(join(home, ".cursor/mcp.json"), "utf8")).mcpServers.docs);
   await assert.rejects(T.removeMcp(o, { name: "mustard", agent: "claude" }), /not found/, "우리 것은 못 뺌(켤 때 다시 들어옴)");
