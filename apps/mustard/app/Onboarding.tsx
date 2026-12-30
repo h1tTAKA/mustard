@@ -4,7 +4,7 @@
 // 처음 켤 때(mustard:onboarded 없음)와, 설정·시작 화면에서 다시 열 때(reopen) 같이 씀. 다시 열면 지금 값에서 시작하고, 바꾼 것만 저장.
 // 막지 않음 — 준비가 덜 돼도 시작할 수 있음(부족한 것은 시작 화면이 다시 알려 줌).
 import { useCallback, useEffect, useRef, useState } from "react";
-import { I18nProvider, useLocale, useT, LOCALES, useTheme, useSetting, setSetting, APKEYS, APPEARANCE_DEFAULTS, themeBase, type Locale } from "@mustard/core";
+import { I18nProvider, useLocale, useT, LOCALES, useTheme, useSetting, setThemeMode, APKEYS, APPEARANCE_DEFAULTS, themeBase, type Locale } from "@mustard/core";
 import { isNunopiEnabled, setNunopiEnabled } from "@/lib/product";
 import { IconChevronRight, IconMoon, IconSparkles, IconSun, IconDeviceDesktop, IconX } from "@tabler/icons-react";
 import MustardMark from "@/components/brand/MustardMark";
@@ -87,7 +87,7 @@ function OnboardingInner({ onDone, reopen }: { onDone: () => void; reopen: boole
             {!reopen && <div className={SEG} role="group" aria-label={t("setup.look")}>
               <button type="button" aria-pressed={base === "dark"} onClick={() => pickTheme("mustard")} className={seg(base === "dark")}><IconMoon size={14} stroke={1.8} aria-hidden />{t("setup.dark")}</button>
               <button type="button" aria-pressed={base === "light"} onClick={() => pickTheme("mustard-light")} className={seg(base === "light")}><IconSun size={14} stroke={1.8} aria-hidden />{t("setup.light")}</button>
-              <button type="button" aria-pressed={system} onClick={() => setSetting(APKEYS.themeMode, "system")} className={seg(system)}><IconDeviceDesktop size={14} stroke={1.8} aria-hidden />{t("setup.system")}</button>
+              <button type="button" aria-pressed={system} onClick={() => setThemeMode("system")} className={seg(system)}><IconDeviceDesktop size={14} stroke={1.8} aria-hidden />{t("setup.system")}</button>
             </div>}
           </div>
 

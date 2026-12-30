@@ -4,7 +4,7 @@
 // 보이는 동안 몇 초마다 다시 읽음(봇이 대화 중에 바꿈). 좁은 폭(w-80) 기준.
 import { useEffect, useRef, useState } from "react";
 import { IconAlarm, IconBolt, IconCheck, IconChevronDown, IconDots, IconMessageCircleQuestion, IconPlus, IconSearch, IconX } from "@tabler/icons-react";
-import { useT, useToast } from "@mustard/core";
+import { CHATKEYS, CHAT_DEFAULTS, getSetting, useT, useToast } from "@mustard/core";
 import { relTime } from "@/lib/relTime";
 import type { BotItem } from "@/lib/crew/crewBotItems";
 import type { BotAct } from "@/lib/crew/crewBotActivity";
@@ -43,7 +43,7 @@ export default function BotItems({ botId, botName, active, act, onOpenChat, onOp
 
   const post: Post = async (body) => {
     try {
-      const j = await fetch("/api/crew/bots/items", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ bot: botId, ...body }), signal: AbortSignal.timeout(15_000) }).then((r) => r.json());
+      const j = await fetch("/api/crew/bots/items", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ bot: botId, ...body, autoContinue: getSetting(CHATKEYS.autoContinue, CHAT_DEFAULTS.autoContinue) }), signal: AbortSignal.timeout(15_000) }).then((r) => r.json());
       if (!j?.ok) throw new Error(j?.error);
       reload();
       return true;

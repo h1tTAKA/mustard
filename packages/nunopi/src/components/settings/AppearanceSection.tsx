@@ -1,7 +1,7 @@
 "use client";
 // 설정 > 화면 — 테마·화면 크기(줌)·글꼴. 고르면 저장하고 바로 적용.
 import { IconChevronDown } from "@tabler/icons-react";
-import { useSetting, getSetting, setSetting, slotTheme, themeBase, type ThemeMeta, APKEYS, APPEARANCE_DEFAULTS, type UiFontPref, applyUiZoom, applyUiFont, useT, THEMES, type ThemeId } from "@mustard/core";
+import { useSetting, setSetting, setThemeMode, slotTheme, themeBase, type ThemeMeta, APKEYS, APPEARANCE_DEFAULTS, type UiFontPref, applyUiZoom, applyUiFont, useT, THEMES, type ThemeId } from "@mustard/core";
 import Changed from "./Changed";
 import { SettingRow, Segmented } from "./settingsControls";
 
@@ -77,18 +77,12 @@ export default function AppearanceSection({ theme, onThemeChange }: { theme: The
   const apFont = useSetting<UiFontPref>(APKEYS.uiFont, APPEARANCE_DEFAULTS.uiFont);
   const mode = useSetting<unknown>(APKEYS.themeMode, APPEARANCE_DEFAULTS.themeMode) === "system" ? "system" : "fixed";
   const slots = { light: slotTheme("light", useSetting<unknown>(APKEYS.themeLight, "")), dark: slotTheme("dark", useSetting<unknown>(APKEYS.themeDark, "")) };
-  // 처음 시스템 따르기를 켜면 지금 쓰던 테마가 그 밝기의 테마가 됨(갑자기 다른 테마로 안 바뀌게)
-  const setMode = (m: "fixed" | "system") => {
-    const mine = SLOT[themeBase(theme)];
-    if (m === "system" && mode === "fixed" && !getSetting<unknown>(mine, "")) setSetting(mine, theme);
-    setSetting(APKEYS.themeMode, m);
-  };
   const setZoom = (v: number) => { const z = Math.min(1.4, Math.max(0.8, Math.round(v * 10) / 10)); setSetting(APKEYS.uiZoom, z); applyUiZoom(z); };
   const setFont = (f: UiFontPref) => { setSetting(APKEYS.uiFont, f); applyUiFont(f); };
   return (
     <section id="set-appearance" className="scroll-mt-4 space-y-3 rounded-2xl border border-zinc-200 p-4 dark:border-zinc-800">
       <SettingRow name="settings.themeMode" title={t("settings.themeMode")} desc={t("settings.themeModeDesc")}>
-        <Segmented options={["fixed", "system"] as const} value={mode} label={t("settings.themeMode")} render={(o) => t(`settings.themeMode.${o}`)} onChange={setMode} />
+        <Segmented options={["fixed", "system"] as const} value={mode} label={t("settings.themeMode")} render={(o) => t(`settings.themeMode.${o}`)} onChange={setThemeMode} />
       </SettingRow>
       {mode === "system"
         ? (["light", "dark"] as const).map((b) => <ThemeGrid key={b} title={t(`settings.themeSlot.${b}`)} now={themeBase(theme) === b} themes={THEMES.filter((o) => o.base === b)} value={slots[b]} onPick={(id) => setSetting(SLOT[b], id)} />)

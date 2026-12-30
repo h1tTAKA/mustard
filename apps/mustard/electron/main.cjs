@@ -2111,13 +2111,16 @@ function selectAllScoped() {
   wc.executeJavaScript(js, true).then((done) => { if (!done) wc.selectAll(); }).catch(() => wc.selectAll());
 }
 // #1358 "완전히 종료" — 채팅 AI 서버까지 끄고(우리 데몬 확인 뒤) 앱 종료
-let quitAsking = false;
+let quitAsking = false, quitting = false;
+app.on("before-quit", () => { quitting = true; });
 async function quitAll() {
   if (quitAsking || quitCompletely) return;
   // #1509 채팅이 일하는 중이면 먼저 물음. 보통 종료(⌘Q)는 작업이 계속 돌아서 안 물음 — before-quit에서 막으면 다른 정리(서버 끄기 등)는 이미 돌아 반쪽 앱이 됨
   quitAsking = true;
   try {
-    if (await snaBusy(app.getPath("userData"))) {
+    const working = await snaBusy(app.getPath("userData"));
+    if (quitting) return; // 알아보는 사이 보통 종료(⌘Q)를 누름 — 그쪽대로(작업은 계속)
+    if (working) {
       const o = { type: "warning", message: tm("quit.title"), detail: tm("quit.detail"), buttons: [tm("quit.go"), tm("quit.cancel")], defaultId: 1, cancelId: 1 };
       if ((await (win ? dialog.showMessageBox(win, o) : dialog.showMessageBox(o))).response !== 0) return;
     }

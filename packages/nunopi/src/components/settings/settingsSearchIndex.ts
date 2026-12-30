@@ -36,7 +36,7 @@ const norm = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
 export const keyWords = (k: string) => k.split(".").pop()!.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase();
 
 // 찾기 — 낱말을 모두 포함하는 항목만. 점수: 이름 시작 일치 3 > 이름 포함 2 > 설명·섹션·키 단어 포함 1. 같은 점수면 색인 순서.
-export function searchSettings(q: string, t: (k: string) => string, sectionLabel: (id: string) => string, visible: (id: string) => boolean): SearchHit[] {
+export function searchSettings(q: string, t: (k: string) => string, sectionLabel: (id: string) => string, visible: (id: string, item?: string) => boolean): SearchHit[] {
   const words = norm(q).split(" ").filter(Boolean);
   if (!words.length) return [];
   const hits: SearchHit[] = [];
@@ -45,6 +45,7 @@ export function searchSettings(q: string, t: (k: string) => string, sectionLabel
     const sec = norm(sectionLabel(section));
     for (const it of items) {
       const [labelKey, descKey] = typeof it === "string" ? [it, undefined] : Array.isArray(it) ? it : [undefined, undefined];
+      if (labelKey && !visible(section, labelKey)) continue; // 그 줄이 안 나오는 앱(단독 앱·웹)에서는 결과에서도 뺌
       const label = typeof it === "object" && !Array.isArray(it) ? it.text : t(labelKey!);
       const desc = descKey ? t(descKey) : undefined;
       const name = norm(label), rest = norm(`${desc ?? ""} ${sec} ${labelKey ? keyWords(labelKey) : ""}`);

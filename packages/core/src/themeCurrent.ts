@@ -2,7 +2,7 @@
 // 지금 쓸 앱 테마(#1509) — 하나로 고정하거나, 시스템을 따라 라이트·다크 테마를 바꿔 씀. 고르는 규칙은 theme.ts의 resolveTheme 하나
 // (화면이 그려지기 전에 도는 layout의 스크립트는 import를 못 해서 같은 규칙을 따로 적음 — theme.check.ts가 결과를 맞대 봄).
 import { useCallback, useEffect, useSyncExternalStore } from "react";
-import { applyTheme, DEFAULT_THEME, getStoredTheme, resolveTheme, setStoredTheme, type ThemeId } from "./theme";
+import { applyTheme, DEFAULT_THEME, getStoredTheme, resolveTheme, setStoredTheme, themeBase, type ThemeId } from "./theme";
 import { APKEYS, APPEARANCE_DEFAULTS, getSetting, setSetting, subscribeSettings } from "./settings";
 
 const DARK_QUERY = "(prefers-color-scheme: dark)";
@@ -29,4 +29,13 @@ export function useTheme(): [ThemeId, (id: ThemeId) => void] {
     picks.forEach((f) => f());
   }, []);
   return [theme, pick];
+}
+
+// 시스템 따르기 켜고 끄기 — 어느 쪽이든 지금 보이는 테마가 이어지게: 켜면 지금 테마가 그 밝기의 테마가 되고(정한 적 없을 때), 끄면 지금 테마로 고정
+export function setThemeMode(mode: "fixed" | "system") {
+  if (getSetting<unknown>(APKEYS.themeMode, "fixed") === mode) return;
+  const now = currentTheme();
+  if (mode === "fixed") setStoredTheme(now);
+  else { const slot = themeBase(now) === "dark" ? APKEYS.themeDark : APKEYS.themeLight; if (!getSetting<unknown>(slot, "")) setSetting(slot, now); }
+  setSetting(APKEYS.themeMode, mode);
 }
