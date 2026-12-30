@@ -90,7 +90,7 @@ export default function NewWorkspaceDialog({ root, initial, onClose }: { root: s
   const create = async () => {
     if (!ready) return;
     setBusy(true);
-    const body: Record<string, unknown> = { action: "create", path: root, name: finalName, prefix };
+    const body: Record<string, unknown> = { action: "create", path: root, name: finalName, prefix, autoName: getSetting<boolean>(GKEYS.autoBranchName, GIT_DEFAULTS.autoBranchName) };
     if (from === "branch" || from === "commit") body.base = base.trim();
     if (from === "pr" && ref) body.pr = { number: Number(num), headRefName: ref.headRefName, headRefOid: ref.headRefOid, cross: ref.cross };
     const r = await post(body).catch((e) => ({ ok: false, error: String(e) }));

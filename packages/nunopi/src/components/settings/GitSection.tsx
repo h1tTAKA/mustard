@@ -12,6 +12,7 @@ export default function GitSection({ modeProviders }: { modeProviders: ModeProvi
   const gPrDraft = useSetting<boolean>(GKEYS.prDraftDefault, GIT_DEFAULTS.prDraftDefault);
   const gAutoFetch = useSetting<boolean>(GKEYS.autoFetch, GIT_DEFAULTS.autoFetch);
   const gAutoExplain = useSetting<boolean>(GKEYS.autoExplainCommits, GIT_DEFAULTS.autoExplainCommits); // #1054
+  const gAutoName = useSetting<boolean>(GKEYS.autoBranchName, GIT_DEFAULTS.autoBranchName); // #1307
   const gBranchPrefix = useSetting<string>(GKEYS.branchPrefix, GIT_DEFAULTS.branchPrefix);
   const commitRules = useSetting<string>(GKEYS.commitRules, GIT_DEFAULTS.commitRules), prRules = useSetting<string>(GKEYS.prRules, GIT_DEFAULTS.prRules); // #1344
   return (
@@ -33,6 +34,7 @@ export default function GitSection({ modeProviders }: { modeProviders: ModeProvi
         { key: GKEYS.prDraftDefault, on: gPrDraft, label: t("settings.gitPrDraft"), desc: t("settings.gitPrDraftDesc") },
         { key: GKEYS.autoFetch, on: gAutoFetch, label: t("settings.gitAutoFetch"), desc: t("settings.gitAutoFetchDesc") },
         { key: GKEYS.autoExplainCommits, on: gAutoExplain, label: t("settings.gitAutoExplain"), desc: t("settings.gitAutoExplainDesc") },
+        { key: GKEYS.autoBranchName, on: gAutoName, label: t("settings.autoBranchName"), desc: t("settings.autoBranchNameDesc") },
       ]).map((row) => (
         <div key={row.key} className="flex items-center justify-between gap-3">
           <div className="min-w-0">

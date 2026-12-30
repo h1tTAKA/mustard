@@ -32,7 +32,7 @@ export async function resolveBase(root: string, base: string): Promise<{ sha: st
 }
 
 export interface PrStart { number: number; headRefName: string; headRefOid?: string; cross: boolean }
-export interface CreateOpts { name: string; base?: string; prefix?: string; pr?: PrStart }
+export interface CreateOpts { name: string; base?: string; prefix?: string; pr?: PrStart; autoName?: boolean }
 export interface Created { dir: string; branch: string; base: string; bootstrap: MaterializeReport }
 
 // PR을 받을 원격 — upstream(포크해서 작업할 때 원본) → origin → 첫 원격
@@ -83,12 +83,43 @@ export async function createWorkspace(root: string, o: CreateOpts): Promise<Crea
     mkdirSync(join(dir, ".."), { recursive: true });
     await git(root, ["worktree", "add", "--no-track", "-b", branch, dir, start.sha]);
     await git(root, ["config", "--local", `branch.${branch}.base`, start.ref]).catch(() => {}); // 나중 비교 기준
+    if (o.autoName && !o.pr && !slugName(o.name)) await git(root, ["config", "--local", `branch.${branch}.${AUTO}`, "true"]).catch(() => {}); // #1307 첫 지시로 이름을 바꿔도 되는 브랜치
     if (upstream) await git(root, ["branch", `--set-upstream-to=${upstream}`, branch]).catch(() => {});
     clearSetupState(root, dir);
     const bootstrap = await materialize(root, dir).catch((e): MaterializeReport => ({ shared: [], copied: [], skipped: [{ path: "*", reason: String((e as Error)?.message ?? e).slice(0, 200) }] }));
     return { dir, branch, base: start.ref, bootstrap };
   }
   throw new Error("name taken");
+}
+
+// 자동 이름 브랜치를 첫 지시로 이름 바꾸기(#1307) — 이름을 안 넣고 만든 것만(mustardAuto 표시). 폴더 이름은 그대로(열린 터미널·에이전트가 그 폴더에 있음).
+// 안 바꿈: 표시 없음, upstream 있음, 원격에 같은 이름이 있음(이미 밀어 올림), rebase 중 등 브랜치 위가 아님
+const AUTO = "mustardAuto";
+export async function autoNamable(dir: string): Promise<string | null> {
+  const branch = await git(dir, ["branch", "--show-current"]).catch(() => "");
+  if (!branch || (await git(dir, ["config", "--local", "--get", `branch.${branch}.${AUTO}`]).catch(() => "")) !== "true") return null;
+  if (await ok(git(dir, ["rev-parse", "--verify", "--quiet", `${branch}@{upstream}`]))) return null;
+  const remotes = (await git(dir, ["remote"]).catch(() => "")).split("\n").filter(Boolean);
+  for (const r of remotes) if (await ok(git(dir, ["rev-parse", "--verify", "--quiet", `refs/remotes/${r}/${branch}`]))) return null;
+  return branch;
+}
+let renaming: Promise<unknown> = Promise.resolve(); // 한 번에 하나 — 두 작업공간이 같은 이름을 동시에 고르지 않게
+export function autoRename(dir: string, name: string): Promise<string | null> {
+  const run = renaming.then(async () => {
+    const old = await autoNamable(dir), slug = slugName(name); // 이름을 짓는 사이 푸시했거나 사람이 바꿨을 수 있어 다시 확인
+    if (!old || !slug) return null;
+    const head = old.includes("/") ? old.slice(0, old.lastIndexOf("/") + 1) : "";
+    for (let i = 1; i <= 100; i++) {
+      const next = `${head}${slug}${i === 1 ? "" : `-${i}`}`;
+      if (!(await validBranch(dir, next)) || (await branchExists(dir, next, true))) continue;
+      await git(dir, ["branch", "-m", old, next]); // branch.<이름>.* 설정(비교 기준·표시)도 git이 같이 옮김
+      await git(dir, ["config", "--local", "--unset", `branch.${next}.${AUTO}`]).catch(() => {});
+      return next;
+    }
+    return null;
+  });
+  renaming = run.catch(() => {});
+  return run;
 }
 
 // 레포 탭 경로(메인이든 그 레포의 worktree든) → 메인 worktree 경로
