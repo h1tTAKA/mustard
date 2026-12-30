@@ -42,7 +42,7 @@ export async function draftContext(cwd: string, kind: "commit" | "pr", o: { base
     for (const b of o.base ? [o.base] : ["HEAD", "main", "master"]) { base = await commitOf(cwd, b === "HEAD" ? "refs/remotes/origin/HEAD" : b); if (base) break; }
     if (!base) throw new Error("no-base");
     // 머리 = 적은 브랜치(로컬 먼저 — 아직 안 민 커밋까지), 없으면 지금 브랜치
-    const head = o.head ? (await quiet(git(cwd, ["rev-parse", "--verify", "--quiet", `refs/heads/${o.head}^{commit}`]))) || (await commitOf(cwd, o.head)) : await commitOf(cwd, "HEAD");
+    const head = o.head ? (await quiet(git(cwd, ["rev-parse", "--verify", "--quiet", `refs/heads/${o.head}^{commit}`]))) || (await commitOf(cwd, o.head)) : await quiet(git(cwd, ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"])); // commitOf는 origin/HEAD(원격 기본 브랜치)를 먼저 잡음
     if (!head) throw new Error("no-head");
     if (o.head) branch = o.head;
     const from = await quiet(git(cwd, ["merge-base", base, head]));

@@ -35,6 +35,9 @@ try {
   const p = await draftContext(dir, "pr");
   assert.ok(p.patch.includes("+bee") && p.commits === "- feat: bee" && p.template.includes("## 요약") && p.branch === "feat/x");
   assert.equal((await draftContext(dir, "pr", { base: "main", head: "feat/x" })).commits, "- feat: bee");
+  g("update-ref", "refs/remotes/origin/main", "main"); g("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main"); // 원격이 있는 보통 레포
+  assert.equal((await draftContext(dir, "pr")).commits, "- feat: bee", "머리는 지금 브랜치(origin/HEAD 아님)");
+  assert.equal((await draftContext(dir, "pr", { base: "main" })).commits, "- feat: bee");
   await assert.rejects(draftContext(dir, "pr", { base: "--output=/tmp/x" }), /no-base/);
   await assert.rejects(draftContext(dir, "pr", { head: "nope" }), /no-head/);
 } finally { rmSync(dir, { recursive: true, force: true }); }
