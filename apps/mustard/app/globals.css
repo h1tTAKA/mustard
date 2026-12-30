@@ -241,6 +241,12 @@ samp {
    이기므로, 블록 코드는 .dark 스코프로 특이도(0,2,2) 높여 투명을 확실히 이기게 한다. */
 .dark .nunopi-md pre code,
 .dark .nunopi-md pre code.hljs { background: transparent; }
+/* #1509 채팅 글 모양(설정 > 채팅) — 변수가 없으면 원래 크기. zoom이라 제목·목록·여백까지 같이 커짐 */
+.chat-text { zoom: var(--chat-zoom, 1); line-height: calc(1.625 * var(--chat-lines, 1)); }
+.chat-text .nunopi-md { line-height: calc(1.6 * var(--chat-lines, 1)); }
+.chat-text .nunopi-md ul { list-style: disc; } /* 기본 초기화가 점을 지움 */
+.chat-text .nunopi-md code { font-size: calc(0.92em * var(--chat-code, 1)); }
+.chat-text .nunopi-md pre code, .chat-text .nunopi-md pre code.hljs { font-size: calc(0.9em * var(--chat-code, 1)); }
 .nunopi-md blockquote { margin: 0.5em 0; padding-left: 0.75em; border-left: 3px solid #d4d4d8; color: #52525b; }
 .dark .nunopi-md blockquote { border-left-color: #52525b; color: #a1a1aa; }
 .nunopi-md hr { margin: 0.8em 0; border: 0; border-top: 1px solid #d4d4d8; }

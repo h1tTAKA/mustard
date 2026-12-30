@@ -33,7 +33,7 @@ export const KNOWN_SETTINGS: KnownSetting[] = [
   }),
   ...of("set-arch", { "settings.archAi": [ARCHKEYS.provider, ARCHKEYS.model], "settings.archDepths": ARCHKEYS.depths, "settings.archDefaultDepth": ARCHKEYS.defaultDepth, "settings.archTourOpenCode": ARCHKEYS.tourOpenCode }),
   ...of("set-integrations", { "settings.prReviewAi": [GKEYS.prReviewProvider, GKEYS.prReviewModel] }),
-  ...of("set-chat", { "chatSet.defaultView": CHATKEYS.defaultView, "chatSet.newChatMode": CHATKEYS.newChatMode, "chatSet.sendKey": CHATKEYS.sendKey, "chatSet.queue": CHATKEYS.queueWhileBusy, "chatSet.scroll": CHATKEYS.scrollOnSend }),
+  ...of("set-chat", { "chatSet.defaultView": CHATKEYS.defaultView, "chatSet.newChatMode": CHATKEYS.newChatMode, "chatSet.sendKey": CHATKEYS.sendKey, "chatSet.queue": CHATKEYS.queueWhileBusy, "chatSet.scroll": CHATKEYS.scrollOnSend, "chatSet.textScale": CHATKEYS.textScale, "chatSet.codeScale": CHATKEYS.codeScale, "chatSet.lineSpacing": CHATKEYS.lineSpacing, "chatSet.width": CHATKEYS.width }),
   ...of("set-voice", { "voice.enabled": VOICEKEYS.enabled, "voice.mode": VOICEKEYS.mode, "voice.language": VOICEKEYS.language, "voice.engine": [VOICEKEYS.engine, VOICEKEYS.modelId], "voice.microphone": VOICEKEYS.device }),
 ];
 // 설정이 아니라 기록·모아 둔 것 — 표시하지 않음
