@@ -6,13 +6,12 @@ import { IconAlertTriangle, IconBrandGithub, IconCircleCheckFilled, IconCircleDa
 import { useT } from "@mustard/core";
 import { AgentLogo, type AgentId } from "@/components/workspace/AgentLogo";
 import Terminal from "@/components/workspace/Terminal";
-import { agentRow, githubRow, type ReadyRow } from "@/lib/readiness";
+import { agentRow, githubRow, sawDone, withDone, type ReadyRow } from "@/lib/readiness";
 
 const SHOWN = ["claude", "codex"]; // 봇·채팅이 바로 쓰는 둘. 나머지 AI는 설정 > 에이전트
-const SHELL = /^-?(zsh|bash|fish|sh|dash|ksh|tcsh|csh|nu|xonsh|elvish)$/i;
 const newId = () => `setup:${crypto.randomUUID()}`; // 열 때마다 새 터미널
 
-export default function ReadyCheck({ onInstalled }: { onInstalled?: () => void }) {
+export default function ReadyCheck({ onInstalled, onRunning }: { onInstalled?: () => void; onRunning?: (on: boolean) => void }) {
   const t = useT();
   const nd = window.nunopiDesktop;
   const [agents, setAgents] = useState<ReadyRow[] | null>(null);
@@ -21,27 +20,31 @@ export default function ReadyCheck({ onInstalled }: { onInstalled?: () => void }
   const [failed, setFailed] = useState(false);
   const [cwd, setCwd] = useState("");
   const [run, setRun] = useState<{ id: string; row: ReadyRow } | null>(null);
+  const [live, setLive] = useState(false); // 명령이 도는 중(이때 닫으면 설치가 중간에 끊김)
   const [runErr, setRunErr] = useState(false);
-  const busy = useRef(false), again = useRef(false), alive = useRef(true), before = useRef<ReadyRow[] | null>(null), onIn = useRef(onInstalled);
-  useEffect(() => { onIn.current = onInstalled; });
+  const gen = useRef(0), busy = useRef(false), again = useRef(false), lastFocus = useRef(0), before = useRef<ReadyRow[] | null>(null);
+  const cb = useRef({ onInstalled, onRunning });
+  useEffect(() => { cb.current = { onInstalled, onRunning }; });
+  useEffect(() => { cb.current.onRunning?.(live); }, [live]);
 
   const check = useCallback(async (force: boolean) => {
     if (!nd) return;
     if (busy.current) { again.current ||= force; return; } // 도는 중이면 끝난 뒤 한 번만 더
+    const my = gen.current; // 화면이 내려갔다 다시 뜨면 옛 확인의 결과는 버림
     busy.current = true; setChecking(true);
+    let f = force;
     do {
-      const f = force || again.current; again.current = false;
+      f ||= again.current; again.current = false;
       const home = await nd.repoGet?.home().catch(() => "") ?? "";
-      const dir = home ? `${home}/.nunopi` : "";
       // AI 먼저 — 설치 직후 로그인 셸 PATH를 새로 받아야 gh도 찾음
       const r = await (nd.detectAgents?.(f) ?? Promise.reject(new Error("no api"))).catch(() => null);
       const g = await (nd.github?.auth(home || "/") ?? Promise.reject(new Error("no api"))).catch(() => null);
-      if (!alive.current) return;
-      setCwd(dir);
+      if (my !== gen.current) return;
+      if (home) setCwd(`${home}/.nunopi`); // 한 번 못 읽었다고 비우지 않음 — 비우면 도는 터미널이 꺼짐
       if (r?.ok) {
         const rows = SHOWN.flatMap((id) => { const a = r.list.find((x) => x.id === id); return a ? [agentRow(a)] : []; });
         // 없던(깨졌던) AI가 새로 생김 → 앱을 다시 시작해야 봇·채팅도 그 경로를 씀
-        if (before.current?.some((b) => (b.state === "missing" || b.state === "broken") && rows.some((x) => x.id === b.id && !["missing", "broken"].includes(x.state)))) onIn.current?.();
+        if (before.current?.some((b) => (b.state === "missing" || b.state === "broken") && rows.some((x) => x.id === b.id && !["missing", "broken"].includes(x.state)))) cb.current.onInstalled?.();
         before.current = rows; setAgents(rows);
       }
       setFailed(!r?.ok);
@@ -49,37 +52,50 @@ export default function ReadyCheck({ onInstalled }: { onInstalled?: () => void }
     } while (again.current);
     busy.current = false; setChecking(false);
   }, [nd]);
+  const running = useRef(false);
+  useEffect(() => { running.current = !!run; }, [run]);
   useEffect(() => {
-    alive.current = true; busy.current = false;
-    void check(false);
-    const on = () => void check(true);
+    busy.current = false; again.current = false;
+    void check(false); // eslint-disable-line react-hooks/set-state-in-effect -- 처음 한 번 확인
+    // 창으로 돌아옴 — 로그인 창(브라우저)에서 왔을 수 있을 때만 새로, 아니면 1분 기억한 결과로
+    const on = () => { if (Date.now() - lastFocus.current < 3_000) return; lastFocus.current = Date.now(); void check(running.current); };
     window.addEventListener("focus", on);
-    return () => { alive.current = false; window.removeEventListener("focus", on); };
+    return () => { gen.current++; window.removeEventListener("focus", on); }; // eslint-disable-line react-hooks/exhaustive-deps -- 번호표(화면 요소 아님)
   }, [check]);
 
-  // 실행 — 셸이 준비되면 명령을 넣고, 명령이 끝나 셸로 돌아오면 다시 확인. 닫으면 그 터미널을 끔.
+  // 실행 — 셸이 준비되면 명령을 한 번 넣고, 끝났다는 글이 찍히거나 처음 셸로 돌아오면(⌃C) 다시 확인. 닫으면 그 터미널을 끔.
   useEffect(() => {
-    if (!run || !nd?.terminal.shellInput) return;
+    if (!run || !cwd || !nd?.terminal.shellInput) return;
     const term = nd.terminal, { id, row } = run;
-    let stop = false, sent = false, wasBusy = false, tries = 0, timer: ReturnType<typeof setTimeout>;
+    let stop = false, sent = false, ended = false, shell = "", idle = 0, wasBusy = false, tries = 0, tail = "", timer: ReturnType<typeof setTimeout>;
+    const end = () => { if (ended || stop) return; ended = true; setLive(false); void check(true); };
+    const off = term.onData((p) => { if (p.id !== id || !sent || ended) return; tail = (tail + p.data).slice(-400); if (sawDone(tail)) end(); });
+    const proc = async () => (await term.list({ setup: true }).catch(() => []))?.find((x) => x.id === id)?.process?.trim();
     const tick = async () => {
-      if (stop) return;
+      if (stop || ended) return;
       if (!sent) {
-        const r = await term.shellInput!({ id, cwd, data: `${row.cmd}\r` }).catch(() => null);
-        if (r?.ok) sent = true;
-        else if (++tries > 30) { if (!stop) setRunErr(true); return; }
+        shell = await proc() ?? "";
+        if (stop) return;
+        sent = true; // 답을 기다리는 사이 찍힌 글도 놓치지 않게 먼저
+        const r = await term.shellInput!({ id, cwd, data: `${withDone(row.cmd!)}\r` }).catch(() => null);
+        if (!r?.ok) { sent = false; if (++tries > 30) { if (!stop) { setRunErr(true); setLive(false); } return; } }
       } else {
-        const p = (await term.list({ strict: true }).catch(() => null))?.find((x) => x.id === id)?.process;
-        if (p !== undefined) { const shell = SHELL.test(p.trim()); if (shell && wasBusy) void check(true); wasBusy = !shell; }
+        const p = await proc();
+        if (p !== undefined && p !== shell) { wasBusy = true; idle = 0; }
+        else if (p && wasBusy && !/^-?bash$/.test(p) && ++idle >= 2) end(); // 기본 셸이 bash면 설치 스크립트의 bash와 구분이 안 돼 글로만 판단
       }
-      if (!stop) timer = setTimeout(tick, sent ? 1500 : 500);
+      if (!stop && !ended) timer = setTimeout(tick, sent ? 1500 : 500);
     };
     timer = setTimeout(tick, 600);
-    return () => { stop = true; clearTimeout(timer); term.kill({ id }); };
+    return () => {
+      stop = true; clearTimeout(timer); off();
+      term.kill({ id });
+      for (const ms of [1_500, 5_000]) setTimeout(() => term.kill({ id }), ms); // 터미널이 막 만들어지던 중이면 위 끄기가 헛돎
+    };
   }, [run, cwd, nd, check]);
 
   const rows = [...(agents ?? []), ...(gh ? [gh] : [])];
-  const start = (row: ReadyRow) => { setRunErr(false); setRun({ id: newId(), row }); };
+  const start = (row: ReadyRow) => { setRunErr(false); setLive(true); setRun({ id: newId(), row }); };
   const icon = (s: ReadyRow["state"]) => s === "ready" || s === "installed" ? <IconCircleCheckFilled size={16} className={s === "ready" ? "text-emerald-600 dark:text-emerald-400" : "text-zinc-400 dark:text-zinc-500"} aria-hidden />
     : s === "broken" || s === "signedOut" ? <IconAlertTriangle size={16} stroke={1.9} className="text-amber-600 dark:text-amber-400" aria-hidden /> : <IconCircleDashed size={16} stroke={1.9} className="text-zinc-400 dark:text-zinc-500" aria-hidden />;
 
@@ -103,7 +119,7 @@ export default function ReadyCheck({ onInstalled }: { onInstalled?: () => void }
             </span>
             <span className="flex shrink-0 items-center gap-1.5 text-[12px] text-zinc-600 dark:text-zinc-300">{icon(r.state)}{t(`setup.state.${r.state}`)}</span>
             {r.action && r.cmd && nd?.terminal.shellInput && cwd && (
-              <button type="button" onClick={() => start(r)} disabled={run?.row.id === r.id} className="h-7 shrink-0 rounded-lg bg-mustard-500 px-3 text-[12px] font-semibold text-brown-900 transition hover:bg-mustard-400 disabled:opacity-40">{t(`setup.${r.state === "broken" ? "reinstall" : r.action}`)}</button>
+              <button type="button" onClick={() => start(r)} disabled={live} title={live ? t("setup.busy") : undefined} className="h-7 shrink-0 rounded-lg bg-mustard-500 px-3 text-[12px] font-semibold text-brown-900 transition hover:bg-mustard-400 disabled:opacity-40">{t(`setup.${r.state === "broken" ? "reinstall" : r.action}`)}</button>
             )}
           </li>
         ))}
@@ -113,7 +129,7 @@ export default function ReadyCheck({ onInstalled }: { onInstalled?: () => void }
           <div className="flex items-center gap-2 border-b border-zinc-200 bg-zinc-50 px-3 py-1.5 dark:border-zinc-800 dark:bg-zinc-900">
             <span className="shrink-0 text-[12px] font-medium text-zinc-700 dark:text-zinc-200">{run.row.label}</span>
             <code className="min-w-0 flex-1 truncate font-mono text-[11px] text-zinc-500 dark:text-zinc-400" title={run.row.cmd}>{run.row.cmd}</code>
-            <button type="button" onClick={() => { setRun(null); void check(true); }} aria-label={t("setup.closeTerm")} title={t("setup.closeTerm")} className="rounded p-1 text-zinc-400 transition hover:bg-zinc-200 hover:text-zinc-700 dark:hover:bg-zinc-700 dark:hover:text-zinc-100"><IconX size={14} stroke={2} aria-hidden /></button>
+            <button type="button" onClick={() => { setLive(false); setRun(null); void check(true); }} aria-label={t(live ? "setup.stopTerm" : "setup.closeTerm")} title={t(live ? "setup.stopTerm" : "setup.closeTerm")} className="rounded p-1 text-zinc-400 transition hover:bg-zinc-200 hover:text-zinc-700 dark:hover:bg-zinc-700 dark:hover:text-zinc-100"><IconX size={14} stroke={2} aria-hidden /></button>
           </div>
           {runErr && <p role="alert" className="px-3 py-2 text-[12px] text-amber-700 dark:text-amber-400">{t("setup.runFailed")}</p>}
           <div className="h-56"><Terminal key={run.id} id={run.id} cwd={cwd} /></div>

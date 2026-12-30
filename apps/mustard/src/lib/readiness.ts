@@ -23,9 +23,15 @@ export function githubRow(state: string): ReadyRow {
   const base = { id: "github", label: "GitHub" };
   if (state === "ok") return { ...base, state: "ready" };
   if (state === "not-installed") return { ...base, state: "missing", action: "install", cmd: GH_INSTALL };
-  if (state === "not-authed") return { ...base, state: "signedOut", action: "login", cmd: "gh auth login --hostname github.com --git-protocol https --web" };
+  if (state === "not-authed") return { ...base, state: "signedOut", action: "login", cmd: "gh auth login --hostname github.com --web" };
   if (state === "offline") return { ...base, state: "offline" };
   return { ...base, state: "unknown" };
 }
 // 지금 말을 걸 수 있는 AI가 하나라도 있나(로그인 모름은 됨으로 침 — 쓸 수 있는 사람을 막지 않게)
-export const anyAgentUsable = (list: Agent[]) => list.some((a) => a.status === "ok" && a.auth !== "unauthenticated");
+// ids = 봇·채팅이 쓸 수 있는 AI(그 밖의 AI만 깔려 있으면 봇은 답을 못 함)
+export const anyAgentUsable = (list: Agent[], ids: readonly string[]) => list.some((a) => ids.includes(a.id) && a.status === "ok" && a.auth !== "unauthenticated");
+
+// 명령 뒤에 붙여 끝났음을 알아보는 글 — 셸이 입력을 그대로 되비춰도 안 걸리게 두 낱말로 나눠 적음
+export const DONE_TEXT = "Setup finished";
+export const withDone = (cmd: string) => `${cmd}; printf '\\n%s %s\\n' 'Setup' 'finished'`;
+export const sawDone = (tail: string) => tail.includes(`${DONE_TEXT}\r`) || tail.includes(`${DONE_TEXT}\n`);

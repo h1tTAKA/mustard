@@ -1709,7 +1709,7 @@ function scheduleScreenParse(id) {
 // 매 틱 list 한 번(기존 refreshProcs가 하던 것) → procById·cwdById 보강 + screen을 pushScreenState 힌트로.
 setInterval(async () => {
   let ss;
-  try { ss = await termClient.list(); } catch { return; } // 데몬 미응답 — 다음 틱
+  try { ss = (await termClient.list()).filter((s) => !isSetupTerm(s.id)); } catch { return; } // 데몬 미응답 — 다음 틱
   procById.clear();
   for (const s of ss) {
     procById.set(s.id, s.process);
@@ -1950,11 +1950,13 @@ ipcMain.handle("daemon:restart", async () => {
   setTimeout(() => app.quit(), 300);
   return { ok: true };
 });
+// #1503 처음 설정의 설치·로그인 터미널 — 에이전트 작업이 아니므로 목록·집계·알림에서 뺌(그 화면만 opts.setup으로 봄)
+function isSetupTerm(id) { return String(id).startsWith("setup:"); }
 ipcMain.handle("terminal:list", async (_e, opts) => {
   const ss = await termClient.list({ strict: !!opts?.strict }); // 세션 목록(#764) — 레포탭 호버 카드 + 탭 이름(#803) + 세션 제목(#970). strict(#1211 설정 세션 관리)면 조회 실패 = null
   if (!ss) return null;
   // 비활성 탭도 검출: 데몬 screen(buffer tail)을 힌트로 agentForId에 전달(#836/#840). screen은 검출용, 렌더러 미전송(누출 방지).
-  return ss.map(({ screen, ...s }) => ({ ...s, agent: agentForId(s.id, s.process, screen), sessionTitle: sessionTitleFor(s.id, s.process, screen) }));
+  return ss.filter((s) => isSetupTerm(s.id) === !!opts?.setup).map(({ screen, ...s }) => ({ ...s, agent: agentForId(s.id, s.process, screen), sessionTitle: sessionTitleFor(s.id, s.process, screen) }));
 });
 
 // 인앱 브라우저 피드백 → 에이전트 터미널(#1037 리뷰). 페이지 글이 들어가므로 **지금 포그라운드가 셸이면 절대 안 보냄**

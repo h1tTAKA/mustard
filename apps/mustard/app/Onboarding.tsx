@@ -25,18 +25,26 @@ function OnboardingInner({ onDone, reopen }: { onDone: () => void; reopen: boole
   const [was] = useState(isNunopiEnabled);
   const [nunopi, setNunopi] = useState(was);
   const [theme, setTheme] = useState<ThemeId>(getStoredTheme);
-  const [paths, setPaths] = useState<CliPaths>({});
+  const [paths, setPaths] = useState<CliPaths | null>(null); // null = 아직 못 읽음(칸을 잠금 — 저장은 통째로 덮으므로, 못 읽은 채 저장하면 다른 경로가 지워짐)
   const [touched, setTouched] = useState(false); // 경로 칸을 고쳤나(안 고쳤으면 저장 안 함 — 저장해 둔 경로를 덮지 않게)
   const [restart, setRestart] = useState(false); // 새로 설치한 AI가 있음 → 다시 시작해야 봇·채팅이 씀
   // page.tsx가 client 마운트 후에만 렌더(SSR 없음) → window 참조 안전.
   const nd = window.nunopiDesktop;
 
-  useEffect(() => { void nd?.getRuntimePaths().then((p) => setPaths((prev) => ({ ...p, ...prev }))).catch(() => {}); }, [nd]);
+  useEffect(() => { void nd?.getRuntimePaths().then((p) => setPaths(p)).catch(() => {}); }, [nd]);
 
   useEffect(() => { applyTheme(getStoredTheme()); }, []); // 첫 실행엔 아직 아무도 테마를 안 입힘(홈이 입히던 것)
   const pickTheme = (id: ThemeId) => { setTheme(id); applyTheme(id); setStoredTheme(id); };
+  // 설치·로그인이 도는 중이면 한 번 알리고, 한 번 더 눌러야 닫힘(닫으면 중간에 끊김)
+  const [running, setRunning] = useState(false), [warned, setWarned] = useState(false);
+  const warn = running && warned;
+  const hold = () => { if (!running || warned) return false; setWarned(true); return true; };
+  const onRunning = (on: boolean) => { setRunning(on); setWarned(false); };
+  const close = () => { if (!hold()) onDone(); };
+  const reloads = reopen && (restart || nunopi !== was); // 홈이 다시 뜸 → 쓰던 글이 사라지므로 단축키로는 안 함
   const finish = async () => {
-    if (nd && touched) { try { await nd.setRuntimePaths(paths); } catch { /* 자동 찾기로 */ } }
+    if (hold()) return;
+    if (nd && touched && paths) { try { await nd.setRuntimePaths(paths); } catch { /* 자동 찾기로 */ } }
     if (nunopi !== was || !reopen) setNunopiEnabled(nunopi); // 언어·밝기는 고르는 즉시 저장됨
     try { localStorage.setItem("mustard:onboarded", "1"); } catch { /* ignore */ }
     if (restart && nd) { await nd.relaunch(); return; }
@@ -45,12 +53,12 @@ function OnboardingInner({ onDone, reopen }: { onDone: () => void; reopen: boole
   };
 
   // ⌘⏎ = 시작, Esc = 닫기(다시 연 때만). 터미널·입력칸 안의 Esc는 그쪽 몫.
-  const act = useRef({ finish, onDone });
-  useEffect(() => { act.current = { finish, onDone }; });
+  const act = useRef({ finish, close, keyOk: true });
+  useEffect(() => { act.current = { finish, close, keyOk: !running && !reloads }; });
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key === "Enter") { e.preventDefault(); void act.current.finish(); }
-      else if (e.key === "Escape" && reopen && !(e.target as HTMLElement | null)?.closest?.("textarea, input")) { e.stopPropagation(); act.current.onDone(); }
+      if ((e.metaKey || e.ctrlKey) && e.key === "Enter") { if ((e.target as HTMLElement | null)?.closest?.(".xterm") || !act.current.keyOk) return; e.preventDefault(); void act.current.finish(); }
+      else if (e.key === "Escape" && reopen && !(e.target as HTMLElement | null)?.closest?.("textarea, input")) { e.stopPropagation(); act.current.close(); }
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
@@ -61,7 +69,7 @@ function OnboardingInner({ onDone, reopen }: { onDone: () => void; reopen: boole
     <div role={reopen ? "dialog" : undefined} aria-modal={reopen || undefined} aria-label={reopen ? t("setup.title") : undefined}
       className="nunopi-scroll fixed inset-0 z-[95] overflow-y-auto bg-white text-zinc-900 dark:bg-[var(--ink)] dark:text-zinc-100">
       <div className="titlebar-drag fixed inset-x-0 top-0 z-10 flex h-10 items-center justify-end pr-3">
-      {reopen && <button type="button" data-no-drag autoFocus onClick={onDone} aria-label={t("common.close")} title={t("common.close")} className="rounded-lg p-1.5 text-zinc-400 transition hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"><IconX size={18} stroke={2} aria-hidden /></button>}
+      {reopen && <button type="button" data-no-drag autoFocus onClick={close} aria-label={t("common.close")} title={t("common.close")} className="rounded-lg p-1.5 text-zinc-400 transition hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"><IconX size={18} stroke={2} aria-hidden /></button>}
       </div>
       <div className="flex min-h-full items-center justify-center px-5 py-14">
         <div className="w-full max-w-[560px]">
@@ -83,7 +91,7 @@ function OnboardingInner({ onDone, reopen }: { onDone: () => void; reopen: boole
           </div>
 
           <div className="space-y-6">
-            {nd && <ReadyCheck onInstalled={() => setRestart(true)} />}
+            {nd && <ReadyCheck onInstalled={() => setRestart(true)} onRunning={onRunning} />}
 
             <div className="flex items-center gap-3 rounded-xl border border-zinc-200 px-3.5 py-3 dark:border-zinc-800">
               <IconSparkles size={18} stroke={1.75} className={`shrink-0 ${nunopi ? "text-mustard-500 dark:text-mustard-400" : "text-zinc-400 dark:text-zinc-500"}`} aria-hidden />
@@ -107,7 +115,7 @@ function OnboardingInner({ onDone, reopen }: { onDone: () => void; reopen: boole
                   {CLI.map(({ key, label, ph }) => (
                     <label key={key} className="flex items-center gap-3">
                       <span className="w-24 shrink-0 text-[12px] text-zinc-500 dark:text-zinc-400">{label}</span>
-                      <input type="text" value={paths[key] ?? ""} placeholder={ph} spellCheck={false} onChange={(e) => { setTouched(true); setPaths((prev) => ({ ...prev, [key]: e.target.value })); }}
+                      <input type="text" value={paths?.[key] ?? ""} disabled={!paths} placeholder={ph} spellCheck={false} onChange={(e) => { setTouched(true); setPaths((prev) => ({ ...prev, [key]: e.target.value })); }}
                         className="h-8 min-w-0 flex-1 rounded-lg border border-zinc-200 bg-white px-3 font-mono text-[12.5px] outline-none transition placeholder:text-zinc-400 focus:border-mustard-400/70 focus:ring-4 focus:ring-mustard-400/10 dark:border-zinc-700 dark:bg-zinc-900 dark:placeholder:text-zinc-500" />
                     </label>
                   ))}
@@ -117,9 +125,9 @@ function OnboardingInner({ onDone, reopen }: { onDone: () => void; reopen: boole
           </div>
 
           <button type="button" onClick={() => void finish()} className="mt-8 flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-mustard-500 text-sm font-semibold text-brown-900 transition hover:bg-mustard-400">
-            {t(restart ? "setup.restart" : reopen ? "setup.done" : "onboarding.start")}<kbd className="font-sans text-[11px] font-medium opacity-60">⌘⏎</kbd>
+            {t(warn ? "setup.closeAnyway" : restart ? "setup.restart" : reopen ? "setup.done" : "onboarding.start")}{!running && !reloads && <kbd className="font-sans text-[11px] font-medium opacity-60">⌘⏎</kbd>}
           </button>
-          <p className="mt-2.5 text-center text-[11.5px] text-zinc-500 dark:text-zinc-400">{t(restart ? "setup.restartWhy" : "setup.later")}</p>
+          <p role="status" className={`mt-2.5 text-center text-[11.5px] ${warn ? "font-medium text-amber-700 dark:text-amber-400" : "text-zinc-500 dark:text-zinc-400"}`}>{t(warn ? "setup.stillRunning" : restart ? "setup.restartWhy" : "setup.later")}{!warn && reloads && ` ${t("setup.losesDraft")}`}</p>
         </div>
       </div>
     </div>

@@ -6,6 +6,7 @@ import { openSetup, useShortcutHint, useT } from "@mustard/core";
 import MustardMark from "@/components/brand/MustardMark";
 import BotAvatar from "@/components/bots/BotAvatar";
 import { botName, type Bot } from "@/components/bots/useBots";
+import { PROVIDERS } from "@/components/workspace/ChatComposer";
 import RepoAvatar from "@/components/workspace/RepoAvatar";
 import { anyAgentUsable } from "@/lib/readiness";
 import { dropRecent, readRecent, shortPath, writeRecent, type RecentRepo } from "@/lib/recentRepos";
@@ -23,7 +24,7 @@ export default function StartHome({ active, picking, text, onText, onOpenFolder,
   const [menu, setMenu] = useState(false);
   const [noAi, setNoAi] = useState(false); // #1503 쓸 수 있는 AI가 하나도 없음(확인된 것만 — 못 읽었으면 안 알림)
   useEffect(() => {
-    const look = () => void window.nunopiDesktop?.detectAgents?.(false).then((r) => { if (r.ok) setNoAi(!anyAgentUsable(r.list)); }).catch(() => {});
+    const look = () => void window.nunopiDesktop?.detectAgents?.(false).then((r) => { if (r.ok) setNoAi(!anyAgentUsable(r.list, PROVIDERS.map((p) => p.agent))); }).catch(() => {});
     if (!active) return;
     look();
     window.addEventListener("focus", look);

@@ -190,7 +190,7 @@ interface NunopiDesktopApi {
     // 세션 목록(#764) — 레포탭 호버 카드용. process=foreground 프로세스명(claude/codex/zsh…), cwd=spawn 디렉터리.
     // agent(#803)=실행 중 에이전트 id | null(버퍼 파싱 우선 → node 래퍼 CLI도 감지). 탭 자동 이름·아이콘용.
     // sessionTitle(#970)=세션 작업 제목(OSC 타이틀 요약) | ""(셸·미판정). 탭 라벨·호버 이름용.
-    list(opts?: { strict?: false }): Promise<{ id: string; cwd: string; process: string; pid: number; agent: string | null; sessionTitle: string }[]>;
+    list(opts?: { strict?: false; setup?: boolean }): Promise<{ id: string; cwd: string; process: string; pid: number; agent: string | null; sessionTitle: string }[]>;
     list(opts: { strict: true }): Promise<{ id: string; cwd: string; process: string; pid: number; agent: string | null; sessionTitle: string }[] | null>; // #1211 strict = 조회 실패면 null
     clearSaved?(): Promise<{ ok: boolean; cleared: number }>; // #1211
     killSession?(id: string): Promise<boolean>; // #1211
