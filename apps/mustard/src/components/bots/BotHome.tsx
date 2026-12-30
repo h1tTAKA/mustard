@@ -46,7 +46,9 @@ function trashOnce(p: string): Promise<{ ok: boolean }> | null {
 const TOGGLE = "flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-700 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-200";
 const LEFT_MIN = 560, RIGHT_MIN = 900;
 
-export default function BotHome({ modeSwitch, active, projects, onOpenProject, activity }: { modeSwitch: ReactNode; active: boolean; projects: BotProject[]; onOpenProject: (key: string) => void; activity?: BotActivity }) {
+// ask(#1501) = 시작 화면에서 봇에게 맡긴 말. bot이 없으면(봇이 하나도 없음) 새 봇 창부터 열고, 만들면 그 봇에게 보냄.
+export type BotAskIn = { bot: string | null; text: string; seq: number };
+export default function BotHome({ modeSwitch, active, projects, onOpenProject, activity, ask, onAskTaken }: { modeSwitch: ReactNode; active: boolean; projects: BotProject[]; onOpenProject: (key: string) => void; activity?: BotActivity; ask?: BotAskIn | null; onAskTaken?: () => void }) {
   const t = useT();
   const { bots, error, reload, op, trashLeft } = useBots(active);
   // 고른 봇 — 기억해 두고, 없어졌으면(빼기·다른 창) 맨 위 봇.
@@ -75,7 +77,7 @@ export default function BotHome({ modeSwitch, active, projects, onOpenProject, a
   // 가운데에 연 자동화 실행 대화(#1406) — 봇이 바뀌면 안 보임(botId로 짝지음)
   const [view, setView] = useState<{ botId: string; chatId: string } | null>(null);
   // 제안 [시작](#1414) — Home Chat 입력창에 넣을 글(봇과 짝지음, seq로 같은 글도 다시)
-  const [prefill, setPrefill] = useState<{ botId: string; text: string; seq: number } | null>(null);
+  const [prefill, setPrefill] = useState<{ botId: string; text: string; seq: number; send?: boolean } | null>(null);
   const setTab = (v: Tab) => { setTabState(v); try { localStorage.setItem(TAB_KEY, v); } catch { /* ignore */ } };
   const toast = useToast();
   // 설정 중 봇이 사라지면(다른 창 삭제) 설정 상태도 비움 — 안 비우면 Esc가 막히고, 같은 id로 다시 만든 봇에 창이 저절로 열림(리뷰)
@@ -83,6 +85,18 @@ export default function BotHome({ modeSwitch, active, projects, onOpenProject, a
   // 지난번에 휴지통에 못 보낸 삭제 폴더 — 봇 홈을 다시 읽을 때 조용히 다시 부탁(실패해도 알림 안 함, 다음에 또)
   useEffect(() => { for (const p of trashLeft) void trashOnce(p)?.catch(() => {}); }, [trashLeft]);
   const pick = (id: string | null) => { setGroupSel(null); setPicked(id); try { if (id) localStorage.setItem(SEL_KEY, id); else localStorage.removeItem(SEL_KEY); } catch { /* ignore */ } };
+  // #1501 시작 화면에서 맡긴 말 — 봇이 있으면 그 봇에게 바로, 없으면 새 봇을 만든 뒤에
+  const [waiting, setWaiting] = useState<string | null>(null);
+  const askSeq = useRef(0);
+  /* eslint-disable react-hooks/set-state-in-effect -- 밖에서 온 부탁을 한 번 받음 */
+  useEffect(() => {
+    if (!ask || !bots || askSeq.current === ask.seq) return;
+    askSeq.current = ask.seq;
+    if (ask.bot && bots.some((b) => b.id === ask.bot)) { pick(ask.bot); setView(null); setPrefill({ botId: ask.bot, text: ask.text, seq: ask.seq, send: true }); }
+    else { setWaiting(ask.text); setCreating(true); }
+    onAskTaken?.();
+  }, [ask, bots]); // eslint-disable-line react-hooks/exhaustive-deps -- 부탁이 새로 오거나 목록을 처음 읽었을 때만
+  /* eslint-enable react-hooks/set-state-in-effect */
   // #1422 팔레트 "봇 열기" — 고른 봇으로(목록에 아직 없으면 다시 읽음)
   useEffect(() => {
     const on = (e: Event) => { const id = (e as CustomEvent<string>).detail; if (typeof id === "string") { pick(id); reload(); } };
@@ -102,10 +116,10 @@ export default function BotHome({ modeSwitch, active, projects, onOpenProject, a
   const create = async (b: BotFields): Promise<CreateResult> => {
     const r = await op({ op: "create", name: b.name ?? "", mission: b.mission ?? "", provider: b.provider, model: b.model, color: b.color });
     if (typeof r !== "object") return r;
-    if (r.created) pick(r.created);
+    if (r.created) { pick(r.created); if (waiting) { setView(null); setPrefill({ botId: r.created, text: waiting, seq: Date.now(), send: true }); setWaiting(null); } }
     return "ok";
   };
-  const openNew = () => setCreating(true);
+  const openNew = () => { setWaiting(null); setCreating(true); };
   const group = groupSel ? groups.find((g) => g.id === groupSel) ?? null : null; // 지워졌으면(다른 창) 봇 화면으로
   const lookId = active && !group ? bot?.id ?? null : null;
   const look = activity?.look;
@@ -239,7 +253,7 @@ export default function BotHome({ modeSwitch, active, projects, onOpenProject, a
           </aside>
         )}
       </div>
-      {creating && <BotDialog onClose={() => setCreating(false)} submit={create} />}
+      {creating && <BotDialog onClose={() => { setCreating(false); setWaiting(null); }} submit={create} note={waiting ? t("home.bot.newNote", { text: waiting.length > 80 ? `${waiting.slice(0, 80)}…` : waiting }) : undefined} />}
       {newGroup && bots && <BotGroupDialog bots={bots} onClose={() => setNewGroup(false)} onCreated={(id) => { setNewGroup(false); loadGroups(); setGroupSel(id); }} />}
       {(() => { const b = exporting ? bots?.find((x) => x.id === exporting) : undefined; return b && <BotExportDialog bot={b} name={botName(t, b)} onClose={() => setExporting(null)} />; })()}
       {headMenu && bot && <BotMenu at={headMenu} label={botName(t, bot)} items={menuFor(bot)} onClose={() => setHeadMenu(null)} />}

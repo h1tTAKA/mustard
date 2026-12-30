@@ -32,7 +32,7 @@ const openOnce = (bot: Bot, fresh = false) => {
   return p;
 };
 
-export default function BotChat({ bot, view, onCloseView, prefill, onPrefillTaken, fresh = 0 }: { bot: Bot; view: string | null; onCloseView: () => void; prefill?: { text: string; seq: number }; onPrefillTaken?: () => void; fresh?: number }) { // fresh = 늘어날 때마다 새 대화(#1492 [대화] 탭의 +)
+export default function BotChat({ bot, view, onCloseView, prefill, onPrefillTaken, fresh = 0 }: { bot: Bot; view: string | null; onCloseView: () => void; prefill?: { text: string; seq: number; send?: boolean }; onPrefillTaken?: () => void; fresh?: number }) { // fresh = 늘어날 때마다 새 대화(#1492 [대화] 탭의 +)
   const t = useT();
   const [chat, setChat] = useState<Meta | null>(null);
   const [failed, setFailed] = useState(false);

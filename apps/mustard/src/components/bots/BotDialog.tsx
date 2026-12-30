@@ -26,9 +26,10 @@ const composing = (e: KeyboardEvent<HTMLElement>) => e.nativeEvent.isComposing |
 const FIELD = "w-full rounded-lg border border-zinc-200 bg-white px-3 text-[13px] text-zinc-900 outline-none transition placeholder:text-zinc-400 focus:border-mustard-400/70 focus:ring-4 focus:ring-mustard-400/10 dark:border-zinc-700 dark:bg-zinc-900/60 dark:text-zinc-100 dark:placeholder:text-zinc-500";
 const LABEL = "mb-1.5 block text-[12px] font-medium text-zinc-600 dark:text-zinc-300";
 
-export default function BotDialog({ bot, nameHint, onClose, submit }: {
+export default function BotDialog({ bot, nameHint, note, onClose, submit }: {
   bot?: Bot;          // 있으면 설정 창
   nameHint?: string;  // 설정 창 이름 칸 자리 글(기본 역할은 이름이 비어 있고 화면 이름은 i18n)
+  note?: string;      // #1501 이름 칸 위 안내(만들면 이어서 할 일)
   onClose: () => void;
   submit: (b: BotFields) => Promise<CreateResult>; // 새 봇 = 전 칸, 설정 = 바뀐 칸만
 }) {
@@ -115,6 +116,7 @@ export default function BotDialog({ bot, nameHint, onClose, submit }: {
             </div>
           </div>
 
+          {note && <p className="mt-4 break-words rounded-lg bg-zinc-100 px-3 py-2 text-[12px] text-zinc-600 dark:bg-white/[.05] dark:text-zinc-300">{note}</p>}
           <div className="mt-5 flex flex-col gap-4">
             <label className="block">
               <span className={LABEL}>{t("bots.new.name")}</span>
