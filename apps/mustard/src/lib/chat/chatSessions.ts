@@ -25,6 +25,7 @@ import { tooBroad } from "@/lib/tooBroad";
 import { botFilesNote, botFilesNow, botSystemPrompt, isBotHome, touchedOwn, type BotFiles } from "@/lib/crew/crewBotPrompt";
 import { takeResultHeader } from "@/lib/crew/crewBotAutomations";
 import { searchIn } from "./chatSearch";
+import { worksIn } from "./chatBusy";
 import { takeRequestHeader } from "@/lib/crew/crewBotRequests";
 import { readOnlyAllowed, slackAllowed } from "@/lib/crew/crewBotLook";
 import { mcpAllowed, readMcp } from "@/lib/crew/crewBotTools";
@@ -63,7 +64,7 @@ interface Chat {
   starting?: Promise<void>; // 에이전트 띄우는 중(겹친 보내기가 세션을 또 만들지 않게)
   origin?: ChatOrigin; // #1406 봇 자동화가 만든 실행 대화 — Home Chat 고르기에서 빠지고, 결과 머리말·첫 실행 규칙을 안 붙임
 }
-type G = { chats: Map<string, Chat>; bySid: Map<string, string>; subs: Map<string, Set<(p: ChatPush) => void>>; loaded: Set<string>; flush: Map<string, ReturnType<typeof setTimeout>>; subscribed: Set<string>; wired: boolean; wiring?: Promise<void>; cont?: Map<string, ReturnType<typeof setTimeout>> };
+type G = { chats: Map<string, Chat>; bySid: Map<string, string>; subs: Map<string, Set<(p: ChatPush) => void>>; loaded: Set<string>; flush: Map<string, ReturnType<typeof setTimeout>>; subscribed: Set<string>; wired: boolean; wiring?: Promise<void>; attach?: Map<string, Promise<void>>; cont?: Map<string, ReturnType<typeof setTimeout>> };
 const g = ((globalThis as unknown as { __mustardChat?: G }).__mustardChat ??= { chats: new Map(), bySid: new Map(), subs: new Map(), loaded: new Set(), flush: new Map(), subscribed: new Set(), wired: false } as G);
 
 const sha = (s: string) => createHash("sha256").update(s).digest("hex").slice(0, 32);
@@ -126,7 +127,7 @@ function load(root: string) {
     } catch { /* 깨진 파일은 건너뜀 */ }
   }
   for (const c of g.chats.values()) if (c.root === root) armCont(c); // #1467 앱이 꺼진 동안 기다리던 이어가기
-  void reattach(root).catch(() => {}); // #1358 앱이 꺼진 동안에도 돈 채팅 — 살아 있는 세션에 바로 붙어 빈 구간 채우기
+  (g.attach ??= new Map()).set(root, reattach(root).catch(() => {})); // #1358 앱이 꺼진 동안에도 돈 채팅 — 살아 있는 세션에 바로 붙어 빈 구간 채우기
 }
 
 // ── 구독(SSE) ────────────────────────────────────────────────────────
@@ -252,6 +253,13 @@ export async function closeChat(root: string, id: string): Promise<boolean> {
   await killAgent(c);
   persist(c, true);
   return true;
+}
+// #1343 이 폴더에서 일하는 채팅이 있나 — root가 아니라 실제로 도는 폴더(cwd)로. 봇의 레포 대화는 root가 봇 폴더라 roots로 받아 같이 봄.
+// 막 불러온 채팅은 살아 있는 세션을 확인할 때까지 기다림
+export async function chatBusyIn(dir: string, roots: string[]): Promise<boolean> {
+  for (const r of [dir, ...roots]) load(r);
+  await Promise.all([dir, ...roots].map((r) => g.attach?.get(r)));
+  return [...g.chats.values()].some((c) => worksIn(c, dir));
 }
 // #1406 자동화 실행기용 — 대화 상태(바쁨·항목)와 Home Chat 노트 넣기
 export function chatState(root: string, id: string): { busy: boolean; items: ChatItem[]; idleAt?: number } | null {

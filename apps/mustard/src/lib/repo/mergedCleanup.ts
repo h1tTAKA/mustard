@@ -1,4 +1,4 @@
-// 머지된 PR의 작업공간 정리(#1343) — 열린 레포마다 GitHub의 닫힌 PR과 작업공간 브랜치를 맞춰 봄. 지워도 되는지는 서버(workspaces.mergedCheck)가 판단.
+// 머지된 PR의 작업공간 정리(#1343) — 열린 레포마다 작업공간 브랜치의 PR이 머지됐는지 봄. 지워도 되는지는 서버(workspaces.mergedCheck)가 판단.
 // 물어보기 = 한 번 알림 + 작업 폴더 목록에 "머지됨" 표시(지우기는 원래 창에서). 자동 = 아무도 안 쓰면 지우고, 못 지우면 이유를 한 번 알림.
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { getSetting, useT, useToast, WKEYS, WORKSPACE_DEFAULTS, type MergedCleanup } from "@mustard/core";
@@ -29,7 +29,7 @@ const told = (key: string): boolean => { // 처음이면 적고 false
 // 그 폴더에 셸이 아닌 것이 도는 터미널이 있나 — 모르면(조회 실패) 있는 것으로
 async function termBusy(dir: string): Promise<boolean> {
   const list = window.nunopiDesktop?.terminal?.list;
-  if (!list) return false;
+  if (!list) return true;
   const ss = await list({ strict: true }).catch(() => null);
   return !ss || ss.some((s) => { const c = (s.cwd ?? "").replace(/\/+$/, ""); return (c === dir || c.startsWith(`${dir}/`)) && (!!s.agent || !/^-?(zsh|bash|sh|fish|dash|ksh|tcsh|nu|pwsh)$/.test(base(s.process ?? ""))); });
 }
@@ -49,12 +49,14 @@ export function useMergedCleanup(on: boolean, repos: { root: string; seen: strin
       const wt = await (await fetch("/api/repo/git-worktree", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path: root }) })).json();
       const list = ((wt?.worktrees ?? []) as { path: string; branch: string | null }[]).slice(1).filter((w) => w.branch && !w.path.includes("/.nunopi/worktrees/"));
       if (!list.length) { setReady(root, []); return; } // 작업공간이 없으면 GitHub에 안 물음
-      const r = await prList(root, "closed", 100);
-      if (!r.ok || !r.data) return; // 로그인 안 함·오프라인 등 — 조용히 다음에
       const found: [string, number][] = [];
       for (const w of list) {
-        const pr = r.data.find((p) => p.headRefName === w.branch && p.state.toUpperCase() === "MERGED"); // 같은 이름이 여럿이면 가장 최근 것(커밋은 서버가 맞춰 봄)
-        if (!pr?.headRefOid || !alive) continue;
+        const r = await prList(root, "all", 20, undefined, w.branch!); // 브랜치마다 — 최근 목록만 보면 PR이 많은 레포에서 오래된 것을 놓침(리뷰)
+        if (!alive || !r.ok || !r.data) return; // 로그인 안 함·오프라인 등 — 조용히 다음에
+        const mine = r.data.filter((p) => p.headRefName === w.branch);
+        if (mine.some((p) => p.state.toUpperCase() === "OPEN")) continue; // 같은 브랜치로 열린 PR이 또 있음
+        const pr = mine.find((p) => p.state.toUpperCase() === "MERGED"); // 여럿이면 가장 최근 것(커밋은 서버가 맞춰 봄)
+        if (!pr?.headRefOid) continue;
         const ref = { path: root, dir: w.path, headRefName: pr.headRefName, headRefOid: pr.headRefOid };
         const name = base(w.path), key = `${w.path}@${pr.headRefOid}`;
         const c = await post({ action: "merged-check", ...ref });

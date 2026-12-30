@@ -22,6 +22,11 @@ function noteMade(dir: string) {
   mkdirSync(join(f, ".."), { recursive: true });
   writeFileSync(`${f}.tmp`, JSON.stringify(list), { mode: 0o600 }); renameSync(`${f}.tmp`, f);
 }
+// 지운 작업공간은 목록에서도 뺌 — 나중에 사람이 같은 자리에 만든 worktree를 우리 것으로 믿지 않게(리뷰). at = 지우기 전의 실제 경로
+function forgetMade(at: string) {
+  const l = readMade(); if (!l.includes(at)) return;
+  const f = madeFile(); writeFileSync(`${f}.tmp`, JSON.stringify(l.filter((d) => d !== at)), { mode: 0o600 }); renameSync(`${f}.tmp`, f);
+}
 const madeHere = (dir: string) => isUnder(real(workspacesDir()), real(dir)) || readMade().includes(real(dir));
 // 고른 위치 → 절대 경로. 레포 안은 안 됨(그 레포에 새 파일로 보임)
 export function placeFor(root: string, where = ""): string {
@@ -100,6 +105,7 @@ export async function createWorkspace(root: string, o: CreateOpts): Promise<Crea
     const n = i === 1 ? name : `${name}-${i}`;
     const branch = o.pr ? (i === 1 ? o.pr.headRefName : `${o.pr.headRefName}-${i}`) : branchFor(o.prefix ?? "", n);
     const dir = join(place, repo, n);
+    if (isUnder(real(root), join(real(place), repo, n))) throw new Error("place in repo"); // 위치가 레포의 윗폴더면 <위치>/<레포>가 곧 그 레포(리뷰)
     if (!isUnder(place, dir)) throw new Error("bad path");
     if (existsSync(dir) || !(await validBranch(root, branch)) || (await branchExists(root, branch, !o.pr))) continue;
     if (i > 1 && upstream) upstream = null; // 이름이 바뀌었으면 PR 브랜치를 바로 추적하지 않음(겹친 로컬 브랜치와 헷갈리지 않게)
@@ -207,7 +213,7 @@ export interface RemoveOpts { force?: boolean; expectDirty?: number; expectIgnor
 export async function removeWorkspace(root: string, dir: string, o: RemoveOpts = {}): Promise<RemoveResult> {
   const { branch, locked } = await findWorktree(root, dir);
   if (locked) throw new Error("locked");
-  const present = existsSync(dir);
+  const present = existsSync(dir), at = real(dir);
   // 사람이 본 것보다 늘었으면 멈추고 다시 보여 줌 — 미커밋은 force여도 본 개수까지만, gitignore된 것도 본 개수까지만(리뷰).
   // archive 앞에서만 셈: archive는 사람이 승인한 정리 스크립트라 그게 만든 건 스크립트 몫(뒤에서 세면 매번 늘어 끝없이 다시 묻게 됨, 리뷰)
   if (present) {
@@ -226,6 +232,7 @@ export async function removeWorkspace(root: string, dir: string, o: RemoveOpts =
     catch (e) { if (o.force) throw e; const n = await checkWorkspace(root, dir).then((c) => c.dirty, () => 0); if (!n) throw e; return { status: "dirty", dirty: n }; } // 변경 때문이 아니면(잠금·권한 등) 진짜 오류를 보여 줌(리뷰)
   }
   await git(root, ["worktree", "prune"]).catch(() => {});
+  try { forgetMade(at); } catch { /* 다음에 만들 때 정리됨 */ }
   let branchKept = !!branch;
   if (branch && o.deleteBranch) branchKept = !(await ok(git(root, ["branch", "-d", "--", branch]))); // 머지 안 된 커밋이 있으면 git이 거부 → 남김
   if (branch && o.deleteBranch && branchKept) keptBranches.add(`${root}\0${branch}`);
@@ -235,7 +242,10 @@ export async function removeWorkspace(root: string, dir: string, o: RemoveOpts =
 // 머지된 PR의 작업공간을 정리해도 되나(#1343) — 하나라도 걸리면 이유. 화면이 준 PR 정보는 GitHub에서 온 것(gh).
 // 지금 커밋 = PR의 마지막 커밋일 때만: 머지 뒤 더 커밋했거나, 같은 이름으로 새로 시작한 브랜치면 안 지움. squash 머지도 이걸로 앎(main에는 원래 커밋이 없음).
 export type KeepWhy = "not-ours" | "locked" | "moved" | "dirty" | "ignored" | "env";
-const REMAKE = /^(node_modules|\.next|\.turbo|\.cache|\.parcel-cache|\.vite|dist|build|out|coverage|target|__pycache__|\.pytest_cache|\.venv|venv|\.DS_Store|next-env\.d\.ts|.*\.tsbuildinfo)$/; // 다시 만들 수 있는 것
+const REMAKE = /^(node_modules|\.next|\.turbo|\.cache|\.parcel-cache|\.vite|__pycache__|\.pytest_cache|\.venv|venv|\.DS_Store|next-env\.d\.ts|.*\.tsbuildinfo)$/; // 다시 만들 수 있는 것
+// 흔한 이름(build·out…)은 손으로 넣은 자료일 수도 있어, 옆에 빌드 설정이 있을 때만(리뷰)
+const BUILT = /^(dist|build|out|coverage|target)$/, MANIFEST = ["package.json", "Cargo.toml", "pyproject.toml", "setup.py", "go.mod", "pom.xml", "build.gradle", "build.gradle.kts", "CMakeLists.txt", "Makefile"];
+const remakable = (dir: string, p: string) => REMAKE.test(basename(p)) || (BUILT.test(basename(p)) && MANIFEST.some((m) => existsSync(join(dir, p, "..", m))));
 export async function mergedCheck(root: string, dir: string, pr: { headRefName: string; headRefOid: string }): Promise<{ why?: KeepWhy; branch: string; ignoredCount: number }> {
   const { branch, locked } = await findWorktree(root, dir);
   const keep = (why?: KeepWhy, ignoredCount = 0) => ({ ...(why ? { why } : {}), branch: branch ?? "", ignoredCount });
@@ -244,7 +254,7 @@ export async function mergedCheck(root: string, dir: string, pr: { headRefName: 
   if (!branch || !/^[0-9a-f]{40,64}$/.test(pr.headRefOid) || (await git(dir, ["rev-parse", "HEAD"])) !== pr.headRefOid) return keep("moved");
   const c = await checkWorkspace(root, dir);
   if (c.dirty) return keep("dirty");
-  if (c.ignoredCount > c.ignored.length || c.ignored.some((p) => !REMAKE.test(basename(p)))) return keep("ignored");
+  if (c.ignoredCount > c.ignored.length || c.ignored.some((p) => !remakable(dir, p))) return keep("ignored");
   // 메인에서 복사해 온 것(.env 등)을 여기서 고쳤으면 원본에 없는 값이라 남김
   for (const p of readInclude(root)) {
     const a = join(root, p), b = join(dir, p);

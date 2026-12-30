@@ -939,10 +939,11 @@ ipcMain.handle("github:issue-create", (_e, { cwd, title, body, labels, assignees
 // PR 목록·상세(#814) — gh pr list/view --json. statusCheckRollup=CI 체크(서브3 재사용).
 // #1141 who = 누구 것: review = 나에게 리뷰 요청, assigned = 내 담당, mine = 내가 만듦. 그 밖 = 전체.
 const PR_WHO = { review: ["--search", "review-requested:@me"], assigned: ["--assignee", "@me"], mine: ["--author", "@me"] };
-ipcMain.handle("github:pr-list", (_e, { cwd, state, limit, who }) => {
+ipcMain.handle("github:pr-list", (_e, { cwd, state, limit, who, head }) => {
   const st = state === "closed" ? "closed" : state === "all" ? "all" : "open";
   const lim = Math.min(Math.max(Number(limit) || 50, 1), 1000);
-  const w = typeof who === "string" && Object.hasOwn(PR_WHO, who) ? PR_WHO[who] : [];
+  const w = typeof who === "string" && Object.hasOwn(PR_WHO, who) ? [...PR_WHO[who]] : [];
+  if (typeof head === "string" && head && !head.startsWith("-")) w.push("--head", head); // #1343 그 브랜치의 PR만
   return githubBridge.ghJson({ gh: ghExe(), cwd, env: ghEnv(), args: ["pr", "list", "--json", "number,title,state,isDraft,author,createdAt,updatedAt,statusCheckRollup,headRefName,headRefOid", "--state", st, "--limit", String(lim), ...w] });
 });
 // #1143 PR 브랜치 체크아웃 — gh pr checkout N(셸 없음). 작업 중 변경이 있으면 git이 막음(자동 stash 안 함, #1025와 같은 원칙) → 오류 글 그대로.
