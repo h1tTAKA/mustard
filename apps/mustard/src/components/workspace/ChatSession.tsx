@@ -4,7 +4,7 @@
 // 도구는 카드 없이 흐린 한 줄(연달으면 한 문장 요약으로 묶음), 진행은 글자 위 빛(mustard-shimmer), 실패만 빨간 배지.
 // 끝난 턴은 '내 말 · N초 동안 작업 › · 마지막 답'으로 접힘(펼치기 가능). 일하는 중 보낸 말은 대기열(쉬면 하나씩 보냄).
 // ⌘F 찾기(CSS 하이라이트), 내 말 hover = 복사·다시 보내기·고쳐 쓰기, 답 hover = 복사, 코드 블록 hover = 복사.
-import { PROMPT_EVENT } from "@/lib/autoBranch";
+import { promptSent } from "@/lib/autoBranch";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import BotOfferCard from "@/components/bots/BotOfferCard";
 import { IconX, IconChevronRight, IconChevronDown, IconChevronUp, IconShieldQuestion, IconAlertTriangle, IconCopy, IconRefresh, IconPencil, IconCheck, IconSend, IconMessageCircle, IconTerminal2, IconFileText, IconPencilCode, IconWorld, IconTool, IconServer, IconFolder, IconGitBranch, IconArrowForwardUp, IconClockPlay } from "@tabler/icons-react";
@@ -236,7 +236,7 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
     setNote("");
     const n = again ?? ++sendSeq; // 되돌아온 글을 다시 보낼 땐 처음 순번 그대로(또 실패해도 순서가 안 뒤집힘, #1509)
     const r = await post("/api/chat/send", { root, id, text, images: images.map(({ base64, mime }) => ({ base64, mime })), autoContinue: getSetting(CHATKEYS.autoContinue, CHAT_DEFAULTS.autoContinue) });
-    if (r?.ok) { window.dispatchEvent(new CustomEvent(PROMPT_EVENT, { detail: { root, text } })); return; } // #1307
+    if (r?.ok) { promptSent(root, text); return; } // #1307
     setNote(r?.error === "handed-off" ? t("achat.handedOff") : r?.error === "hidden-only" ? t("achat.hiddenOnly") : r?.error ? String(r.error) : t("achat.notSent"));
     // #1505 서버가 받기 전에 막힘(연결 끊김·넘긴 대화) — 글이 어디에도 안 남으므로 대기열 앞쪽에 붙잡아 둠(다시 보내기·고치기는 대기열 버튼으로)
     if (!r?.kept && r?.error !== "hidden-only") {
