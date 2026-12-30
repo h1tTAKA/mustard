@@ -70,25 +70,27 @@ export default function ReadyCheck({ onInstalled, onRunning }: { onInstalled?: (
     let stop = false, sent = false, ended = false, shell = "", idle = 0, wasBusy = false, tries = 0, tail = "", timer: ReturnType<typeof setTimeout>;
     const end = () => { if (ended || stop) return; ended = true; setLive(false); void check(true); };
     const off = term.onData((p) => { if (p.id !== id || !sent || ended) return; tail = (tail + p.data).slice(-400); if (sawDone(tail)) end(); });
+    const offExit = term.onExit((p) => { if (p.id === id) { sent = true; end(); } }); // 셸이 닫힘(exit) — 끝 표시가 안 찍힘
     const proc = async () => (await term.list({ setup: true }).catch(() => []))?.find((x) => x.id === id)?.process?.trim();
     const tick = async () => {
       if (stop || ended) return;
       if (!sent) {
         shell = await proc() ?? "";
-        if (stop) return;
-        sent = true; // 답을 기다리는 사이 찍힌 글도 놓치지 않게 먼저
-        const r = await term.shellInput!({ id, cwd, data: `${withDone(row.cmd!)}\r` }).catch(() => null);
+        if (stop || ended) return;
+        sent = !!shell; // 답을 기다리는 사이 찍힌 글도 놓치지 않게 먼저
+        const r = shell ? await term.shellInput!({ id, cwd, data: `${withDone(row.cmd!)}\r` }).catch(() => null) : null; // 셸 이름을 모르면 돌아온 것도 못 알아봄 → 다음에 다시
+        if (ended) return;
         if (!r?.ok) { sent = false; if (++tries > 30) { if (!stop) { setRunErr(true); setLive(false); } return; } }
       } else {
         const p = await proc();
         if (p !== undefined && p !== shell) { wasBusy = true; idle = 0; }
-        else if (p && wasBusy && !/^-?bash$/.test(p) && ++idle >= 2) end(); // 기본 셸이 bash면 설치 스크립트의 bash와 구분이 안 돼 글로만 판단
+        else if (p && wasBusy && !/^-?bash$/.test(p) && ++idle >= 2) end(); // bash는 설치 스크립트의 bash와 구분이 안 돼 글로만 판단(bash는 ⌃C로 끊어도 뒤의 printf가 찍힘 — 실제로 확인)
       }
       if (!stop && !ended) timer = setTimeout(tick, sent ? 1500 : 500);
     };
     timer = setTimeout(tick, 600);
     return () => {
-      stop = true; clearTimeout(timer); off();
+      stop = true; clearTimeout(timer); off(); offExit();
       term.kill({ id });
       for (const ms of [1_500, 5_000]) setTimeout(() => term.kill({ id }), ms); // 터미널이 막 만들어지던 중이면 위 끄기가 헛돎
     };

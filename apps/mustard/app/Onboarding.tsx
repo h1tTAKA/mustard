@@ -3,7 +3,7 @@
 // 처음 설정(#902, #1503) — 언어·밝기 → 준비 확인(AI·GitHub 설치·로그인) → 학습 모듈 → 고급(CLI 경로).
 // 처음 켤 때(mustard:onboarded 없음)와, 설정·시작 화면에서 다시 열 때(reopen) 같이 씀. 다시 열면 지금 값에서 시작하고, 바꾼 것만 저장.
 // 막지 않음 — 준비가 덜 돼도 시작할 수 있음(부족한 것은 시작 화면이 다시 알려 줌).
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { I18nProvider, useLocale, useT, LOCALES, applyTheme, getStoredTheme, setStoredTheme, themeBase, type Locale, type ThemeId } from "@mustard/core";
 import { isNunopiEnabled, setNunopiEnabled } from "@/lib/product";
 import { IconChevronRight, IconMoon, IconSparkles, IconSun, IconX } from "@tabler/icons-react";
@@ -31,7 +31,8 @@ function OnboardingInner({ onDone, reopen }: { onDone: () => void; reopen: boole
   // page.tsx가 client 마운트 후에만 렌더(SSR 없음) → window 참조 안전.
   const nd = window.nunopiDesktop;
 
-  useEffect(() => { void nd?.getRuntimePaths().then((p) => setPaths(p)).catch(() => {}); }, [nd]);
+  const loadPaths = useCallback(() => { void nd?.getRuntimePaths().then((p) => setPaths((prev) => prev ?? p)).catch(() => {}); }, [nd]);
+  useEffect(loadPaths, [loadPaths]);
 
   useEffect(() => { applyTheme(getStoredTheme()); }, []); // 첫 실행엔 아직 아무도 테마를 안 입힘(홈이 입히던 것)
   const pickTheme = (id: ThemeId) => { setTheme(id); applyTheme(id); setStoredTheme(id); };
@@ -106,7 +107,7 @@ function OnboardingInner({ onDone, reopen }: { onDone: () => void; reopen: boole
             </div>
 
             {nd && (
-              <details className="group">
+              <details onToggle={() => { if (!paths) loadPaths(); }} className="group">
                 <summary className="flex w-fit cursor-pointer list-none items-center gap-1 rounded text-[12.5px] text-zinc-500 transition hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200 [&::-webkit-details-marker]:hidden">
                   <IconChevronRight size={14} stroke={2} className="transition group-open:rotate-90" aria-hidden />{t("onboarding.cliLabel")}
                 </summary>

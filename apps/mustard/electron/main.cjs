@@ -1950,13 +1950,13 @@ ipcMain.handle("daemon:restart", async () => {
   setTimeout(() => app.quit(), 300);
   return { ok: true };
 });
-// #1503 처음 설정의 설치·로그인 터미널 — 에이전트 작업이 아니므로 목록·집계·알림에서 뺌(그 화면만 opts.setup으로 봄)
+// #1503 처음 설정의 설치·로그인 터미널 — 에이전트 작업이 아니므로 목록·집계·알림·받을 곳에서 뺌. 그 화면(opts.setup)과 설정 > 세션 관리(strict, 남은 걸 끌 수 있게)만 봄
 function isSetupTerm(id) { return String(id).startsWith("setup:"); }
 ipcMain.handle("terminal:list", async (_e, opts) => {
   const ss = await termClient.list({ strict: !!opts?.strict }); // 세션 목록(#764) — 레포탭 호버 카드 + 탭 이름(#803) + 세션 제목(#970). strict(#1211 설정 세션 관리)면 조회 실패 = null
   if (!ss) return null;
   // 비활성 탭도 검출: 데몬 screen(buffer tail)을 힌트로 agentForId에 전달(#836/#840). screen은 검출용, 렌더러 미전송(누출 방지).
-  return ss.filter((s) => isSetupTerm(s.id) === !!opts?.setup).map(({ screen, ...s }) => ({ ...s, agent: agentForId(s.id, s.process, screen), sessionTitle: sessionTitleFor(s.id, s.process, screen) }));
+  return ss.filter((s) => opts?.strict || isSetupTerm(s.id) === !!opts?.setup).map(({ screen, ...s }) => ({ ...s, agent: agentForId(s.id, s.process, screen), sessionTitle: sessionTitleFor(s.id, s.process, screen) }));
 });
 
 // 인앱 브라우저 피드백 → 에이전트 터미널(#1037 리뷰). 페이지 글이 들어가므로 **지금 포그라운드가 셸이면 절대 안 보냄**
@@ -1967,7 +1967,7 @@ function liveAgents(cwd, ids) {
   const allow = Array.isArray(ids) ? new Set(ids.filter((x) => typeof x === "string")) : null; // #1211 이 레포 탭의 세션만(닫힌 레포 세션 제외)
   return async () => (await termClient.list()).filter((s) => {
     const c = String(s.cwd || "").replace(/\/+$/, "");
-    return root && (c === root || c.startsWith(root + "/")) && (!allow || allow.has(s.id)) && s.process !== undefined && !isShellProc(s.process) && agentForId(s.id, s.process, s.screen);
+    return root && !isSetupTerm(s.id) && (c === root || c.startsWith(root + "/")) && (!allow || allow.has(s.id)) && s.process !== undefined && !isShellProc(s.process) && agentForId(s.id, s.process, s.screen);
   });
 }
 // #1372 받을 곳 고르기 — 보낼 수 있는 터미널 에이전트(이름은 렌더러가 탭 이름으로). 실제 보낼 땐 send-to-agent가 다시 확인
