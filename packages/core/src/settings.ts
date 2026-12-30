@@ -365,6 +365,12 @@ export function resetSettings(keys: string[]): () => void {
   return () => writeAll({ ...readAll(), ...old });
 }
 
+// 여러 개를 한 번에(설정 가져오기). 돌려주는 함수 = 되돌리기(없던 키는 다시 지움)
+export function applySettings(values: Record<string, unknown>): () => void {
+  const all = readAll(), keys = Object.keys(values), old = Object.fromEntries(keys.filter((k) => k in all).map((k) => [k, all[k]]));
+  writeAll({ ...all, ...values });
+  return () => { const now = readAll(); for (const k of keys) delete now[k]; writeAll({ ...now, ...old }); };
+}
 export function subscribeSettings(listener: Listener): () => void {
   listeners.add(listener);
   return () => { listeners.delete(listener); };
