@@ -254,13 +254,12 @@ export default function SettingsDrawer({
           )
         ) : <div className="nunopi-scroll -mx-1 flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-1">{/* 창이 낮으면 메뉴만 스크롤 */}
         {/* #1507 바꾼 것만 모아 보기 — 있을 때만(보고 있는 중에는 0이 돼도 남김) */}
-        {(changed > 0 || activeSection === "set-changed") && (
-          <button type="button" aria-current={activeSection === "set-changed"} onClick={() => go("set-changed")}
-            className={`mb-1 flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] font-medium transition ${activeSection === "set-changed" ? "bg-zinc-100 text-zinc-900 dark:bg-zinc-800 dark:text-zinc-50" : "text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-zinc-50"}`}>
-            <IconAdjustments size={16} stroke={1.75} className={`shrink-0 ${activeSection === "set-changed" ? "text-mustard-500" : "text-zinc-400 dark:text-zinc-500"}`} aria-hidden /> <span className="min-w-0 flex-1 truncate">{t("settings.changed")}</span>
-            <span className="shrink-0 font-mono text-[11px] tabular-nums text-zinc-400 dark:text-zinc-500">{changed}</span>
-          </button>
-        )}
+        {/* 바꾼 것이 없어도 보임 — 새 컴퓨터에서 설정 파일을 가져오는 곳 */}
+        <button type="button" aria-current={activeSection === "set-changed"} onClick={() => go("set-changed")}
+          className={`mb-1 flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] font-medium transition ${activeSection === "set-changed" ? "bg-zinc-100 text-zinc-900 dark:bg-zinc-800 dark:text-zinc-50" : "text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-zinc-50"}`}>
+          <IconAdjustments size={16} stroke={1.75} className={`shrink-0 ${activeSection === "set-changed" ? "text-mustard-500" : "text-zinc-400 dark:text-zinc-500"}`} aria-hidden /> <span className="min-w-0 flex-1 truncate">{t("settings.changed")}</span>
+          {changed > 0 && <span className="shrink-0 font-mono text-[11px] tabular-nums text-zinc-400 dark:text-zinc-500">{changed}</span>}
+        </button>
         {SECTIONS.filter((s) => s.show).map((s, i, arr) => {
           const on = activeSection === s.id;
           const header = i === 0 || arr[i - 1].group !== s.group;
