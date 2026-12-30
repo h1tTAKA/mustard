@@ -1,7 +1,7 @@
 // 사람용 worktree 작업공간(#1170) — 브랜치·커밋·PR에서 새 작업 폴더를 만들고, 안전하게 지움. 서버 전용.
 // 브랜치 접두 = Mustard 설정(branchPrefix), fork PR push 연결·squash 머지 판정 없음, setup은 터미널이 아니라 #1176 runSetup(환경변수 허용 목록).
 import { execFile } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { basename, join, relative, resolve, isAbsolute } from "node:path";
 import { homedir } from "node:os";
 import { promisify } from "node:util";
@@ -18,7 +18,7 @@ export const workspacesDir = () => process.env.MUSTARD_WORKSPACES_DIR || join(ho
 const madeFile = () => process.env.MUSTARD_WORKSPACES_FILE || join(homedir(), ".nunopi", "workspaces.json");
 const readMade = (): string[] => { try { const j: unknown = JSON.parse(readFileSync(madeFile(), "utf8")); return Array.isArray(j) ? j.filter((x): x is string => typeof x === "string") : []; } catch { return []; } };
 function noteMade(dir: string) {
-  const f = madeFile(), list = [...new Set([...readMade().filter((d) => existsSync(d)), real(dir)])];
+  const f = madeFile(), list = [...new Set([...readMade(), real(dir)])].slice(-500);
   mkdirSync(join(f, ".."), { recursive: true });
   writeFileSync(`${f}.tmp`, JSON.stringify(list), { mode: 0o600 }); renameSync(`${f}.tmp`, f);
 }
@@ -187,7 +187,9 @@ export async function checkWorkspace(root: string, dir: string): Promise<Check> 
   const st = existsSync(dir) ? await git(dir, ["status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none"]) : "";
   const dirty = st ? st.split("\n").filter(Boolean).length : 0;
   // gitignore된 것도 같이 지워짐(worktree remove는 ignored를 깨끗하다고 봄, 리뷰) — 메인에서 복사·공유해 온 것(.worktreeinclude·sharedDirectories)은 메인에 원본이 있으니 뺌
-  const fromMain = new Set([...readInclude(root), ...readConfig(root).sharedDirectories].map((p) => p.replace(/\/+$/, "")));
+  // 정말 메인에 원본이 있을 때만: 공유 폴더는 여기 것이 링크일 때, 복사한 것은 메인에 아직 있을 때(만들 때 메인에 없었으면 여기 것이 하나뿐인 원본)
+  const link = (p: string) => { try { return lstatSync(p).isSymbolicLink(); } catch { return false; } }, bare = (p: string) => p.replace(/\/+$/, "");
+  const fromMain = new Set([...readInclude(root).filter((p) => existsSync(join(root, p))), ...readConfig(root).sharedDirectories.filter((p) => link(join(dir, bare(p))))].map(bare));
   // ls-files --directory = 통째로 무시된 폴더(node_modules 등)는 한 줄로, 안까지 안 훑음(큰 레포에서 느려지지 않게, 리뷰)
   const ign = existsSync(dir) ? await git(dir, ["ls-files", "--others", "--ignored", "--exclude-standard", "--directory"]) : "";
   const all = ign.split("\n").filter(Boolean).map((l) => l.replace(/\/+$/, "")).filter((p) => !fromMain.has(p));
@@ -261,6 +263,16 @@ export async function mergedCheck(root: string, dir: string, pr: { headRefName: 
     if (existsSync(b) && !(await ok(git(dir, ["diff", "--no-index", "--quiet", "--", a, b])))) return keep("env");
   }
   return keep(undefined, c.ignoredCount);
+}
+// 이 폴더 안에서 도는 프로그램이 있나(셸은 뺌 — 노는 터미널) — 터미널 목록은 띄운 폴더만 알아 cd로 들어온 것·앱 밖 터미널을 못 봄
+// 한계: lsof가 없으면 모름 → false(다른 확인만으로)
+const SHELLS = /^-?(zsh|bash|sh|fish|dash|ksh|tcsh|nu|pwsh|login)$/;
+export async function runsIn(dir: string): Promise<boolean> {
+  const out = await new Promise<string>((res) => execFile(process.platform === "darwin" ? "/usr/sbin/lsof" : "lsof", ["-w", "-d", "cwd", "-Fcn"], { timeout: 15_000, maxBuffer: 20_000_000 }, (e, o) => res(e && (e as { killed?: boolean }).killed ? "\0" : String(o)))); // 일부를 못 읽으면 1로 끝나지만 읽은 것은 나옴
+  if (out === "\0") return true; // 시간 초과 = 모름 → 일하는 중으로
+  const at = real(dir); let cmd = "";
+  for (const l of out.split("\n")) { if (l[0] === "c") cmd = l.slice(1); else if (l[0] === "n" && (l.slice(1) === at || l.startsWith(`${at}/`, 1)) && !SHELLS.test(cmd)) return true; }
+  return false;
 }
 export async function removeMerged(root: string, dir: string, pr: { headRefName: string; headRefOid: string }): Promise<{ removed: boolean; why?: string; branch: string }> {
   const c = await mergedCheck(root, dir, pr); // 지우기 직전에 다시

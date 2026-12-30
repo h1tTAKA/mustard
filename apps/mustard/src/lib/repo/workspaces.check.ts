@@ -1,7 +1,7 @@
 // workspaces 점검 — node --experimental-strip-types src/lib/repo/workspaces.check.ts
 import assert from "node:assert";
-import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { execFileSync, spawn } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
@@ -10,7 +10,7 @@ process.env.MUSTARD_WORKSPACES_DIR = join(tmp, "workspaces");
 process.env.MUSTARD_WORKSPACES_FILE = join(tmp, "made.json");
 process.env.MUSTARD_CREW_DIR = join(tmp, "crew");
 process.env.MUSTARD_WORKTREE_DIR = join(tmp, "crew-wt");
-const { autoNamable, autoRename, checkWorkspace, createWorkspace, forceDeleteBranch, mergedCheck, placeFor, removeMerged, removeWorkspace, resolveBase } = await import("./workspaces.ts");
+const { autoNamable, autoRename, checkWorkspace, createWorkspace, forceDeleteBranch, mergedCheck, placeFor, runsIn, removeMerged, removeWorkspace, resolveBase } = await import("./workspaces.ts");
 const { branchFor, issueName, slugName } = await import("./workspaceName.ts");
 const { trustScript } = await import("../crew/worktreeBootstrap.ts");
 
@@ -178,6 +178,13 @@ execFileSync("rm", [join(m1.dir, "new.txt")]);
 g(m1.dir, "commit", "-q", "--allow-empty", "-m", "after merge"); assert.strictEqual(await why(), "moved", "머지 뒤 더 커밋함"); g(m1.dir, "reset", "-q", "--hard", good.headRefOid);
 const mine = join(tmp, "by-hand"); g(root, "worktree", "add", "-q", "-b", "by-hand", mine, "main");
 assert.strictEqual((await mergedCheck(root, mine, { headRefName: "by-hand", headRefOid: g(mine, "rev-parse", "HEAD") })).why, "not-ours", "직접 만든 worktree는 안 건드림");
+// 공유 설정에 있어도 여기 것이 진짜 폴더면(메인에 없었음) 하나뿐인 원본 — 지우지 않음
+writeFileSync(join(root, ".git", "info", "exclude"), "assets\n"); writeFileSync(join(root, ".mustard", "config.json"), JSON.stringify({ worktree: { sharedDirectories: ["assets"] } }));
+mkdirSync(join(m1.dir, "assets")); writeFileSync(join(m1.dir, "assets", "only-here.txt"), "x");
+assert.strictEqual(await why(), "ignored", "공유 폴더 이름이지만 링크가 아님"); assert.ok((await checkWorkspace(root, m1.dir)).ignored.includes("assets"), "손으로 지우는 창에도 보임");
+execFileSync("rm", ["-r", join(m1.dir, "assets")]); mkdirSync(join(root, "assets")); symlinkSync(join(root, "assets"), join(m1.dir, "assets")); assert.strictEqual(await why(), undefined, "링크면 메인에 원본이 있음");
+// 다른 곳에서 cd로 들어와 도는 프로그램
+assert.strictEqual(await runsIn(m1.dir), false); const p = spawn("sleep", ["30"], { cwd: m1.dir }); await new Promise((r) => setTimeout(r, 300)); assert.strictEqual(await runsIn(m1.dir), true); p.kill(); await new Promise((r) => p.once("exit", r));
 assert.deepStrictEqual(await removeMerged(root, m1.dir, good), { removed: true, branch: m1.branch });
 assert.ok(!JSON.parse(readFileSync(process.env.MUSTARD_WORKSPACES_FILE!, "utf8")).includes(m1.dir), "지우면 목록에서도 뺌");
 assert.ok(!existsSync(m1.dir)); assert.throws(() => g(root, "rev-parse", "--verify", "--quiet", `refs/heads/${m1.branch}`), "브랜치도 지움");
