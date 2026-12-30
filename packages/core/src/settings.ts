@@ -204,8 +204,9 @@ export const CKEYS = {
 
 // 외관 확장(#937) — UI 줌(electron webFrame 배율) + UI 폰트(--font-sans 프리셋).
 export type UiFontPref = "default" | "system" | "mono";
-export const APPEARANCE_DEFAULTS = { uiZoom: 1.0, uiFont: "default" as UiFontPref };
-export const APKEYS = { uiZoom: "appearance.uiZoom", uiFont: "appearance.uiFont" } as const;
+// themeMode(#1509) fixed = 테마 하나(nunopi:theme), system = OS를 따라 themeLight·themeDark(없으면 theme.ts SYSTEM_THEMES)
+export const APPEARANCE_DEFAULTS = { uiZoom: 1.0, uiFont: "default" as UiFontPref, themeMode: "fixed" as "fixed" | "system" };
+export const APKEYS = { uiZoom: "appearance.uiZoom", uiFont: "appearance.uiFont", themeMode: "appearance.themeMode", themeLight: "appearance.themeLight", themeDark: "appearance.themeDark" } as const;
 
 // git/소스컨트롤(#954, 에픽 #943 마무리) — PR 기본값·자동 fetch·브랜치 prefix.
 export const GIT_DEFAULTS = { prBaseDefault: "", prDraftDefault: false, autoFetch: false, branchPrefix: "", autoExplainCommits: true };

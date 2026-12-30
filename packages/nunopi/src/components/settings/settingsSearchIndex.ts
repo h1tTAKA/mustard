@@ -2,7 +2,7 @@
 // 항목 = 키(이름) | [이름 키, 설명 키] | { text } (번역 안 하는 브랜드 이름). 새 설정 항목을 만들면 여기에 키 한 줄 추가.
 export type SearchItem = string | [string, string] | { text: string };
 export const SETTINGS_SEARCH: Record<string, SearchItem[]> = {
-  "set-appearance": ["settings.theme", ["settings.uiZoom", "settings.uiZoomDesc"], "settings.uiFont"],
+  "set-appearance": [["settings.themeMode", "settings.themeModeDesc"], "settings.theme", ["settings.uiZoom", "settings.uiZoomDesc"], "settings.uiFont"],
   "set-language": ["settings.selectLanguage"],
   "set-update": [["update.check", "update.checkDesc"], ["update.auto", "update.autoDesc"]], // #1200
   "set-notifications": [["settings.notifAgentAsk", "settings.notifAgentAskDesc"], ["settings.notifSound", "settings.notifSoundDesc"], "settings.notifVolume", ["settings.notifMaster", "settings.notifMasterDesc"], ["settings.notifAgentDone", "settings.notifAgentDoneDesc"], ["settings.notifSuppress", "settings.notifSuppressDesc"], "settings.notifTest"],

@@ -83,6 +83,13 @@ export function applyTheme(id: ThemeId): void {
   el.classList.toggle("dark", themeBase(id) === "dark");
 }
 
+// #1509 시스템 따르기 — OS가 라이트면 light, 다크면 dark. 그 밖엔 고정 테마. 저장값은 믿지 않음(모르는 테마·밝기가 다른 테마면 기본)
+export const SYSTEM_THEMES = { light: "mustard-light", dark: "mustard" } as const satisfies Record<"light" | "dark", ThemeId>;
+export const slotTheme = (base: "light" | "dark", v: unknown): ThemeId => (typeof v === "string" && isThemeId(v) && themeBase(v) === base ? v : SYSTEM_THEMES[base]);
+export function resolveTheme(s: { mode: unknown; fixed: ThemeId; light: unknown; dark: unknown }, osDark: boolean): ThemeId {
+  return s.mode !== "system" ? s.fixed : osDark ? slotTheme("dark", s.dark) : slotTheme("light", s.light);
+}
+
 export function getStoredTheme(): ThemeId {
   try {
     const v = localStorage.getItem(THEME_KEY);
@@ -130,9 +137,3 @@ export function isTerminalDark(pref: TerminalThemePref): boolean {
   if (pref === "auto") return typeof document !== "undefined" && document.documentElement.classList.contains("dark");
   return pref === "dark" || pref === "gray"; // #956 gray도 어두운 테마
 }
-
-// FOUC 방지용 인라인 스크립트(layout <head>에 dangerouslySetInnerHTML로 삽입).
-// 하이드레이션 전에 저장된 테마를 <html>에 반영 — 깜빡임 없음.
-export const THEME_BOOT_SCRIPT = `(function(){try{var t=localStorage.getItem(${JSON.stringify(
-  THEME_KEY,
-)});var dark=${JSON.stringify(DARK_THEME_IDS)};var e=document.documentElement;if(t){e.setAttribute("data-theme",t);e.classList.toggle("dark",dark.indexOf(t)>=0);}else{e.setAttribute("data-theme",${JSON.stringify(DEFAULT_THEME)});e.classList.add("dark");}}catch(_){}})();`;

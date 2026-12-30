@@ -18,7 +18,7 @@ const notoSansKr = Noto_Sans_KR({
 });
 
 // 테마 FOUC 방지(#914) — 하이드레이션 전 저장 테마를 data-theme + .dark(base)로 반영.
-const DARK_MODE_SCRIPT = `(function(){try{var t=localStorage.getItem('nunopi:theme');var dark=['mustard','dark','midnight','nord','solarized-dark','dracula','tokyo-night','catppuccin-mocha','gruvbox-dark','one-dark','monokai','rose-pine','github-dark'];var e=document.documentElement;if(!t)t='mustard';e.setAttribute('data-theme',t);e.classList.toggle('dark',dark.indexOf(t)>=0);}catch(_){}})();`;
+const DARK_MODE_SCRIPT = `(function(){try{var t=localStorage.getItem('nunopi:theme');var dark=['mustard','dark','midnight','nord','solarized-dark','dracula','tokyo-night','catppuccin-mocha','gruvbox-dark','one-dark','monokai','rose-pine','github-dark'],light=['mustard-light','light','sepia','solarized-light','tokyo-night-light','catppuccin-latte','gruvbox-light','github-light'];var e=document.documentElement;var s={};try{s=JSON.parse(localStorage.getItem('mustard:settings'))||{};}catch(_){}if(s['appearance.themeMode']==='system'){var d=matchMedia('(prefers-color-scheme: dark)').matches,v=s[d?'appearance.themeDark':'appearance.themeLight'];t=(d?dark:light).indexOf(v)>=0?v:d?'mustard':'mustard-light';}if(!t)t='mustard';e.setAttribute('data-theme',t);e.classList.toggle('dark',dark.indexOf(t)>=0);}catch(_){}})();`;
 
 export const metadata: Metadata = {
   title: "Nunopi",

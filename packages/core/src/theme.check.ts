@@ -2,7 +2,7 @@
 // 테마 하나 추가할 때 빠뜨리기 쉬운 곳(CSS 블록·견본·이름·깜빡임 방지 목록)과 글자 대비를 본다.
 import assert from "node:assert";
 import { readFileSync } from "node:fs";
-import { THEMES, DARK_THEME_IDS, DEFAULT_THEME } from "./theme.ts";
+import { THEMES, DARK_THEME_IDS, DEFAULT_THEME, resolveTheme, themeBase, isThemeId } from "./theme.ts";
 
 const read = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8");
 const css = read("./styles/themes.css");
@@ -81,5 +81,21 @@ for (const p of ["../../../apps/mustard/app/layout.tsx", "../../../apps/nunopi/a
   assert.ok(list, `${p}: 다크 목록`);
   assert.ok(read(p).includes(`if(!t)t='${DEFAULT_THEME}'`), `${p}: 기본 테마가 DEFAULT_THEME와 달라`);
   assert.deepStrictEqual(list.split(",").map((s) => s.replace(/'/g, "").trim()).sort(), [...DARK_THEME_IDS].sort(), `${p}: 다크 목록이 THEMES와 달라`);
+}
+// 시스템 따르기(#1509) — 스크립트를 실제로 돌려 resolveTheme과 같은 테마가 나오는지. 둘이 다르면 켤 때 색이 번쩍임.
+assert.strictEqual(resolveTheme({ mode: undefined, fixed: "nord", light: "", dark: "" }, false), "nord", "정한 적 없으면 고정 테마(라이트 OS여도)");
+assert.strictEqual(resolveTheme({ mode: "system", fixed: "nord", light: "nord", dark: "sepia" }, false), "mustard-light", "밝기가 다른 테마는 안 씀");
+for (const p of ["../../../apps/mustard/app/layout.tsx", "../../../apps/nunopi/app/layout.tsx"]) {
+  const code = read(p).match(/= `(\(function\(\)\{try\{var t=localStorage[^`]*)`/)?.[1];
+  assert.ok(code, `${p}: 테마 스크립트`);
+  const ids = [undefined, "", "없는것", 3, ...THEMES.map((t) => t.id)];
+  for (const osDark of [true, false]) for (const mode of [undefined, "fixed", "system"]) for (const fixed of [null, "nord", "sepia"]) for (const v of ids) {
+    const saved: Record<string, string | null> = { "nunopi:theme": fixed, "mustard:settings": v === undefined && !mode ? null : JSON.stringify({ "appearance.themeMode": mode, "appearance.themeLight": v, "appearance.themeDark": v }) };
+    let theme = "", dark: boolean | null = null;
+    new Function("localStorage", "document", "matchMedia", code)({ getItem: (k: string) => saved[k] ?? null },
+      { documentElement: { setAttribute: (_: string, x: string) => { theme = x; }, classList: { toggle: (_: string, on: boolean) => { dark = on; } } } }, () => ({ matches: osDark }));
+    const want = resolveTheme({ mode, fixed: isThemeId(fixed) ? fixed : DEFAULT_THEME, light: v, dark: v }, osDark);
+    assert.deepStrictEqual([theme, dark], [want, themeBase(want) === "dark"], `${p}: ${JSON.stringify({ osDark, mode, fixed, v })}`);
+  }
 }
 console.log(`theme ok (${THEMES.length})`);
