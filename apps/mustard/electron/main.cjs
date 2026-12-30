@@ -2122,7 +2122,7 @@ async function quitAll() {
     if (quitting) return; // 알아보는 사이 보통 종료(⌘Q)를 누름 — 그쪽대로(작업은 계속)
     if (working) {
       const o = { type: "warning", message: tm("quit.title"), detail: tm("quit.detail"), buttons: [tm("quit.go"), tm("quit.cancel")], defaultId: 1, cancelId: 1 };
-      if ((await (win ? dialog.showMessageBox(win, o) : dialog.showMessageBox(o))).response !== 0) return;
+      if ((await (win ? dialog.showMessageBox(win, o) : dialog.showMessageBox(o))).response !== 0 || quitting) return;
     }
   } finally { quitAsking = false; }
   quitCompletely = true;

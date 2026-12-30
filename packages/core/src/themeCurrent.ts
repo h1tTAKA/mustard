@@ -31,11 +31,11 @@ export function useTheme(): [ThemeId, (id: ThemeId) => void] {
   return [theme, pick];
 }
 
-// 시스템 따르기 켜고 끄기 — 어느 쪽이든 지금 보이는 테마가 이어지게: 켜면 지금 테마가 그 밝기의 테마가 되고(정한 적 없을 때), 끄면 지금 테마로 고정
+// 시스템 따르기 켜고 끄기 — 어느 쪽이든 지금 보이는 테마가 이어지게: 켜면 지금 테마가 그 밝기의 테마가 되고(다른 밝기 쪽은 그대로), 끄면 지금 테마로 고정
 export function setThemeMode(mode: "fixed" | "system") {
   if (getSetting<unknown>(APKEYS.themeMode, "fixed") === mode) return;
   const now = currentTheme();
   if (mode === "fixed") setStoredTheme(now);
-  else { const slot = themeBase(now) === "dark" ? APKEYS.themeDark : APKEYS.themeLight; if (!getSetting<unknown>(slot, "")) setSetting(slot, now); }
+  else setSetting(themeBase(now) === "dark" ? APKEYS.themeDark : APKEYS.themeLight, now);
   setSetting(APKEYS.themeMode, mode);
 }
