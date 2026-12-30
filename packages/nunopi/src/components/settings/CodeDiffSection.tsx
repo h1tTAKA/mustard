@@ -2,17 +2,8 @@
 // 설정 > 코드·diff(#1218) — diff 보기·접기·줄바꿈·공백·코드 글꼴·gitignore 파일. 기본값 = 그 전 화면 그대로.
 import { useState } from "react";
 import { useT, useSetting, setSetting, EKEYS, EDITOR_DEFAULTS, type DiffView } from "@mustard/core";
-import { SettingRow, Segmented, Stepper } from "./settingsControls";
+import { SettingRow, Segmented, Stepper, Switch } from "./settingsControls";
 import { listMonospaceFonts } from "./localFonts";
-
-function Switch({ on, label, onChange }: { on: boolean; label: string; onChange: (v: boolean) => void }) {
-  return (
-    <button type="button" role="switch" aria-checked={on} aria-label={label} onClick={() => onChange(!on)}
-      className={`relative h-6 w-11 shrink-0 rounded-full transition ${on ? "bg-mustard-600 dark:bg-mustard-400" : "bg-zinc-400 dark:bg-zinc-700"}`}>
-      <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${on ? "left-[22px]" : "left-0.5"}`} />
-    </button>
-  );
-}
 
 export default function CodeDiffSection() {
   const t = useT();

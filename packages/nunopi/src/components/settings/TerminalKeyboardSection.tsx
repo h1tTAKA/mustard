@@ -3,6 +3,7 @@
 // 입력 소스 IPC는 데스크톱 앱(Mustard)에만 있어 타입은 여기서만 좁혀 씀.
 import { useEffect, useState } from "react";
 import { useT, useSetting, setSetting, TKEYS, TERMINAL_DEFAULTS, readMacOptionAsAlt, effectiveMacOptionAsAlt, MAC_OPTION_AS_ALT, DEFAULT_WORD_SEPARATOR } from "@mustard/core";
+import { Switch } from "./settingsControls";
 
 const isMac = typeof navigator !== "undefined" && /Mac/i.test(navigator.platform);
 const readSource = () => (typeof window === "undefined" ? undefined : (window.nunopiDesktop as unknown as { keyboardInputSource?: () => Promise<string | null> } | undefined)?.keyboardInputSource);
@@ -49,11 +50,7 @@ export default function TerminalKeyboardSection() {
     {isMac && (
       <div className="flex items-center justify-between gap-3">
         <span className="min-w-0"><span className="block text-sm font-medium text-zinc-700 dark:text-zinc-300">{t("settings.jisYen")}</span><span className="block text-xs text-zinc-400 dark:text-zinc-500">{t("settings.jisYenDesc")}</span></span>
-        <button type="button" role="switch" aria-checked={yen} aria-label={t("settings.jisYen")}
-          onClick={() => setSetting(TKEYS.jisYenToBackslash, !yen)}
-          className={`relative h-6 w-11 shrink-0 rounded-full transition ${yen ? "bg-mustard-600 dark:bg-mustard-400" : "bg-zinc-400 dark:bg-zinc-700"}`}>
-          <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${yen ? "left-[22px]" : "left-0.5"}`} />
-        </button>
+        <Switch on={yen} label={t("settings.jisYen")} onChange={() => setSetting(TKEYS.jisYenToBackslash, !yen)} />
       </div>
     )}
     {/* #1224 터미널 안 단축키 우선순위 */}

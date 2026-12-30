@@ -32,6 +32,16 @@ export function Segmented<T extends string>({ options, value, label, render, onC
   );
 }
 
+// 켜고 끄기 — 켬 = mustard-600(다크 400) + 흰 손잡이. dim=false = 줄 전체가 이미 흐려지는 곳(두 번 흐려지지 않게)
+export function Switch({ on, label, disabled, dim = true, onChange }: { on: boolean; label: string; disabled?: boolean; dim?: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <button type="button" role="switch" aria-checked={on} aria-label={label} disabled={disabled} onClick={() => onChange(!on)}
+      className={`relative h-6 w-11 shrink-0 rounded-full transition ${dim ? "disabled:opacity-50" : ""} ${on ? "bg-mustard-600 dark:bg-mustard-400" : "bg-zinc-400 dark:bg-zinc-700"}`}>
+      <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${on ? "left-[22px]" : "left-0.5"}`} />
+    </button>
+  );
+}
+
 // 이름·설명 왼쪽, 조작 오른쪽 한 줄
 export function SettingRow({ title, desc, children }: { title: string; desc?: string; children: ReactNode }) {
   return (

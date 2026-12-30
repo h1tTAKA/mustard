@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { IconLoader2, IconCopy, IconX, IconDeviceDesktop, IconAccessible, IconScreenshot, IconCpu, IconShieldLock, IconHistory, IconCircleCheckFilled, IconExternalLink, IconRefresh, IconPlus, IconAlertTriangle, IconPointer, IconKeyboard, IconEye, IconAppWindow, IconApps, IconArrowsVertical, IconCursorText, IconHandStop, IconCommand, IconChevronDown } from "@tabler/icons-react";
 import { useT, useToast } from "@mustard/core";
+import { Switch } from "./settingsControls";
 
 const card = "rounded-2xl border border-zinc-200 bg-white/60 dark:border-zinc-800 dark:bg-zinc-900/40";
 const ghost = "inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-[12px] text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-800 disabled:opacity-50 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100";
@@ -14,14 +15,6 @@ const INSTALL_WIN = "irm https://cua.ai/driver/install.ps1 | iex";
 // 가속키 → 키 하나씩(mac은 기호)
 const keysOf = (k: string, mac: boolean) => k.split("+").map((p) => (mac ? ({ Control: "⌃", Alt: "⌥", Command: "⌘", Shift: "⇧" } as Record<string, string>)[p] ?? p : p));
 
-function Switch({ on, onChange, label }: { on: boolean; onChange: (v: boolean) => void; label: string }) {
-  return (
-    <button type="button" role="switch" aria-checked={on} aria-label={label} onClick={() => onChange(!on)}
-      className={`relative h-6 w-11 shrink-0 rounded-full transition ${on ? "bg-mustard-600 dark:bg-mustard-400" : "bg-zinc-400 dark:bg-zinc-700"}`}>
-      <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${on ? "left-[22px]" : "left-0.5"}`} />
-    </button>
-  );
-}
 // 준비 목록의 한 줄 — 아이콘·이름·설명, 오른쪽엔 할 일 버튼(다 됐으면 체크)
 function Step({ icon, title, desc, done, children }: { icon: ReactNode; title: string; desc: string; done: boolean; children?: ReactNode }) {
   return (

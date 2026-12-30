@@ -1,16 +1,7 @@
 "use client";
 // 설정 > 채팅(#1341) — 터미널 칸 채팅 모드의 기본값. 값은 앱 설정(core CHATKEYS)이라 바로 반영.
 import { useT, useSetting, setSetting, CHATKEYS, CHAT_DEFAULTS } from "@mustard/core";
-import { SettingRow, Segmented } from "./settingsControls";
-
-function Switch({ on, label, onChange }: { on: boolean; label: string; onChange: (v: boolean) => void }) {
-  return (
-    <button type="button" role="switch" aria-checked={on} aria-label={label} onClick={() => onChange(!on)}
-      className={`relative h-6 w-11 shrink-0 rounded-full transition ${on ? "bg-mustard-600 dark:bg-mustard-400" : "bg-zinc-400 dark:bg-zinc-700"}`}>
-      <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${on ? "left-[22px]" : "left-0.5"}`} />
-    </button>
-  );
-}
+import { SettingRow, Segmented, Switch } from "./settingsControls";
 
 export default function ChatSettingsSection() {
   const t = useT();

@@ -27,6 +27,7 @@ import AgentCatalogSection from "./AgentCatalogSection";
 import { useLocale, useT, useToast, openSetup, OPEN_SETTINGS_EVENT } from "@mustard/core";
 import { LOCALES, type Locale } from "@mustard/core";
 import { THEMES, type ThemeId } from "@mustard/core";
+import { Switch } from "./settingsControls";
 // 테마 미리보기 스와치(배경/도트) — 피커 버튼용. 실제 색은 globals.css [data-theme] 블록서 온다.
 const THEME_SWATCH: Record<ThemeId, { bg: string; dot: string }> = {
   mustard: { bg: "#1c1c21", dot: "#f0c445" },
@@ -827,11 +828,7 @@ export default function SettingsDrawer({
             ]).map((row) => (
               <div key={row.key} className="flex items-center justify-between gap-3">
                 <span className="text-sm font-medium text-zinc-700 dark:text-zinc-300">{row.label}</span>
-                <button type="button" role="switch" aria-checked={row.on} aria-label={row.label}
-                  onClick={() => setSetting(row.key, !row.on)}
-                  className={`relative h-6 w-11 shrink-0 rounded-full transition ${row.on ? "bg-mustard-600 dark:bg-mustard-400" : "bg-zinc-400 dark:bg-zinc-700"}`}>
-                  <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${row.on ? "left-[22px]" : "left-0.5"}`} />
-                </button>
+                <Switch on={row.on} label={row.label} onChange={() => setSetting(row.key, !row.on)} />
               </div>
             ))}
             <TerminalRenderSection />{/* #1214 GPU·색상 대비 */}
@@ -1071,11 +1068,7 @@ export default function SettingsDrawer({
                   <span className="text-sm font-medium text-zinc-700 dark:text-zinc-300">{row.label}</span>
                   <p className="text-xs text-zinc-400 dark:text-zinc-500">{row.desc}</p>
                 </div>
-                <button type="button" role="switch" aria-checked={row.on} aria-label={row.label}
-                  onClick={() => setSetting(row.key, !row.on)}
-                  className={`relative h-6 w-11 shrink-0 rounded-full transition ${row.on ? "bg-mustard-600 dark:bg-mustard-400" : "bg-zinc-400 dark:bg-zinc-700"}`}>
-                  <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${row.on ? "left-[22px]" : "left-0.5"}`} />
-                </button>
+                <Switch on={row.on} label={row.label} onChange={() => setSetting(row.key, !row.on)} />
               </div>
             ))}
             <NotifySoundRow />{/* #1217 소리 고르기·크기(옛 무음 스위치 대신) */}
@@ -1099,11 +1092,7 @@ export default function SettingsDrawer({
                   <span className="text-sm font-medium text-zinc-700 dark:text-zinc-300">{row.label}</span>
                   <p className="text-xs text-zinc-400 dark:text-zinc-500">{row.desc}</p>
                 </div>
-                <button type="button" role="switch" aria-checked={row.on} aria-label={row.label}
-                  onClick={() => setSetting(row.key, !row.on)}
-                  className={`relative h-6 w-11 shrink-0 rounded-full transition ${row.on ? "bg-mustard-600 dark:bg-mustard-400" : "bg-zinc-400 dark:bg-zinc-700"}`}>
-                  <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${row.on ? "left-[22px]" : "left-0.5"}`} />
-                </button>
+                <Switch on={row.on} label={row.label} onChange={() => setSetting(row.key, !row.on)} />
               </div>
             ))}
           </section>
@@ -1156,11 +1145,7 @@ export default function SettingsDrawer({
                   <span className="text-sm font-medium text-zinc-700 dark:text-zinc-300">{row.label}</span>
                   <p className="text-xs text-zinc-400 dark:text-zinc-500">{row.desc}</p>
                 </div>
-                <button type="button" role="switch" aria-checked={row.on} aria-label={row.label}
-                  onClick={() => setSetting(row.key, !row.on)}
-                  className={`relative h-6 w-11 shrink-0 rounded-full transition ${row.on ? "bg-mustard-600 dark:bg-mustard-400" : "bg-zinc-400 dark:bg-zinc-700"}`}>
-                  <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${row.on ? "left-[22px]" : "left-0.5"}`} />
-                </button>
+                <Switch on={row.on} label={row.label} onChange={() => setSetting(row.key, !row.on)} />
               </div>
             ))}
           </section>
@@ -1175,11 +1160,7 @@ export default function SettingsDrawer({
                 <span className="text-sm font-medium text-zinc-700 dark:text-zinc-300">{t("settings.catchupEnabled")}</span>
                 <p className="text-xs text-zinc-400 dark:text-zinc-500">{t("settings.catchupEnabledDesc")}</p>
               </div>
-              <button type="button" role="switch" aria-checked={cuOn} aria-label={t("settings.catchupEnabled")}
-                onClick={() => setSetting(CUKEYS.enabled, !cuOn)}
-                className={`relative h-6 w-11 shrink-0 rounded-full transition ${cuOn ? "bg-mustard-600 dark:bg-mustard-400" : "bg-zinc-400 dark:bg-zinc-700"}`}>
-                <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${cuOn ? "left-[22px]" : "left-0.5"}`} />
-              </button>
+              <Switch on={cuOn} label={t("settings.catchupEnabled")} onChange={() => setSetting(CUKEYS.enabled, !cuOn)} />
             </div>
             <p className="text-xs text-zinc-400 dark:text-zinc-500">{t("settings.catchupDesc")}</p>
             {([
@@ -1200,11 +1181,7 @@ export default function SettingsDrawer({
                   {(row.toggles ?? [["show", t("settings.catchupShow"), row.show!], ["analyze", t("settings.catchupAnalyze"), row.analyze!]]).map(([k, cap, [key, stored]]) => { const on = cuOn && stored; return (
                     <div key={k} className="flex flex-col items-center gap-1">
                       <span className="text-[10px] font-medium text-zinc-400 dark:text-zinc-500">{cap}</span>
-                      <button type="button" role="switch" aria-checked={on} aria-label={`${row.label} ${cap}`} disabled={!cuOn}
-                        onClick={() => setSetting(key, !stored)}
-                        className={`relative h-6 w-11 shrink-0 rounded-full transition ${on ? "bg-mustard-600 dark:bg-mustard-400" : "bg-zinc-400 dark:bg-zinc-700"}`}>
-                        <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${on ? "left-[22px]" : "left-0.5"}`} />
-                      </button>
+                      <Switch on={on} label={`${row.label} ${cap}`} disabled={!cuOn} dim={false} onChange={() => setSetting(key, !stored)} />
                     </div>
                   ); })}
                 </div>
@@ -1216,11 +1193,7 @@ export default function SettingsDrawer({
                 <span className="text-sm font-medium text-zinc-700 dark:text-zinc-300">{t("settings.catchupBeginner")}</span>
                 <p className="text-xs text-zinc-400 dark:text-zinc-500">{t("settings.catchupBeginnerDesc")}</p>
               </div>
-              <button type="button" role="switch" aria-checked={cuOn && cu.beginner} aria-label={t("settings.catchupBeginner")} disabled={!cuOn}
-                onClick={() => setSetting(CUKEYS.beginner, !cu.beginner)}
-                className={`relative h-6 w-11 shrink-0 rounded-full transition ${cuOn && cu.beginner ? "bg-mustard-600 dark:bg-mustard-400" : "bg-zinc-400 dark:bg-zinc-700"}`}>
-                <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${cuOn && cu.beginner ? "left-[22px]" : "left-0.5"}`} />
-              </button>
+              <Switch on={cuOn && cu.beginner} label={t("settings.catchupBeginner")} disabled={!cuOn} dim={false} onChange={() => setSetting(CUKEYS.beginner, !cu.beginner)} />
             </div>
             <div className={cuOn ? "" : "opacity-50"}>
               <span className="text-sm font-medium text-zinc-700 dark:text-zinc-300">{t("settings.catchupKnown")}</span>
@@ -1259,11 +1232,7 @@ export default function SettingsDrawer({
                 {ARCH_DEPTHS.map((d) => { const on = shown.includes(d), last = on && shown.length === 1; return (
                   <div key={d} className="flex flex-col items-center gap-1">
                     <span className="text-[10px] font-medium text-zinc-400 dark:text-zinc-500">{t(`graph.depth.${d}`)}</span>
-                    <button type="button" role="switch" aria-checked={on} aria-label={`${t("settings.archDepths")} ${t(`graph.depth.${d}`)}`} disabled={last}
-                      onClick={() => setSetting(ARCHKEYS.depths, ARCH_DEPTHS.filter((x) => (x === d ? !on : shown.includes(x))).join(","))}
-                      className={`relative h-6 w-11 shrink-0 rounded-full transition disabled:opacity-60 ${on ? "bg-mustard-600 dark:bg-mustard-400" : "bg-zinc-400 dark:bg-zinc-700"}`}>
-                      <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${on ? "left-[22px]" : "left-0.5"}`} />
-                    </button>
+                    <Switch on={on} label={`${t("settings.archDepths")} ${t(`graph.depth.${d}`)}`} disabled={last} onChange={() => setSetting(ARCHKEYS.depths, ARCH_DEPTHS.filter((x) => (x === d ? !on : shown.includes(x))).join(","))} />
                   </div>
                 ); })}
               </div>
@@ -1286,11 +1255,7 @@ export default function SettingsDrawer({
                 <span className="text-sm font-medium text-zinc-700 dark:text-zinc-300">{t("settings.archTourOpenCode")}</span>
                 <p className="text-xs text-zinc-400 dark:text-zinc-500">{t("settings.archTourOpenCodeDesc")}</p>
               </div>
-              <button type="button" role="switch" aria-checked={archTourCode} aria-label={t("settings.archTourOpenCode")}
-                onClick={() => setSetting(ARCHKEYS.tourOpenCode, !archTourCode)}
-                className={`relative h-6 w-11 shrink-0 rounded-full transition ${archTourCode ? "bg-mustard-600 dark:bg-mustard-400" : "bg-zinc-400 dark:bg-zinc-700"}`}>
-                <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${archTourCode ? "left-[22px]" : "left-0.5"}`} />
-              </button>
+              <Switch on={archTourCode} label={t("settings.archTourOpenCode")} onChange={() => setSetting(ARCHKEYS.tourOpenCode, !archTourCode)} />
             </div>
             {graphLimit && (
               <div className="flex items-center justify-between gap-3 border-t border-zinc-100 pt-4 dark:border-zinc-800">
@@ -1441,11 +1406,7 @@ export default function SettingsDrawer({
                 </span>
                 <p className="mt-1 text-xs leading-relaxed text-zinc-400 dark:text-zinc-500">{t("onboarding.nunopiDesc")}</p>
               </div>
-              <button type="button" role="switch" aria-checked={!!nunopiEnabled} aria-label={t("settings.nunopiModule")}
-                onClick={() => onNunopiEnabledChange?.(!nunopiEnabled)}
-                className={`relative h-6 w-11 shrink-0 rounded-full transition ${nunopiEnabled ? "bg-mustard-600 dark:bg-mustard-400" : "bg-zinc-400 dark:bg-zinc-700"}`}>
-                <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${nunopiEnabled ? "left-[22px]" : "left-0.5"}`} />
-              </button>
+              <Switch on={!!nunopiEnabled} label={t("settings.nunopiModule")} onChange={() => onNunopiEnabledChange?.(!nunopiEnabled)} />
             </div>
             <p className="text-xs text-zinc-400 dark:text-zinc-500">{t("settings.nunopiModuleApply")}</p>
             {/* 학습 provider(#985) — 기본 + 모드별 덮어쓰기. 모드 "" = 기본값 따라감. */}
@@ -1524,11 +1485,7 @@ export default function SettingsDrawer({
                     <span className="text-sm font-medium text-zinc-700 dark:text-zinc-300">{t("settings.cardFlyAnimation")}</span>
                     <p className="text-xs text-zinc-400 dark:text-zinc-500">{t("settings.cardFlyAnimationDesc")}</p>
                   </div>
-                  <button type="button" role="switch" aria-checked={cardFlyAnimation} aria-label={t("settings.cardFlyAnimation")}
-                    onClick={() => onCardFlyAnimationChange?.(!cardFlyAnimation)}
-                    className={`relative h-6 w-11 shrink-0 rounded-full transition ${cardFlyAnimation ? "bg-mustard-600 dark:bg-mustard-400" : "bg-zinc-400 dark:bg-zinc-700"}`}>
-                    <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${cardFlyAnimation ? "left-[22px]" : "left-0.5"}`} />
-                  </button>
+                  <Switch on={cardFlyAnimation} label={t("settings.cardFlyAnimation")} onChange={() => onCardFlyAnimationChange?.(!cardFlyAnimation)} />
                 </div>
               </div>
             )}

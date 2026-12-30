@@ -7,6 +7,7 @@
 import { useState, type ReactNode } from "react";
 import { IconChevronDown, IconExternalLink, IconLoader2, IconCheck, IconSearch } from "@tabler/icons-react";
 import { AKEYS, AGENT_DEFAULTS, getSetting, setSetting, sortAgents, useConfirm, useLocale, useSetting, useT, useToast, type AgentPermission } from "@mustard/core";
+import { Switch } from "./settingsControls";
 
 const PERMS: AgentPermission[] = ["own", "ask", "auto", "full-access"]; // 전체 세그먼트(편집 수락은 줄 메뉴에서만)
 const FLAG_KEY: Record<string, "ask" | "edits" | "auto" | "full"> = { ask: "ask", "accept-edits": "edits", auto: "auto", "full-access": "full" };
@@ -138,10 +139,7 @@ export default function AgentCatalogSection({ list, checking, onRefresh, agentLo
           <h4 className="text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">{t("agents.trustTitle")}</h4>
           <p className="text-xs text-zinc-400 dark:text-zinc-500">{t("agents.trustHint")}</p>
         </div>
-        <button type="button" role="switch" aria-checked={trustFolder} aria-label={t("agents.trustTitle")} onClick={() => setSetting(AKEYS.trustFolder, !trustFolder)}
-          className={`relative h-6 w-11 shrink-0 rounded-full transition ${trustFolder ? "bg-mustard-600 dark:bg-mustard-400" : "bg-zinc-400 dark:bg-zinc-700"}`}>
-          <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${trustFolder ? "left-[22px]" : "left-0.5"}`} />
-        </button>
+        <Switch on={trustFolder} label={t("agents.trustTitle")} onChange={() => setSetting(AKEYS.trustFolder, !trustFolder)} />
       </div>
 
       {/* 설치됨 / 설치 가능 */}

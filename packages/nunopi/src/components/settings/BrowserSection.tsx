@@ -2,6 +2,7 @@
 // 설정 > 브라우저(#1209) — 인앱 브라우저 옵션. 로그인(쿠키)은 레포끼리 공유(유저 결정).
 import { useState, type ReactNode } from "react";
 import { useT, useSetting, setSetting, useConfirm, useToast, BROWSER_KEYS, BROWSER_DEFAULTS, TKEYS, TERMINAL_DEFAULTS, normalizeBrowserUrl } from "@mustard/core";
+import { Switch } from "./settingsControls";
 
 const ZOOMS = [25, 33, 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300, 400, 500];
 const ENGINES = [["google", "Google"], ["duckduckgo", "DuckDuckGo"], ["bing", "Bing"], ["kagi", "Kagi"]] as const;
@@ -45,10 +46,7 @@ export default function BrowserSection() {
           <span className="block text-sm text-zinc-700 dark:text-zinc-300">{t("browser.agentControl")}</span>
           <span className="block text-xs text-zinc-400 dark:text-zinc-500">{t("browser.agentControlDesc")}</span>
         </span>
-        <button type="button" role="switch" aria-checked={agent} aria-label={t("browser.agentControl")} onClick={() => setSetting(BROWSER_KEYS.agentControl, !agent)}
-          className={`relative h-6 w-11 shrink-0 rounded-full transition ${agent ? "bg-mustard-600 dark:bg-mustard-400" : "bg-zinc-400 dark:bg-zinc-700"}`}>
-          <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${agent ? "left-[22px]" : "left-0.5"}`} />
-        </button>
+        <Switch on={agent} label={t("browser.agentControl")} onChange={() => setSetting(BROWSER_KEYS.agentControl, !agent)} />
       </div>
       {row(t("browser.homePage"), t("browser.homePageDesc"), (
         <span className="flex shrink-0 items-center gap-1.5">
@@ -67,10 +65,7 @@ export default function BrowserSection() {
           <span className="block text-sm text-zinc-700 dark:text-zinc-300">{t("browser.linkBackground")}</span>
           <span className="block text-xs text-zinc-400 dark:text-zinc-500">{t("browser.linkBackgroundDesc")}</span>
         </span>
-        <button type="button" role="switch" aria-checked={linkBg} aria-label={t("browser.linkBackground")} onClick={() => setSetting(BROWSER_KEYS.linkBackground, !linkBg)}
-          className={`relative h-6 w-11 shrink-0 rounded-full transition ${linkBg ? "bg-mustard-600 dark:bg-mustard-400" : "bg-zinc-400 dark:bg-zinc-700"}`}>
-          <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${linkBg ? "left-[22px]" : "left-0.5"}`} />
-        </button>
+        <Switch on={linkBg} label={t("browser.linkBackground")} onChange={() => setSetting(BROWSER_KEYS.linkBackground, !linkBg)} />
       </div>
       {row(t("browser.userAgent"), t("browser.userAgentDesc"), (
         <div className={segWrap} role="radiogroup" aria-label={t("browser.userAgent")}>

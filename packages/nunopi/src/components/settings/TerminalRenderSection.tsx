@@ -1,7 +1,7 @@
 "use client";
 // 설정 > 터미널 > 렌더링(#1214) — GPU 자동/켜짐/끄기(새 탭부터), 최소 색상 대비 자동/끄기/직접, 글자 굵기 2개, 여백 가로·세로, 커서 투명도, 타이핑 중 마우스 숨기기(열린 탭 바로).
 import { useT, useSetting, setSetting, TKEYS, TERMINAL_DEFAULTS, readGpuMode, GPU_MODES, readFontWeight, readPadding } from "@mustard/core";
-import { Segmented, SettingRow, Stepper } from "./settingsControls";
+import { Segmented, SettingRow, Stepper, Switch } from "./settingsControls";
 
 const CONTRAST_MODES = ["auto", "off", "custom"] as const;
 
@@ -49,11 +49,7 @@ export default function TerminalRenderSection() {
         ))}
       </div>
       <SettingRow title={t("settings.render.hideMouse")} desc={t("settings.render.hideMouseDesc")}>
-        <button type="button" role="switch" aria-checked={hideMouse} aria-label={t("settings.render.hideMouse")}
-          onClick={() => setSetting(TKEYS.hideMouseWhileTyping, !hideMouse)}
-          className={`relative h-6 w-11 shrink-0 rounded-full transition ${hideMouse ? "bg-mustard-600 dark:bg-mustard-400" : "bg-zinc-400 dark:bg-zinc-700"}`}>
-          <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${hideMouse ? "left-[22px]" : "left-0.5"}`} />
-        </button>
+        <Switch on={hideMouse} label={t("settings.render.hideMouse")} onChange={() => setSetting(TKEYS.hideMouseWhileTyping, !hideMouse)} />
       </SettingRow>
     </>
   );

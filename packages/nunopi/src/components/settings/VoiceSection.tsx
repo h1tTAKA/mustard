@@ -5,7 +5,7 @@
 import { useEffect, useState } from "react";
 import { IconDownload, IconX, IconTrash, IconCheck, IconLoader2 } from "@tabler/icons-react";
 import { useT, useLocale, useSetting, setSetting, useShortcutHint, VOICEKEYS, VOICE_DEFAULTS } from "@mustard/core";
-import { SettingRow, Segmented } from "./settingsControls";
+import { SettingRow, Segmented, Switch } from "./settingsControls";
 
 type Model = { id: string; label: string; size: number; errors: Record<string, number>; recommended: string[]; licence: string; installed: boolean; downloading: { done: number; total: number } | null };
 type DictApi = {
@@ -20,15 +20,6 @@ const LANGS = ["ko", "ja", "en", "zh", "de", "es", "fr"] as const;
 // 오류율 → 품질 등급(≤3 탁월 · ≤6 아주 좋음 · ≤10 좋음 · ≤20 보통 · 그 위 낮음)
 const grade = (e?: number) => (e === undefined ? "none" : e <= 3 ? "5" : e <= 6 ? "4" : e <= 10 ? "3" : e <= 20 ? "2" : "1");
 const mb = (b: number) => `${Math.round(b / 1_000_000)}MB`;
-
-function Switch({ on, label, onChange }: { on: boolean; label: string; onChange: (v: boolean) => void }) {
-  return (
-    <button type="button" role="switch" aria-checked={on} aria-label={label} onClick={() => onChange(!on)}
-      className={`relative h-6 w-11 shrink-0 rounded-full transition ${on ? "bg-mustard-600 dark:bg-mustard-400" : "bg-zinc-400 dark:bg-zinc-700"}`}>
-      <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${on ? "left-[22px]" : "left-0.5"}`} />
-    </button>
-  );
-}
 
 export default function VoiceSection() {
   const t = useT();
