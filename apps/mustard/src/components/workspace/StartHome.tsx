@@ -10,8 +10,8 @@ import RepoAvatar from "@/components/workspace/RepoAvatar";
 import { dropRecent, readRecent, shortPath, writeRecent, type RecentRepo } from "@/lib/recentRepos";
 import type { GetKind } from "./RepoGetDialog";
 
-export default function StartHome({ picking, text, onText, onOpenFolder, onGet, onOpenPath, onAskBot }: {
-  picking: boolean; text: string; onText: (s: string) => void;
+export default function StartHome({ active, picking, text, onText, onOpenFolder, onGet, onOpenPath, onAskBot }: {
+  active: boolean; picking: boolean; text: string; onText: (s: string) => void;
   onOpenFolder: () => void; onGet: (k: GetKind) => void; onOpenPath: (path: string) => void; onAskBot: (bot: string | null, text: string) => void;
 }) {
   const t = useT();
@@ -24,10 +24,11 @@ export default function StartHome({ picking, text, onText, onOpenFolder, onGet, 
   const [gone, setGone] = useState<Set<string>>(new Set()); // 없어진 폴더
   const [home, setHome] = useState("");
   const [all, setAll] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null), pickRef = useRef<HTMLButtonElement>(null);
   const taRef = useRef<HTMLTextAreaElement>(null);
 
   const loadBots = () => { fetch("/api/crew/bots").then((r) => r.json()).then((j) => { if (j?.ok) { setBots(j.bots as Bot[]); setFailed(false); } else setFailed(true); }).catch(() => setFailed(true)); };
-  useEffect(loadBots, []);
+  useEffect(() => { if (active) loadBots(); }, [active]); // 봇 쪽에 다녀오면 다시 읽음(그사이 지웠거나 멈췄을 수 있음)
   useEffect(() => {
     const api = window.nunopiDesktop?.repoGet;
     let alive = true;
@@ -38,7 +39,8 @@ export default function StartHome({ picking, text, onText, onOpenFolder, onGet, 
   }, []);
   useEffect(() => {
     if (!menu) return;
-    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setMenu(false); };
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") { setMenu(false); pickRef.current?.focus(); } };
+    menuRef.current?.querySelector<HTMLElement>("[aria-checked=true]")?.focus();
     window.addEventListener("keydown", esc);
     return () => window.removeEventListener("keydown", esc);
   }, [menu]);
@@ -77,7 +79,7 @@ export default function StartHome({ picking, text, onText, onOpenFolder, onGet, 
           <div className="flex items-center gap-2 pt-0.5">
             <div className="relative min-w-0">
               {bot ? (
-                <button type="button" onClick={() => setMenu((v) => !v)} aria-haspopup="menu" aria-expanded={menu} aria-label={t("home.bot.pick")}
+                <button ref={pickRef} type="button" onClick={() => setMenu((v) => !v)} aria-haspopup="menu" aria-expanded={menu} aria-label={t("home.bot.pick")}
                   className="flex h-7 min-w-0 max-w-56 items-center gap-1.5 rounded-md px-2 text-xs text-zinc-600 transition hover:bg-black/[.06] hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-white/[.08] dark:hover:text-zinc-100">
                   <BotAvatar name={botName(t, bot)} color={bot.color} size={16} /><span className="truncate">{botName(t, bot)}</span><IconChevronDown size={12} stroke={2} className="shrink-0 opacity-60" aria-hidden />
                 </button>
@@ -87,10 +89,15 @@ export default function StartHome({ picking, text, onText, onOpenFolder, onGet, 
               {menu && (
                 <>
                   <div className="fixed inset-0 z-40" onClick={() => setMenu(false)} aria-hidden />
-                  <div role="menu" className="nunopi-scroll absolute left-0 top-full z-50 mt-1.5 max-h-64 w-60 max-w-[calc(100vw-3rem)] overflow-y-auto rounded-xl border border-zinc-200 bg-white p-1 shadow-lg dark:border-white/10 dark:bg-[var(--s-menu)]">
+                  <div ref={menuRef} role="menu" aria-label={t("home.bot.pick")} onKeyDown={(e) => {
+                    if (e.key === "Tab") { setMenu(false); return; }
+                    const els = [...e.currentTarget.querySelectorAll<HTMLElement>("[role=menuitemradio]")], i = els.indexOf(document.activeElement as HTMLElement);
+                    const to = e.key === "ArrowDown" ? (i + 1) % els.length : e.key === "ArrowUp" ? (i - 1 + els.length) % els.length : e.key === "Home" ? 0 : e.key === "End" ? els.length - 1 : -1;
+                    if (to >= 0) { e.preventDefault(); els[to]?.focus(); }
+                  }} className="nunopi-scroll absolute left-0 top-full z-50 mt-1.5 max-h-64 w-60 max-w-[calc(100vw-3rem)] overflow-y-auto rounded-xl border border-zinc-200 bg-white p-1 shadow-lg dark:border-white/10 dark:bg-[var(--s-menu)]">
                     {usable.map((b) => (
                       <button key={b.id} type="button" role="menuitemradio" aria-checked={b.id === bot?.id} onClick={() => { setBotId(b.id); setMenu(false); taRef.current?.focus(); }}
-                        className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[13px] text-zinc-700 transition hover:bg-black/[.05] dark:text-zinc-200 dark:hover:bg-white/[.08]">
+                        className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[13px] text-zinc-700 outline-none transition hover:bg-black/[.05] focus:bg-black/[.05] dark:text-zinc-200 dark:hover:bg-white/[.08] dark:focus:bg-white/[.08]">
                         <BotAvatar name={botName(t, b)} color={b.color} size={20} /><span className="min-w-0 flex-1 truncate">{botName(t, b)}</span>
                         {b.id === bot?.id && <IconCheck size={14} stroke={2} className="shrink-0 text-mustard-600 dark:text-mustard-400" aria-hidden />}
                       </button>

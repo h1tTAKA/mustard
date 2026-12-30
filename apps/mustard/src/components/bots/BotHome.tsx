@@ -47,8 +47,9 @@ const TOGGLE = "flex h-7 w-7 shrink-0 items-center justify-center rounded-lg tex
 const LEFT_MIN = 560, RIGHT_MIN = 900;
 
 // ask(#1501) = 시작 화면에서 봇에게 맡긴 말. bot이 없으면(봇이 하나도 없음) 새 봇 창부터 열고, 만들면 그 봇에게 보냄.
+// onAskTaken(보냄?) — false면 못 보냄·그만둠이라 시작 화면이 글을 그대로 둠.
 export type BotAskIn = { bot: string | null; text: string; seq: number };
-export default function BotHome({ modeSwitch, active, projects, onOpenProject, activity, ask, onAskTaken }: { modeSwitch: ReactNode; active: boolean; projects: BotProject[]; onOpenProject: (key: string) => void; activity?: BotActivity; ask?: BotAskIn | null; onAskTaken?: () => void }) {
+export default function BotHome({ modeSwitch, active, projects, onOpenProject, activity, ask, onAskTaken }: { modeSwitch: ReactNode; active: boolean; projects: BotProject[]; onOpenProject: (key: string) => void; activity?: BotActivity; ask?: BotAskIn | null; onAskTaken?: (sent: boolean) => void }) {
   const t = useT();
   const { bots, error, reload, op, trashLeft } = useBots(active);
   // 고른 봇 — 기억해 두고, 없어졌으면(빼기·다른 창) 맨 위 봇.
@@ -90,12 +91,12 @@ export default function BotHome({ modeSwitch, active, projects, onOpenProject, a
   const askSeq = useRef(0);
   /* eslint-disable react-hooks/set-state-in-effect -- 밖에서 온 부탁을 한 번 받음 */
   useEffect(() => {
-    if (!ask || !bots || askSeq.current === ask.seq) return;
+    if (!ask || askSeq.current === ask.seq || (!bots && !error)) return;
     askSeq.current = ask.seq;
-    if (ask.bot && bots.some((b) => b.id === ask.bot)) { pick(ask.bot); setView(null); setPrefill({ botId: ask.bot, text: ask.text, seq: ask.seq, send: true }); }
+    if (!bots || (ask.bot && !bots.some((b) => b.id === ask.bot))) { toast(t("home.bot.notSent"), "error"); onAskTaken?.(false); return; } // 목록을 못 읽음·그사이 지워진 봇 — 나중에 몰래 보내거나 다른 봇에게 보내지 않음
+    if (ask.bot) { pick(ask.bot); setView(null); setPrefill({ botId: ask.bot, text: ask.text, seq: ask.seq, send: true }); onAskTaken?.(true); }
     else { setWaiting(ask.text); setCreating(true); }
-    onAskTaken?.();
-  }, [ask, bots]); // eslint-disable-line react-hooks/exhaustive-deps -- 부탁이 새로 오거나 목록을 처음 읽었을 때만
+  }, [ask, bots, error]); // eslint-disable-line react-hooks/exhaustive-deps -- 부탁이 새로 오거나 목록을 처음 읽었을 때만
   /* eslint-enable react-hooks/set-state-in-effect */
   // #1422 팔레트 "봇 열기" — 고른 봇으로(목록에 아직 없으면 다시 읽음)
   useEffect(() => {
@@ -116,7 +117,7 @@ export default function BotHome({ modeSwitch, active, projects, onOpenProject, a
   const create = async (b: BotFields): Promise<CreateResult> => {
     const r = await op({ op: "create", name: b.name ?? "", mission: b.mission ?? "", provider: b.provider, model: b.model, color: b.color });
     if (typeof r !== "object") return r;
-    if (r.created) { pick(r.created); if (waiting) { setView(null); setPrefill({ botId: r.created, text: waiting, seq: Date.now(), send: true }); setWaiting(null); } }
+    if (r.created) { pick(r.created); if (waiting) { setView(null); setPrefill({ botId: r.created, text: waiting, seq: Date.now(), send: true }); setWaiting(null); onAskTaken?.(true); } }
     return "ok";
   };
   const openNew = () => { setWaiting(null); setCreating(true); };
@@ -253,7 +254,7 @@ export default function BotHome({ modeSwitch, active, projects, onOpenProject, a
           </aside>
         )}
       </div>
-      {creating && <BotDialog onClose={() => { setCreating(false); setWaiting(null); }} submit={create} note={waiting ? t("home.bot.newNote", { text: waiting.length > 80 ? `${waiting.slice(0, 80)}…` : waiting }) : undefined} />}
+      {creating && <BotDialog onClose={() => { setCreating(false); if (waiting) { setWaiting(null); onAskTaken?.(false); } }} submit={create} note={waiting ? t("home.bot.newNote", { text: waiting.length > 80 ? `${waiting.slice(0, 80)}…` : waiting }) : undefined} />}
       {newGroup && bots && <BotGroupDialog bots={bots} onClose={() => setNewGroup(false)} onCreated={(id) => { setNewGroup(false); loadGroups(); setGroupSel(id); }} />}
       {(() => { const b = exporting ? bots?.find((x) => x.id === exporting) : undefined; return b && <BotExportDialog bot={b} name={botName(t, b)} onClose={() => setExporting(null)} />; })()}
       {headMenu && bot && <BotMenu at={headMenu} label={botName(t, bot)} items={menuFor(bot)} onClose={() => setHeadMenu(null)} />}

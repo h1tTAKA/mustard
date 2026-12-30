@@ -729,7 +729,7 @@ const WorkspaceTabs = forwardRef<WorkspaceTabsHandle, WorkspaceTabsProps>(functi
       {/* #1397 봇 홈 — 한 번 열면 살려 둠. 레포 화면은 아래에서 hidden으로만 가림. */}
       {botsSeen && (
         <div className={mode === "bots" ? "flex min-h-0 flex-1" : "hidden"}>
-          <BotHome modeSwitch={modeSwitch} active={active && mode === "bots"} onOpenProject={activate} activity={botActivity} ask={botAsk} onAskTaken={() => setAskText("")}
+          <BotHome modeSwitch={modeSwitch} active={active && mode === "bots"} onOpenProject={activate} activity={botActivity} ask={botAsk} onAskTaken={(sent) => { setBotAsk(null); if (sent) setAskText(""); }}
             projects={tabs.flatMap((x) => (x.type === "repo" ? [{ key: tabKey(x), path: x.wt ?? x.path }] : []))} />
         </div>
       )}
@@ -739,7 +739,7 @@ const WorkspaceTabs = forwardRef<WorkspaceTabsHandle, WorkspaceTabsProps>(functi
           <div className="flex h-full min-w-0 flex-1 flex-col">
             {/* #1397 헤더가 없는 빈 화면에도 모드 전환(신호등 오른쪽) */}
             <div className={`titlebar-drag absolute inset-x-0 top-0 z-10 flex h-10 items-center ${fullscreen ? "pl-2" : "pl-[78px]"}`}>{modeSwitch}</div>
-            {mounted && <StartHome picking={picking} text={askText} onText={setAskText} onOpenFolder={() => void addRepoTab()} onGet={setGetRepo} onOpenPath={openRepoPath}
+            {mounted && <StartHome active={active && mode === "repo"} picking={picking} text={askText} onText={setAskText} onOpenFolder={() => void addRepoTab()} onGet={setGetRepo} onOpenPath={openRepoPath}
               onAskBot={(bot, text) => { setBotAsk({ bot, text, seq: Date.now() }); switchMode("bots"); }} />}
           </div>
         ) : (

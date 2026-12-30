@@ -38,12 +38,12 @@ export default function RepoGetDialog({ kind, onClose, onDone }: { kind: GetKind
   useEffect(() => {
     if (kind !== "clone" || named) return;
     let alive = true;
-    void api?.parseUrl(url).then((r) => { if (alive) setName(r?.name ?? ""); });
+    void api?.parseUrl(url).then((r) => { if (alive) setName(r?.name ?? ""); }).catch(() => {});
     return () => { alive = false; };
   }, [api, kind, url, named]);
   useEffect(() => api?.onCloneProgress((p) => { if (p.id === job.current) setPct(p.pct); }), [api]);
 
-  const cancel = () => { if (job.current) void api?.cancelClone(job.current); else onClose(); }; // 받는 중이면 그만 받기(창은 남음 — 주소를 고칠 수 있게)
+  const cancel = () => { if (job.current) void api?.cancelClone(job.current); else if (!busy) onClose(); }; // 받는 중이면 그만 받기(창은 남음 — 주소를 고칠 수 있게)
   const cancelRef = useRef(cancel);
   useEffect(() => { cancelRef.current = cancel; });
   useEffect(() => () => { if (job.current) void window.nunopiDesktop?.repoGet?.cancelClone(job.current); }, []); // 창이 사라지면 받기도 멈춤
@@ -86,7 +86,7 @@ export default function RepoGetDialog({ kind, onClose, onDone }: { kind: GetKind
         className="relative flex w-full max-w-md flex-col gap-4 rounded-2xl border border-zinc-200/80 bg-white p-5 shadow-2xl dark:border-white/10 dark:bg-[#14151c]">
         <div className="flex items-center justify-between">
           <h2 className="text-[15px] font-semibold text-zinc-900 dark:text-zinc-50">{title}</h2>
-          <button type="button" onClick={cancel} aria-label={t("common.close")} className="rounded-md p-1 text-zinc-400 transition hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"><IconX size={16} stroke={2} aria-hidden /></button>
+          <button type="button" onClick={cancel} aria-label={t(busy && kind === "clone" ? "repoGet.stop" : "common.close")} title={t(busy && kind === "clone" ? "repoGet.stop" : "common.close")} className="rounded-md p-1 text-zinc-400 transition hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"><IconX size={16} stroke={2} aria-hidden /></button>
         </div>
         {kind === "clone" && (
           <label><span className={LABEL}>{t("repoGet.url")}</span>

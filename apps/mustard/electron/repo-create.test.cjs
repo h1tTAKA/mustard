@@ -13,10 +13,12 @@ assert.strictEqual(url("https://github.com/o/r/tree/main/src?tab=x#L1"), "https:
 assert.strictEqual(url("https://github.com/o/r/"), "https://github.com/o/r");
 assert.strictEqual(name("git@github.com:o/my.repo.git"), "my.repo");
 assert.strictEqual(name("ssh://git@host:22/o/r.git"), "r");
-for (const bad of ["", "-u", "--upload-pack=x", "ext::sh -c id", "file:///etc", "/etc/passwd", "../x", "./x", "a b/c", "https://", "https://github.com", "ssh://-oProxyCommand=x/a", "git@-host:a/b", "git@host:-x", "git@host::x", "owner/..", "https://h/..", null, 3]) assert.strictEqual(r.parseRepoUrl(bad), null, `막혀야: ${bad}`);
+for (const bad of ["", "-u", "--upload-pack=x", "ext::sh -c id", "file:///etc", "/etc/passwd", "../x", "./x", "a b/c", "https://", "https://github.com", "ssh://-oProxyCommand=x/a", "git@-host:a/b", "git@host:-x", "git@host::x", "owner/..", "ssh://%2doProxyCommand=x@h/a", "https://h/..", null, 3]) assert.strictEqual(r.parseRepoUrl(bad), null, `막혀야: ${bad}`);
 for (const bad of ["", ".", "..", "a/b", "a\\b", "-x", " a", "a\n", "x".repeat(101)]) assert.ok(!r.validName(bad), `이름 막혀야: ${JSON.stringify(bad)}`);
 assert.ok(r.validName(".dotfiles") && r.validName("한글 이름"));
 assert.strictEqual(r.progressOf("Receiving objects:   0% (0/9)\rReceiving objects: 100% (9/9)"), 80);
+assert.doesNotThrow(() => r.parseRepoUrl("ssh://%zz@host/r"));
+assert.deepStrictEqual(["https://u:t@h/a/b", "https://tok@h/a", "https://h/a", "git@h:a/b"].map(r.withoutSecret), ["https://h/a/b", "https://h/a", null, null]);
 assert.strictEqual(r.progressOf("Cloning into"), null);
 assert.strictEqual(r.mask("fatal: https://me:tok@h/x"), "fatal: https://…@h/x");
 assert.deepStrictEqual(["fatal: Could not resolve host: x", "remote: Repository not found.", "fatal: could not read Username for 'https://h': terminal prompts disabled", "Host key verification failed."].map(r.cloneErrorKind), ["offline", "notFound", "auth", "hostKey"]);
@@ -49,6 +51,16 @@ assert.deepStrictEqual(["fatal: Could not resolve host: x", "remote: Repository 
     setTimeout(() => assert.ok(r.cancelClone("4")), 200);
     const t0 = Date.now(), c4 = await p;
     assert.ok(c4.kind === "cancelled" && Date.now() - t0 < 5000 && !existsSync(join(base, "slow")), "취소하면 바로 끝나고 폴더가 없어짐");
+    // 주소 속 토큰은 받은 뒤 설정에서 빠짐
+    const tok = fake("git-tok", 'if [ "$1" = remote ]; then echo "$@" > "$(dirname "$0")/seturl"; fi');
+    assert.ok((await r.cloneRepo({ id: "5", url: "https://u:secret@h/o/tok", parent: base }, null, tok)).ok);
+    assert.strictEqual(readFileSync(join(base, "seturl"), "utf8").trim(), "remote set-url origin https://h/o/tok");
+    const tokBad = fake("git-tokbad", '[ "$1" = remote ] && exit 1; exit 0');
+    assert.ok(!(await r.cloneRepo({ id: "6", url: "https://u:secret@h/o/tokbad", parent: base }, null, tokBad)).ok && !existsSync(join(base, "tokbad")), "못 지우면 안 남김");
+    // 앱 종료 — 기다리지 않고 바로 폴더까지 지움
+    const q = r.cloneRepo({ id: "7", url: "o/quit", parent: base }, null, slow);
+    await new Promise((x) => setTimeout(x, 200)); r.cancelAll();
+    assert.ok(!existsSync(join(base, "quit"))); assert.strictEqual((await q).kind, "cancelled");
     // 진짜 git으로도 한 번(파일 주소는 우리 규칙이 막으니 실패해야 함 = 환경값이 먹는지)
     let blocked = false; try { execFileSync("git", ["clone", join(base, "new"), join(base, "x")], { env: { ...process.env, GIT_ALLOW_PROTOCOL: "https:http:ssh" }, stdio: "pipe" }); } catch { blocked = true; }
     assert.ok(blocked, "GIT_ALLOW_PROTOCOL이 로컬 경로를 막음");

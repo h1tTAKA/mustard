@@ -13,7 +13,7 @@ function parseRepoUrl(input) {
   if (/^[\w.-]+\/[\w.-]+$/.test(s) && !/^\.{1,2}\//.test(s)) { url = `https://github.com/${s.replace(/\.git$/, "")}.git`; path = s; }
   else if (/^(https?|ssh):\/\//i.test(s)) {
     let u; try { u = new URL(s); } catch { return null; }
-    if (!u.hostname || u.hostname.startsWith("-") || decodeURIComponent(u.username).startsWith("-")) return null; // ssh에 옵션으로 넘어가는 호스트·사용자 막기
+    if (!u.hostname || u.hostname.startsWith("-") || /^(-|%2d)/i.test(u.username)) return null; // ssh에 옵션으로 넘어가는 호스트·사용자 막기
     if (/^https?:$/.test(u.protocol)) { u.search = ""; u.hash = ""; const m = /^\/([^/]+\/[^/]+)\/(tree|blob|pull|issues|commit|commits|releases|actions)(\/|$)/.exec(u.pathname); if (m && u.hostname === "github.com") u.pathname = `/${m[1]}`; } // 브라우저에서 복사한 안쪽 주소
     url = u.toString().replace(/\/+$/, ""); path = u.pathname;
   } else { // git@호스트:경로
@@ -44,7 +44,7 @@ function progressOf(text) {
 // 실패 글 → 화면이 고칠 방법을 말할 수 있는 종류
 function cloneErrorKind(err) {
   const s = String(err).toLowerCase();
-  if (/could not resolve host|failed to connect|connection (refused|timed out|reset)|network is unreachable|operation timed out/.test(s)) return "offline";
+  if (/could not resolve host|failed to connect|connection (refused|timed out|reset)|network is unreachable|operation timed out|operation too slow/.test(s)) return "offline";
   if (/host key verification failed/.test(s)) return "hostKey";
   if (/permission denied|authentication failed|could not read (username|password)|terminal prompts disabled|\b40[13]\b|access denied/.test(s)) return "auth";
   if (/repository not found|not found|does not exist|does not appear to be a git repository/.test(s)) return "notFound";
@@ -52,7 +52,16 @@ function cloneErrorKind(err) {
   return "failed";
 }
 
-const running = new Map(); // id → { cancel }
+// 주소에 적힌 비밀번호·토큰을 뺀 주소(없으면 null) — 받은 뒤 .git/config에 평문으로 남지 않게. 다음부턴 git의 로그인 저장소(키체인 등)를 씀.
+function withoutSecret(url) {
+  if (!/^https?:/i.test(url)) return null;
+  const u = new URL(url);
+  if (!u.username && !u.password) return null;
+  u.username = ""; u.password = "";
+  return u.toString();
+}
+
+const running = new Map(); // id → { cancel, kill }
 const ENV = () => ({ ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_ALLOW_PROTOCOL: "https:http:ssh", SSH_ASKPASS_REQUIRE: "never", LC_ALL: "C" });
 
 // 폴더 자리 잡기 — { dir } | { error }
@@ -74,15 +83,23 @@ function cloneRepo({ id, url, parent, name }, onProgress, git = "git") {
     let err = "", last = -1, cancelled = false, done = false, child;
     const finish = (code) => {
       if (done) return; done = true; running.delete(id);
-      if (code === 0 && !cancelled) return res({ ok: true, path: c.dir });
+      if (code === 0 && !cancelled) {
+        const clean = withoutSecret(u.url);
+        if (!clean) return res({ ok: true, path: c.dir });
+        const wipe = () => { try { rmSync(c.dir, { recursive: true, force: true }); } catch { /* 아래와 같음 */ } res({ ok: false, kind: "failed" }); }; // 토큰을 못 지우면 받은 것도 안 남김
+        const s = spawn(git, ["remote", "set-url", "origin", clean], { cwd: c.dir, env: ENV(), stdio: "ignore" });
+        s.on("error", wipe); s.on("exit", (x) => (x === 0 ? res({ ok: true, path: c.dir }) : wipe()));
+        return;
+      }
       try { rmSync(c.dir, { recursive: true, force: true }); } catch { /* 못 지우면 남음 — 다음에 '이미 있음'으로 보임 */ }
       const kind = cancelled ? "cancelled" : cloneErrorKind(err);
       const lines = mask(err).split(/[\r\n]+/).map((x) => x.trim()).filter((x) => /^(fatal|error|remote: (?!Counting|Compressing|Enumerating|Total)|ssh:)/i.test(x));
       res({ ok: false, kind, detail: cancelled ? undefined : (lines.pop() || "").slice(0, 300) });
     };
-    try { child = spawn(git, ["clone", "--progress", "--", u.url, c.dir], { cwd: parent, env: ENV(), detached: true, stdio: ["ignore", "ignore", "pipe"] }); }
+    try { child = spawn(git, ["-c", "http.lowSpeedLimit=1", "-c", "http.lowSpeedTime=60", "clone", "--progress", "--", u.url, c.dir], { cwd: parent, env: ENV(), detached: true, stdio: ["ignore", "ignore", "pipe"] }); }
     catch { return finish(-1); }
-    running.set(id, { cancel: () => { cancelled = true; try { process.kill(-child.pid, "SIGTERM"); } catch { child.kill(); } } });
+    running.set(id, { cancel: () => { cancelled = true; try { process.kill(-child.pid, "SIGTERM"); } catch { child.kill(); } },
+      kill: () => { cancelled = true; try { process.kill(-child.pid, "SIGKILL"); } catch { /* 이미 끝남 */ } try { rmSync(c.dir, { recursive: true, force: true, maxRetries: 3 }); } catch { /* 위와 같음 */ } } });
     child.stderr.on("data", (b) => {
       err = (err + b).slice(-20_000);
       const p = progressOf(b);
@@ -93,7 +110,7 @@ function cloneRepo({ id, url, parent, name }, onProgress, git = "git") {
   });
 }
 const cancelClone = (id) => { const r = running.get(id); r?.cancel(); return !!r; };
-const cancelAll = () => { for (const r of running.values()) r.cancel(); };
+const cancelAll = () => { for (const r of running.values()) r.kill(); }; // 앱 종료 — 끝나길 기다릴 수 없으니 바로 죽이고 폴더도 여기서 지움
 
 function createRepo({ parent, name }, git = "git") {
   const c = claim(parent, typeof name === "string" ? name.trim() : "");
@@ -106,4 +123,4 @@ function createRepo({ parent, name }, git = "git") {
   });
 }
 
-module.exports = { parseRepoUrl, validName, progressOf, cloneErrorKind, mask, cloneRepo, cancelClone, cancelAll, createRepo, isDir };
+module.exports = { parseRepoUrl, validName, progressOf, cloneErrorKind, mask, withoutSecret, cloneRepo, cancelClone, cancelAll, createRepo, isDir };
