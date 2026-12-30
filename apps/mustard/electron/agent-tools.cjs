@@ -29,7 +29,8 @@ const isOff = (v) => isObj(v) && (v.enabled === false || v.disabled === true);
 const allStr = (o) => o === undefined || (isObj(o) && Object.values(o).every((x) => typeof x === "string"));
 function fromJson(v) {
   if (!isObj(v) || Object.keys(v).some((k) => !KEYS.has(k)) || ![v.env, v.environment, v.headers].every(allStr) || (v.args !== undefined && !Array.isArray(v.args)) || /\$\{\w|\{(env|file):|"\$\w+"/.test(JSON.stringify(v))) return null;
-  const url = v.httpUrl ?? v.url ?? v.serverUrl;
+  const url = v.httpUrl ?? v.url ?? v.serverUrl, has = (...ks) => ks.some((k) => v[k] !== undefined && Object.keys(Object(v[k])).length > 0);
+  if (typeof url === "string" ? has("command", "args", "env", "environment") : has("headers")) return null; // 주소인데 환경변수, 명령인데 헤더 — 한쪽이 빠짐
   if (typeof url === "string") return { url, headers: strs(v.headers), ...(v.type === "sse" ? { sse: true } : {}) };
   const all = Array.isArray(v.command) ? v.command : typeof v.command === "string" ? [v.command, ...(Array.isArray(v.args) ? v.args : [])] : [];
   return all.length && all.every((x) => typeof x === "string") ? { command: all[0], args: all.slice(1), env: strs(v.env ?? v.environment) } : null;
@@ -185,8 +186,10 @@ function short(s, d) {
 // 이미 있는 정의를 그대로 다른 에이전트에(거기서 꺼 뒀어도 됨 — 사람이 이 에이전트에서 켜려고 누른 것) — 값은 화면을 거치지 않음
 async function copyMcp(o, { name, agent }) {
   const c = ctxOf(o);
-  for (const a of AGENTS) { const s = readAgent(a, c).servers; if (a.id !== agent && Object.hasOwn(s, name) && s[name]) return addMcp(o, { name, agent, def: s[name] }); }
-  throw new Error("cannot copy");
+  const from = AGENTS.filter((a) => a.id !== agent).map((a) => readAgent(a, c)).filter((r) => Object.hasOwn(r.servers, name) && r.servers[name]);
+  const src = from.find((r) => !r.offs.has(name)) ?? from[0]; // 켜져 있는 것 먼저 — 꺼 둔 것은 옛것일 수 있음
+  if (!src) throw new Error("cannot copy");
+  return addMcp(o, { name, agent, def: src.servers[name] });
 }
 async function removeMcp(o, { name, agent }) {
   const c = ctxOf(o), a = AGENTS.find((x) => x.id === agent), had = a ? readAgent(a, c).servers : {};

@@ -34,6 +34,11 @@ const T = require("./agent-tools.cjs");
   writeFileSync(join(h2, ".cursor/mcp.json"), JSON.stringify({ mcpServers: { a: { command: "x", disabled: true }, b: { command: "x", includeTools: ["r"] }, c: { command: "x", env: { K: "${TOKEN}" } }, d: { command: "x", env: { N: 1 } } } }));
   assert.deepStrictEqual(T.listMcp(o2).servers.map((s) => [s.name, s.off.join(), s.movable]), [["a", "cursor", true], ["b", "", false], ["c", "", false], ["d", "", false]]);
 
+  writeFileSync(join(h2, ".cursor/mcp.json"), JSON.stringify({ mcpServers: { h: { command: "x", headers: { A: "1" } }, u: { url: "https://a.b", env: { A: "1" } }, two: { command: "new", args: [] }, e: { url: "https://a.b", env: {} } } }));
+  writeFileSync(join(h2, ".claude.json"), JSON.stringify({ mcpServers: { two: { command: "old", args: [], disabled: true } } })); writeFileSync(join(h2, ".codex/config.toml"), "");
+  assert.deepStrictEqual(T.listMcp(o2).servers.map((s) => [s.name, s.movable]), [["e", true], ["h", false], ["two", true], ["u", false]]);
+  await T.copyMcp(o2, { name: "two", agent: "codex" }); assert.deepStrictEqual(calls.at(-1).slice(-2), ["--", "new"], "켜져 있는 것에서 옮김");
+
   // 옮기기 — 값 그대로, 다른 설정은 안 건드림
   await T.copyMcp(o, { name: "docs", agent: "cursor" });
   const cur = JSON.parse(readFileSync(join(home, ".cursor/mcp.json"), "utf8"));
