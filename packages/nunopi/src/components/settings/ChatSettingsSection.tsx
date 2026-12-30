@@ -13,19 +13,19 @@ export default function ChatSettingsSection() {
   return (
     <section id="set-chat" className="scroll-mt-4 space-y-4 rounded-2xl border border-zinc-200 p-4 dark:border-zinc-800">
       <p className="text-sm text-zinc-600 dark:text-zinc-400">{t("chatSet.desc")}</p>
-      <SettingRow title={t("chatSet.defaultView")} desc={t("chatSet.defaultViewDesc")}>
+      <SettingRow name="chatSet.defaultView" title={t("chatSet.defaultView")} desc={t("chatSet.defaultViewDesc")}>
         <Segmented options={["ask", "term", "chat"] as const} value={view} label={t("chatSet.defaultView")} render={(o) => t(o === "ask" ? "chatSet.ask" : o === "chat" ? "achat.modeChat" : "achat.modeTerminal")} onChange={(o) => setSetting(CHATKEYS.defaultView, o)} />
       </SettingRow>
-      <SettingRow title={t("chatSet.newChatMode")} desc={t("chatSet.newChatModeDesc")}>
+      <SettingRow name="chatSet.newChatMode" title={t("chatSet.newChatMode")} desc={t("chatSet.newChatModeDesc")}>
         <Segmented options={["default", "full"] as const} value={mode} label={t("chatSet.newChatMode")} render={(o) => (o === "full" ? "Full access" : "Default")} onChange={(o) => setSetting(CHATKEYS.newChatMode, o)} />
       </SettingRow>
-      <SettingRow title={t("chatSet.sendKey")} desc={t("chatSet.sendKeyDesc")}>
+      <SettingRow name="chatSet.sendKey" title={t("chatSet.sendKey")} desc={t("chatSet.sendKeyDesc")}>
         <Segmented options={["enter", "mod"] as const} value={sendKey} label={t("chatSet.sendKey")} render={(o) => (o === "mod" ? "⌘ Enter" : "Enter")} onChange={(o) => setSetting(CHATKEYS.sendKey, o)} />
       </SettingRow>
-      <SettingRow title={t("chatSet.queue")} desc={t("chatSet.queueDesc", { k: sendKey === "mod" ? "⌘⇧Enter" : "⌘Enter" })}>
+      <SettingRow name="chatSet.queue" title={t("chatSet.queue")} desc={t("chatSet.queueDesc", { k: sendKey === "mod" ? "⌘⇧Enter" : "⌘Enter" })}>
         <Switch on={queue} label={t("chatSet.queue")} onChange={(v) => setSetting(CHATKEYS.queueWhileBusy, v)} />
       </SettingRow>
-      <SettingRow title={t("chatSet.scroll")} desc={t("chatSet.scrollDesc")}>
+      <SettingRow name="chatSet.scroll" title={t("chatSet.scroll")} desc={t("chatSet.scrollDesc")}>
         <Switch on={scroll} label={t("chatSet.scroll")} onChange={(v) => setSetting(CHATKEYS.scrollOnSend, v)} />
       </SettingRow>
     </section>

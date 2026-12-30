@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { IconRotate, IconMinus, IconPlus } from "@tabler/icons-react";
 import { useSetting, setSetting, TKEYS, TERMINAL_DEFAULTS, type TerminalCursorStyle, useT } from "@mustard/core";
+import Changed from "./Changed";
 import { listMonospaceFonts } from "./localFonts";
 import { Switch } from "./settingsControls";
 import TerminalSessionsSection from "./TerminalSessionsSection";
@@ -45,28 +46,28 @@ export default function TerminalSection() {
       <TerminalThemeSection />{/* #1215 다크용·라이트용 테마 카드 */}
       {/* 폰트 크기 */}
       <div className="flex items-center justify-between gap-3">
-        <span className="text-sm font-medium text-zinc-700 dark:text-zinc-300">{t("settings.terminalFontSize")}</span>
+        <span className="text-sm font-medium text-zinc-700 dark:text-zinc-300">{t("settings.terminalFontSize")}<Changed name="settings.terminalFontSize" /></span>
         <input type="number" min={9} max={28} value={tFontSize}
           onChange={(e) => setSetting(TKEYS.fontSize, Math.min(28, Math.max(9, Number(e.target.value) || TERMINAL_DEFAULTS.fontSize)))}
           className="w-24 rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-1.5 text-sm text-zinc-900 outline-none focus:border-zinc-400 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-50" />
       </div>
       {/* 셸(#1196) — 비우면 로그인 셸, 새 탭부터 */}
       <label className="block space-y-1.5">
-        <span className="text-sm font-medium text-zinc-700 dark:text-zinc-300">{t("settings.terminalShell")}</span>
+        <span className="text-sm font-medium text-zinc-700 dark:text-zinc-300">{t("settings.terminalShell")}<Changed name="settings.terminalShell" /></span>
         <input type="text" value={tShell} onChange={(e) => setSetting(TKEYS.shell, e.target.value)} placeholder={t("settings.terminalShellPh")} spellCheck={false}
           className="w-full rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-1.5 font-mono text-[13px] text-zinc-900 outline-none focus:border-zinc-400 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-50" />
         <p className="text-xs text-zinc-400 dark:text-zinc-500">{t("settings.terminalShellHint")}</p>
       </label>
       {/* 셸 인자(#1213) — 한 줄에 하나, 새 탭부터 */}
       <label className="block space-y-1.5">
-        <span className="text-sm font-medium text-zinc-700 dark:text-zinc-300">{t("settings.terminalShellArgs")}</span>
+        <span className="text-sm font-medium text-zinc-700 dark:text-zinc-300">{t("settings.terminalShellArgs")}<Changed name="settings.terminalShellArgs" /></span>
         <textarea rows={2} value={tShellArgs} onChange={(e) => setSetting(TKEYS.shellArgs, e.target.value)} placeholder="-l" spellCheck={false}
           className="w-full resize-y rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-1.5 font-mono text-[13px] text-zinc-900 outline-none focus:border-zinc-400 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-50" />
         <p className="text-xs text-zinc-400 dark:text-zinc-500">{t("settings.terminalShellArgsHint")}</p>
       </label>
       {/* 폰트 패밀리 */}
       <label className="block space-y-1.5">
-        <span className="text-sm font-medium text-zinc-700 dark:text-zinc-300">{t("settings.terminalFontFamily")}</span>
+        <span className="text-sm font-medium text-zinc-700 dark:text-zinc-300">{t("settings.terminalFontFamily")}<Changed name="settings.terminalFontFamily" /></span>
         <input type="text" value={tFontFamily} onChange={(e) => setSetting(TKEYS.fontFamily, e.target.value)}
           placeholder={TERMINAL_DEFAULTS.fontFamily} list="mustard-terminal-fonts" spellCheck={false}
           onFocus={() => { if (!fontList.length) void listMonospaceFonts().then(setFontList); }}
@@ -76,14 +77,14 @@ export default function TerminalSection() {
       </label>
       {/* 행간 */}
       <div className="flex items-center justify-between gap-3">
-        <span className="text-sm font-medium text-zinc-700 dark:text-zinc-300">{t("settings.terminalLineHeight")}</span>
+        <span className="text-sm font-medium text-zinc-700 dark:text-zinc-300">{t("settings.terminalLineHeight")}<Changed name="settings.terminalLineHeight" /></span>
         <input type="number" min={0.8} max={2} step={0.1} value={tLineHeight}
           onChange={(e) => setSetting(TKEYS.lineHeight, Math.min(2, Math.max(0.8, Number(e.target.value) || TERMINAL_DEFAULTS.lineHeight)))}
           className="w-24 rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-1.5 text-sm text-zinc-900 outline-none focus:border-zinc-400 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-50" />
       </div>
       {/* 커서 스타일 */}
       <div className="space-y-1.5">
-        <span className="text-sm font-medium text-zinc-700 dark:text-zinc-300">{t("settings.terminalCursorStyle")}</span>
+        <span className="text-sm font-medium text-zinc-700 dark:text-zinc-300">{t("settings.terminalCursorStyle")}<Changed name="settings.terminalCursorStyle" /></span>
         <div className="inline-flex w-full rounded-xl border border-zinc-200 bg-zinc-100 p-0.5 dark:border-zinc-700 dark:bg-zinc-900">
           {(["bar", "block", "underline"] as const).map((cs) => (
             <button key={cs} type="button" onClick={() => setSetting(TKEYS.cursorStyle, cs)}
@@ -95,7 +96,7 @@ export default function TerminalSection() {
       </div>
       {/* 링크 열기(#1193) — ⌘/Ctrl+클릭한 웹 주소를 어디서 열지 */}
       <div className="space-y-1.5">
-        <span className="text-sm font-medium text-zinc-700 dark:text-zinc-300">{t("settings.terminalLinkTarget")}</span>
+        <span className="text-sm font-medium text-zinc-700 dark:text-zinc-300">{t("settings.terminalLinkTarget")}<Changed name="settings.terminalLinkTarget" /></span>
         <div className="inline-flex w-full rounded-xl border border-zinc-200 bg-zinc-100 p-0.5 dark:border-zinc-700 dark:bg-zinc-900">
           {(["app", "external"] as const).map((lt) => (
             <button key={lt} type="button" onClick={() => setSetting(TKEYS.linkTarget, lt)}
@@ -108,7 +109,7 @@ export default function TerminalSection() {
       </div>
       {/* #1224 링크 클릭 동작 — 바로 열기/메뉴/열지 않음 */}
       <div className="space-y-1.5">
-        <span className="text-sm font-medium text-zinc-700 dark:text-zinc-300">{t("settings.terminalLinkClick")}</span>
+        <span className="text-sm font-medium text-zinc-700 dark:text-zinc-300">{t("settings.terminalLinkClick")}<Changed name="settings.terminalLinkClick" /></span>
         <div className="inline-flex w-full rounded-xl border border-zinc-200 bg-zinc-100 p-0.5 dark:border-zinc-700 dark:bg-zinc-900">
           {(["open", "menu", "off"] as const).map((lc) => (
             <button key={lc} type="button" onClick={() => setSetting(TKEYS.linkClick, lc)}
@@ -130,7 +131,7 @@ export default function TerminalSection() {
         { key: TKEYS.images, on: tImages, label: t("settings.terminalImages") }, // #1196
       ]).map((row) => (
         <div key={row.key} className="flex items-center justify-between gap-3">
-          <span className="text-sm font-medium text-zinc-700 dark:text-zinc-300">{row.label}</span>
+          <span className="text-sm font-medium text-zinc-700 dark:text-zinc-300">{row.label}<Changed name={row.key} /></span>
           <Switch on={row.on} label={row.label} onChange={() => setSetting(row.key, !row.on)} />
         </div>
       ))}
@@ -140,7 +141,7 @@ export default function TerminalSection() {
       <div className="space-y-1.5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0">
-            <span className="text-sm font-medium text-zinc-700 dark:text-zinc-300">{t("settings.terminalScrollback")}</span>
+            <span className="text-sm font-medium text-zinc-700 dark:text-zinc-300">{t("settings.terminalScrollback")}<Changed name="settings.terminalScrollback" /></span>
             <p className="text-xs text-zinc-400 dark:text-zinc-500">{t("settings.terminalScrollbackHint")}</p>
           </div>
           <div className="inline-flex shrink-0 rounded-xl border border-zinc-200 bg-zinc-100 p-0.5 dark:border-zinc-700 dark:bg-zinc-900" role="radiogroup" aria-label={t("settings.terminalScrollback")}>
@@ -163,7 +164,7 @@ export default function TerminalSection() {
       {/* 스크롤 속도(#941·#1212) — 줄마다 − 값 + 로 한 단계씩 + 전체 기본값 */}
       <div className="space-y-2">
         <div className="flex items-center justify-between gap-3">
-          <span className="min-w-0"><span className="block text-sm font-medium text-zinc-700 dark:text-zinc-300">{t("settings.terminalScrollSpeed")}</span><span className="block text-xs text-zinc-400 dark:text-zinc-500">{t("settings.scrollSpeedDesc")}</span></span>
+          <span className="min-w-0"><span className="block text-sm font-medium text-zinc-700 dark:text-zinc-300">{t("settings.terminalScrollSpeed")}<Changed name="settings.terminalScrollSpeed" /></span><span className="block text-xs text-zinc-400 dark:text-zinc-500">{t("settings.scrollSpeedDesc")}</span></span>
           <button type="button" onClick={() => { setSetting(TKEYS.scrollSensitivity, TERMINAL_DEFAULTS.scrollSensitivity); setSetting(TKEYS.fastScrollSensitivity, TERMINAL_DEFAULTS.fastScrollSensitivity); setSetting(TKEYS.tuiScrollSensitivity, TERMINAL_DEFAULTS.tuiScrollSensitivity); }}
             className="inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-xs text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-700 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"><IconRotate size={12} stroke={2} aria-hidden />{t("settings.scrollSpeedReset")}</button>
         </div>

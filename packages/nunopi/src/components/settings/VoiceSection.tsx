@@ -53,23 +53,23 @@ export default function VoiceSection() {
   return (
     <section id="set-voice" className="scroll-mt-4 space-y-4 rounded-2xl border border-zinc-200 p-4 dark:border-zinc-800">
       <p className="text-sm text-zinc-600 dark:text-zinc-400">{t("voice.desc")}</p>
-      <SettingRow title={t("voice.enabled")} desc={t("voice.enabledDesc")}>
+      <SettingRow name="voice.enabled" title={t("voice.enabled")} desc={t("voice.enabledDesc")}>
         <Switch on={enabled} label={t("voice.enabled")} onChange={(v) => setSetting(VOICEKEYS.enabled, v)} />
       </SettingRow>
       <SettingRow title={t("voice.shortcut")} desc={t("voice.shortcutDesc")}>
         <kbd className="rounded-md border border-zinc-200 bg-zinc-50 px-2 py-0.5 font-mono text-xs text-zinc-700 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200">{hint || "—"}</kbd>
       </SettingRow>
-      <SettingRow title={t("voice.mode")} desc={t(`voice.modeDesc.${mode}`)}>
+      <SettingRow name="voice.mode" title={t("voice.mode")} desc={t(`voice.modeDesc.${mode}`)}>
         <Segmented options={["auto", "hold", "toggle"] as const} value={mode} label={t("voice.mode")} render={(o) => t(`voice.mode.${o}`)} onChange={(o) => setSetting(VOICEKEYS.mode, o)} />
       </SettingRow>
-      <SettingRow title={t("voice.language")} desc={t("voice.languageDesc")}>
+      <SettingRow name="voice.language" title={t("voice.language")} desc={t("voice.languageDesc")}>
         <select value={langSet} onChange={(e) => setSetting(VOICEKEYS.language, e.target.value)}
           className="rounded-lg border border-zinc-200 bg-white px-2 py-1.5 text-sm text-zinc-800 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100">
           <option value="">{t("voice.langApp")}</option>
           {LANGS.map((l) => <option key={l} value={l}>{t(`voice.lang.${l}`)}</option>)}
         </select>
       </SettingRow>
-      <SettingRow title={t("voice.engine")} desc={t(engine === "local" ? "voice.engineLocalDesc" : "voice.engineSystemDesc")}>
+      <SettingRow name="voice.engine" title={t("voice.engine")} desc={t(engine === "local" ? "voice.engineLocalDesc" : "voice.engineSystemDesc")}>
         <Segmented options={["system", "local"] as const} value={engine} label={t("voice.engine")} render={(o) => t(`voice.engine.${o}`)}
           onChange={(o) => { setSetting(VOICEKEYS.engine, o); if (o === "local" && !info?.models.some((m) => m.installed && m.id === modelId)) { const first = info?.models.find((m) => m.installed); if (first) setSetting(VOICEKEYS.modelId, first.id); } }} />
       </SettingRow>
@@ -113,7 +113,7 @@ export default function VoiceSection() {
       </div>
       {err && <p className="text-xs text-red-600 dark:text-red-400">{err}</p>}
       <p className="text-[11px] text-zinc-400 dark:text-zinc-500">{t("voice.qualityNote")}</p>
-      <SettingRow title={t("voice.microphone")} desc={t("voice.microphoneDesc")}>
+      <SettingRow name="voice.microphone" title={t("voice.microphone")} desc={t("voice.microphoneDesc")}>
         <select value={device} onChange={(e) => setSetting(VOICEKEYS.device, e.target.value)}
           className="max-w-[240px] rounded-lg border border-zinc-200 bg-white px-2 py-1.5 text-sm text-zinc-800 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100">
           <option value="">{t("voice.micDefault")}</option>

@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react";
 import { IconChevronDown } from "@tabler/icons-react";
 import { useSetting, setSetting, ARCHKEYS, ARCH_DEFAULTS, ARCH_DEPTHS, archDepthsOf, archDefaultOf, useT } from "@mustard/core";
+import Changed from "./Changed";
 import type { ModeProviders } from "../../lib/modeProviders";
 import { Switch } from "./settingsControls";
 import AiPick from "./AiPick";
@@ -33,13 +34,13 @@ export default function ArchSection({ modeProviders }: { modeProviders: ModeProv
   return (
     <section id="set-arch" className="scroll-mt-4 space-y-4 rounded-2xl border border-zinc-200 p-4 dark:border-zinc-800">
       <div>
-        <span className="text-sm font-medium text-zinc-700 dark:text-zinc-300">{t("settings.archAi")}</span>
+        <span className="text-sm font-medium text-zinc-700 dark:text-zinc-300">{t("settings.archAi")}<Changed name="settings.archAi" /></span>
         <p className="text-xs text-zinc-400 dark:text-zinc-500">{t("settings.archAiDesc")}</p>
         <AiPick label={t("settings.archAi")} pKey={ARCHKEYS.provider} mKey={ARCHKEYS.model} modeProviders={modeProviders} />
       </div>
       <div className="flex items-center justify-between gap-3 border-t border-zinc-100 pt-4 dark:border-zinc-800">
         <div className="min-w-0">
-          <span className="text-sm font-medium text-zinc-700 dark:text-zinc-300">{t("settings.archDepths")}</span>
+          <span className="text-sm font-medium text-zinc-700 dark:text-zinc-300">{t("settings.archDepths")}<Changed name="settings.archDepths" /></span>
           <p className="text-xs text-zinc-400 dark:text-zinc-500">{t("settings.archDepthsDesc")}</p>
         </div>
         <div className="flex shrink-0 items-center gap-3">
@@ -53,7 +54,7 @@ export default function ArchSection({ modeProviders }: { modeProviders: ModeProv
       </div>
       <div className="flex items-center justify-between gap-3 border-t border-zinc-100 pt-4 dark:border-zinc-800">
         <div className="min-w-0">
-          <span className="text-sm font-medium text-zinc-700 dark:text-zinc-300">{t("settings.archDefaultDepth")}</span>
+          <span className="text-sm font-medium text-zinc-700 dark:text-zinc-300">{t("settings.archDefaultDepth")}<Changed name="settings.archDefaultDepth" /></span>
           <p className="text-xs text-zinc-400 dark:text-zinc-500">{t("settings.archDefaultDepthDesc")}</p>
         </div>
         <div className="relative w-40 shrink-0">
@@ -66,7 +67,7 @@ export default function ArchSection({ modeProviders }: { modeProviders: ModeProv
       </div>
       <div className="flex items-center justify-between gap-3 border-t border-zinc-100 pt-4 dark:border-zinc-800">
         <div className="min-w-0">
-          <span className="text-sm font-medium text-zinc-700 dark:text-zinc-300">{t("settings.archTourOpenCode")}</span>
+          <span className="text-sm font-medium text-zinc-700 dark:text-zinc-300">{t("settings.archTourOpenCode")}<Changed name="settings.archTourOpenCode" /></span>
           <p className="text-xs text-zinc-400 dark:text-zinc-500">{t("settings.archTourOpenCodeDesc")}</p>
         </div>
         <Switch on={archTourCode} label={t("settings.archTourOpenCode")} onChange={() => setSetting(ARCHKEYS.tourOpenCode, !archTourCode)} />

@@ -2,6 +2,7 @@
 // 설정 > 캐치업(#1049·#1062) — 카테고리별 [표시][분석]. 표시 끔 = 창에서 숨김(분석된 것도), 분석 끔 = 새로 분석 안 함. Diff 분석은 Git 자동 설명과 같은 키.
 import { IconX } from "@tabler/icons-react";
 import { useSetting, setSetting, GKEYS, GIT_DEFAULTS, CUKEYS, CATCHUP_DEFAULTS, useT } from "@mustard/core";
+import Changed from "./Changed";
 import type { ModeProviders } from "../../lib/modeProviders";
 import { Switch } from "./settingsControls";
 import AiPick from "./AiPick";
@@ -13,6 +14,8 @@ const AI_KEYS: Record<string, [string, string]> = {
   session: [CUKEYS.sessionsProvider, CUKEYS.sessionsModel],
   chat: [CUKEYS.chatProvider, CUKEYS.chatModel], // #1081 질문 화면
 };
+
+const ROW_NAME: Record<string, string> = { explain: "settings.catchupExplain", diff: "settings.catchupDiff", session: "settings.catchupSessions", chat: "settings.catchupChat" };
 
 export default function CatchupSection({ modeProviders }: { modeProviders: ModeProviders }) {
   const t = useT();
@@ -31,7 +34,7 @@ export default function CatchupSection({ modeProviders }: { modeProviders: ModeP
       {/* 캐치업 전체 — 끄면 패널·분석 전부 중지, 아래 카테고리는 꺼진 채 잠김(값은 보존 → 다시 켜면 그대로) */}
       <div className="flex items-center justify-between gap-3 border-b border-zinc-200 pb-4 dark:border-zinc-800">
         <div className="min-w-0">
-          <span className="text-sm font-medium text-zinc-700 dark:text-zinc-300">{t("settings.catchupEnabled")}</span>
+          <span className="text-sm font-medium text-zinc-700 dark:text-zinc-300">{t("settings.catchupEnabled")}<Changed name="settings.catchupEnabled" /></span>
           <p className="text-xs text-zinc-400 dark:text-zinc-500">{t("settings.catchupEnabledDesc")}</p>
         </div>
         <Switch on={cuOn} label={t("settings.catchupEnabled")} onChange={() => setSetting(CUKEYS.enabled, !cuOn)} />
@@ -46,7 +49,7 @@ export default function CatchupSection({ modeProviders }: { modeProviders: ModeP
       ] as { id: string; label: string; desc: string; show?: [string, boolean]; analyze?: [string, boolean]; toggles?: [string, string, [string, boolean]][] }[]).map((row) => (
         <div key={row.id} className={`flex items-center justify-between gap-3 ${cuOn ? "" : "opacity-50"}`}>
           <div className="min-w-0">
-            <span className="text-sm font-medium text-zinc-700 dark:text-zinc-300">{row.label}</span>
+            <span className="text-sm font-medium text-zinc-700 dark:text-zinc-300">{row.label}<Changed name={ROW_NAME[row.id]} /></span>
             <p className="text-xs text-zinc-400 dark:text-zinc-500">{row.desc}</p>
             {/* 카테고리별 AI(#1062) — 용어는 해설·명령어 응답에서 모아서 따로 없음 */}
             {AI_KEYS[row.id] && <AiPick label={row.label} pKey={AI_KEYS[row.id][0]} mKey={AI_KEYS[row.id][1]} modeProviders={modeProviders} disabled={!cuOn} />}
@@ -64,7 +67,7 @@ export default function CatchupSection({ modeProviders }: { modeProviders: ModeP
       {/* #1359 해설 용어 — 초보면 커밋·PR 같은 기본 말도 풀이, 아는 용어는 해설에 다시 안 나옴 */}
       <div className={`flex items-center justify-between gap-3 border-t border-zinc-200 pt-4 dark:border-zinc-800 ${cuOn ? "" : "opacity-50"}`}>
         <div className="min-w-0">
-          <span className="text-sm font-medium text-zinc-700 dark:text-zinc-300">{t("settings.catchupBeginner")}</span>
+          <span className="text-sm font-medium text-zinc-700 dark:text-zinc-300">{t("settings.catchupBeginner")}<Changed name="settings.catchupBeginner" /></span>
           <p className="text-xs text-zinc-400 dark:text-zinc-500">{t("settings.catchupBeginnerDesc")}</p>
         </div>
         <Switch on={cuOn && cu.beginner} label={t("settings.catchupBeginner")} disabled={!cuOn} dim={false} onChange={() => setSetting(CUKEYS.beginner, !cu.beginner)} />

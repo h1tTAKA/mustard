@@ -2,6 +2,7 @@
 // 설정 공용 조작 — 한 단계씩 − 값 + (스크롤 속도 #1212와 같은 모양), 알약형 단일 선택(스크롤백 프리셋과 같은 모양).
 import type { ReactNode } from "react";
 import { IconMinus, IconPlus } from "@tabler/icons-react";
+import Changed from "./Changed";
 
 export function Stepper({ value, min, max, step, label, format, onChange }: { value: number; min: number; max: number; step: number; label: string; format: (v: number) => string; onChange: (v: number) => void }) {
   // 단계에 맞는 값이면 한 단계, 안 맞는 값(옛 저장값)이면 그 방향의 가장 가까운 단계로(#1214 리뷰). 소수 단계 오차는 반올림으로 정리
@@ -42,11 +43,11 @@ export function Switch({ on, label, disabled, dim = true, onChange }: { on: bool
   );
 }
 
-// 이름·설명 왼쪽, 조작 오른쪽 한 줄
-export function SettingRow({ title, desc, children }: { title: string; desc?: string; children: ReactNode }) {
+// 이름·설명 왼쪽, 조작 오른쪽 한 줄. name = 바꿈 표시용 설정 이름
+export function SettingRow({ name, title, desc, children }: { name?: string; title: string; desc?: string; children: ReactNode }) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <span className="min-w-0"><span className="block text-sm font-medium text-zinc-700 dark:text-zinc-300">{title}</span>{desc && <span className="block text-xs text-zinc-400 dark:text-zinc-500">{desc}</span>}</span>
+      <span className="min-w-0"><span className="block text-sm font-medium text-zinc-700 dark:text-zinc-300">{title}{name && <Changed name={name} />}</span>{desc && <span className="block text-xs text-zinc-400 dark:text-zinc-500">{desc}</span>}</span>
       {children}
     </div>
   );

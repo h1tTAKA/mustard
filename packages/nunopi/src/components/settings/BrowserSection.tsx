@@ -2,6 +2,7 @@
 // 설정 > 브라우저(#1209) — 인앱 브라우저 옵션. 로그인(쿠키)은 레포끼리 공유(유저 결정).
 import { useState, type ReactNode } from "react";
 import { useT, useSetting, setSetting, useConfirm, useToast, BROWSER_KEYS, BROWSER_DEFAULTS, TKEYS, TERMINAL_DEFAULTS, normalizeBrowserUrl } from "@mustard/core";
+import Changed from "./Changed";
 import { Switch } from "./settingsControls";
 
 const ZOOMS = [25, 33, 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300, 400, 500];
@@ -23,9 +24,9 @@ export default function BrowserSection() {
   // 주소로 못 알아들으면 저장 안 하고 알림(빈 값 = 빈 탭은 허용) — 조용히 빈 탭이 뜨지 않게(리뷰)
   const okHome = (h: string) => !h || normalizeBrowserUrl(h) !== null; // 실제로 새 탭이 쓰는 판정과 같은 함수(리뷰)
   const saveHome = () => { if (home === null) return; const h = home.trim(); if (!okHome(h)) { toast(t("browser.homeInvalid"), "error"); return; } setSetting(BROWSER_KEYS.homePage, h); setHome(null); };
-  const row = (title: string, desc: string, control: ReactNode) => (
+  const row = (name: string, desc: string, control: ReactNode) => (
     <div className="flex items-center justify-between gap-3">
-      <span className="min-w-0"><span className="block text-sm text-zinc-700 dark:text-zinc-300">{title}</span><span className="block text-xs text-zinc-400 dark:text-zinc-500">{desc}</span></span>
+      <span className="min-w-0"><span className="block text-sm text-zinc-700 dark:text-zinc-300">{t(name)}<Changed name={name} /></span><span className="block text-xs text-zinc-400 dark:text-zinc-500">{desc}</span></span>
       {control}
     </div>
   );
@@ -43,38 +44,38 @@ export default function BrowserSection() {
     <section id="set-browser" className="scroll-mt-4 space-y-4 rounded-2xl border border-zinc-200 p-4 dark:border-zinc-800">
       <div className="flex items-center justify-between gap-3">
         <span className="min-w-0">
-          <span className="block text-sm text-zinc-700 dark:text-zinc-300">{t("browser.agentControl")}</span>
+          <span className="block text-sm text-zinc-700 dark:text-zinc-300">{t("browser.agentControl")}<Changed name="browser.agentControl" /></span>
           <span className="block text-xs text-zinc-400 dark:text-zinc-500">{t("browser.agentControlDesc")}</span>
         </span>
         <Switch on={agent} label={t("browser.agentControl")} onChange={() => setSetting(BROWSER_KEYS.agentControl, !agent)} />
       </div>
-      {row(t("browser.homePage"), t("browser.homePageDesc"), (
+      {row("browser.homePage", t("browser.homePageDesc"), (
         <span className="flex shrink-0 items-center gap-1.5">
           <input type="text" value={home ?? savedHome} onChange={(e) => setHome(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") saveHome(); }} placeholder="https://localhost:3000" spellCheck={false}
             className="w-52 rounded-lg border border-zinc-200 bg-zinc-50 px-2 py-1 font-mono text-[12px] text-zinc-900 outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-50" />
           <button type="button" onClick={saveHome} disabled={home === null} className="rounded-lg border border-zinc-200 px-2.5 py-1 text-xs font-medium text-zinc-700 transition hover:bg-zinc-100 disabled:opacity-40 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800">{t("browser.save")}</button>
         </span>
       ))}
-      {row(t("settings.terminalLinkTarget"), t("browser.linkTargetDesc"), (
+      {row("settings.terminalLinkTarget", t("browser.linkTargetDesc"), (
         <div className={segWrap} role="radiogroup" aria-label={t("settings.terminalLinkTarget")}>
           {(["app", "external"] as const).map((v) => <button key={v} type="button" role="radio" aria-checked={linkTarget === v} onClick={() => setSetting(TKEYS.linkTarget, v)} className={seg(linkTarget === v)}>{t(`settings.terminalLink.${v}`)}</button>)}
         </div>
       ))}
       <div className="flex items-center justify-between gap-3">
         <span className="min-w-0">
-          <span className="block text-sm text-zinc-700 dark:text-zinc-300">{t("browser.linkBackground")}</span>
+          <span className="block text-sm text-zinc-700 dark:text-zinc-300">{t("browser.linkBackground")}<Changed name="browser.linkBackground" /></span>
           <span className="block text-xs text-zinc-400 dark:text-zinc-500">{t("browser.linkBackgroundDesc")}</span>
         </span>
         <Switch on={linkBg} label={t("browser.linkBackground")} onChange={() => setSetting(BROWSER_KEYS.linkBackground, !linkBg)} />
       </div>
-      {row(t("browser.userAgent"), t("browser.userAgentDesc"), (
+      {row("browser.userAgent", t("browser.userAgentDesc"), (
         <div className={segWrap} role="radiogroup" aria-label={t("browser.userAgent")}>
           {(["clean", "default"] as const).map((v) => <button key={v} type="button" role="radio" aria-checked={ua === v} onClick={() => setSetting(BROWSER_KEYS.userAgent, v)} className={seg(ua === v)}>{t(`browser.userAgent.${v}`)}</button>)}
         </div>
       ))}
       <label className="flex items-center justify-between gap-3">
         <span className="min-w-0">
-          <span className="block text-sm text-zinc-700 dark:text-zinc-300">{t("browser.searchEngine")}</span>
+          <span className="block text-sm text-zinc-700 dark:text-zinc-300">{t("browser.searchEngine")}<Changed name="browser.searchEngine" /></span>
           <span className="block text-xs text-zinc-400 dark:text-zinc-500">{t("browser.searchEngineDesc")}</span>
         </span>
         <select value={engine} onChange={(e) => setSetting(BROWSER_KEYS.searchEngine, e.target.value)} className={select}>
@@ -83,7 +84,7 @@ export default function BrowserSection() {
       </label>
       <label className="flex items-center justify-between gap-3">
         <span className="min-w-0">
-          <span className="block text-sm text-zinc-700 dark:text-zinc-300">{t("browser.defaultZoom")}</span>
+          <span className="block text-sm text-zinc-700 dark:text-zinc-300">{t("browser.defaultZoom")}<Changed name="browser.defaultZoom" /></span>
           <span className="block text-xs text-zinc-400 dark:text-zinc-500">{t("browser.defaultZoomDesc")}</span>
         </span>
         <select value={zoom} onChange={(e) => setSetting(BROWSER_KEYS.defaultZoom, Number(e.target.value))} className={select}>

@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { IconBrandGithub, IconLoader2, IconBrandGitlab, IconBrandBitbucket, IconBrandAzure } from "@tabler/icons-react";
 import { GKEYS, useT, useToast } from "@mustard/core";
+import Changed from "./Changed";
 import type { ModeProviders } from "../../lib/modeProviders";
 import TrackerCards from "./TrackerCards";
 import AiPick from "./AiPick";
@@ -126,7 +127,7 @@ export default function IntegrationsSection({ modeProviders }: { modeProviders: 
         </div>
         {/* #1127 PR 에이전트 리뷰 AI·모델(Files changed의 에이전트 리뷰) */}
         <div className="border-t border-zinc-100 pt-3 dark:border-zinc-800">
-          <span className="text-sm font-medium text-zinc-700 dark:text-zinc-300">{t("settings.prReviewAi")}</span>
+          <span className="text-sm font-medium text-zinc-700 dark:text-zinc-300">{t("settings.prReviewAi")}<Changed name="settings.prReviewAi" /></span>
           <p className="text-xs text-zinc-400 dark:text-zinc-500">{t("settings.prReviewAiDesc")}</p>
           <AiPick label={t("settings.prReviewAi")} pKey={GKEYS.prReviewProvider} mKey={GKEYS.prReviewModel} modeProviders={modeProviders} />
         </div>

@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { IconLoader2, IconExternalLink } from "@tabler/icons-react";
 import { useT, useSetting, setSetting, UPDATE_KEYS } from "@mustard/core";
+import Changed from "./Changed";
 import { Switch } from "./settingsControls";
 
 type Result = { ok: boolean; current: string; latest?: string | null; newer?: boolean; url?: string | null };
@@ -39,7 +40,7 @@ export default function UpdateSection() {
       )}
       <div className="flex items-center justify-between gap-3">
         <span className="min-w-0">
-          <span className="block text-sm text-zinc-700 dark:text-zinc-300">{t("update.auto")}</span>
+          <span className="block text-sm text-zinc-700 dark:text-zinc-300">{t("update.auto")}<Changed name="update.auto" /></span>
           <span className="block text-xs text-zinc-400 dark:text-zinc-500">{t("update.autoDesc")}</span>
         </span>
         <Switch on={auto} label={t("update.auto")} onChange={() => setSetting(UPDATE_KEYS.auto, !auto)} />

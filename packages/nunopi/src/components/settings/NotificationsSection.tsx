@@ -1,6 +1,7 @@
 "use client";
 // 설정 > 알림(#928)
 import { useSetting, setSetting, notifSound, NKEYS, NOTIF_DEFAULTS, useT, useToast } from "@mustard/core";
+import Changed from "./Changed";
 import { Switch } from "./settingsControls";
 import NotifySoundRow from "./NotifySoundRow";
 
@@ -33,7 +34,7 @@ export default function NotificationsSection() {
       ]).map((row) => (
         <div key={row.key} className="flex items-center justify-between gap-3">
           <div className="min-w-0">
-            <span className="text-sm font-medium text-zinc-700 dark:text-zinc-300">{row.label}</span>
+            <span className="text-sm font-medium text-zinc-700 dark:text-zinc-300">{row.label}<Changed name={row.key} /></span>
             <p className="text-xs text-zinc-400 dark:text-zinc-500">{row.desc}</p>
           </div>
           <Switch on={row.on} label={row.label} onChange={() => setSetting(row.key, !row.on)} />

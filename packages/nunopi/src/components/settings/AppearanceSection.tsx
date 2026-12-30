@@ -2,6 +2,7 @@
 // 설정 > 화면 — 테마·화면 크기(줌)·글꼴. 고르면 저장하고 바로 적용.
 import { IconChevronDown } from "@tabler/icons-react";
 import { useSetting, setSetting, APKEYS, APPEARANCE_DEFAULTS, type UiFontPref, applyUiZoom, applyUiFont, useT, THEMES, type ThemeId } from "@mustard/core";
+import Changed from "./Changed";
 
 // 테마 미리보기 스와치(배경/도트) — 피커 버튼용. 실제 색은 globals.css [data-theme] 블록서 온다.
 const THEME_SWATCH: Record<ThemeId, { bg: string; dot: string }> = {
@@ -70,7 +71,7 @@ export default function AppearanceSection({ theme, onThemeChange }: { theme: The
       </div>
       {/* UI 줌(#937) */}
       <div className="space-y-1.5">
-        <span className="text-sm font-medium text-zinc-700 dark:text-zinc-300">{t("settings.uiZoom")}</span>
+        <span className="text-sm font-medium text-zinc-700 dark:text-zinc-300">{t("settings.uiZoom")}<Changed name="settings.uiZoom" /></span>
         <div className="flex items-center gap-2">
           <button type="button" onClick={() => setZoom(apZoom - 0.1)} aria-label={t("settings.uiZoomOut")}
             className="flex h-8 w-8 items-center justify-center rounded-lg border border-zinc-200 text-zinc-600 transition hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800">−</button>
@@ -84,7 +85,7 @@ export default function AppearanceSection({ theme, onThemeChange }: { theme: The
       </div>
       {/* UI 폰트(#937) */}
       <div className="space-y-1.5">
-        <span className="text-sm font-medium text-zinc-700 dark:text-zinc-300">{t("settings.uiFont")}</span>
+        <span className="text-sm font-medium text-zinc-700 dark:text-zinc-300">{t("settings.uiFont")}<Changed name="settings.uiFont" /></span>
         <div className="relative">
           <select value={apFont} onChange={(e) => setFont(e.target.value as UiFontPref)}
             className="w-full appearance-none rounded-lg border border-zinc-200 bg-transparent px-3 py-1.5 pr-9 text-sm text-zinc-700 dark:border-zinc-700 dark:text-zinc-200">

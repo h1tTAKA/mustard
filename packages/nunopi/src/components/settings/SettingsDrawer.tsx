@@ -1,8 +1,8 @@
 "use client";
 // 설정 화면의 틀 — 왼쪽 메뉴·검색·이동. 칸마다의 내용은 *Section.tsx(#1507).
 import { Fragment, useState, useEffect, useRef, type ReactNode } from "react";
-import { IconMessageCircle, IconMicrophone, IconLayoutKanban, IconKeyboard, IconCode, IconWorld, IconRefresh, IconArrowLeft, IconPalette, IconLanguage, IconRobot, IconSparkles, IconTerminal2, IconBell, IconShieldHalf, IconFolder, IconGitBranch, IconPlug, IconActivity, IconDeviceDesktop, IconBolt, IconSearch, IconX, IconSitemap } from "@tabler/icons-react";
-import { type AgentProviderKind, type AnalyzeMode, type ProviderSettings, useT, OPEN_SETTINGS_EVENT, type ThemeId } from "@mustard/core";
+import { IconMessageCircle, IconMicrophone, IconLayoutKanban, IconKeyboard, IconCode, IconWorld, IconRefresh, IconArrowLeft, IconAdjustments, IconPalette, IconLanguage, IconRobot, IconSparkles, IconTerminal2, IconBell, IconShieldHalf, IconFolder, IconGitBranch, IconPlug, IconActivity, IconDeviceDesktop, IconBolt, IconSearch, IconX, IconSitemap } from "@tabler/icons-react";
+import { type AgentProviderKind, type AnalyzeMode, type ProviderSettings, useT, useAllSettings, OPEN_SETTINGS_EVENT, type ThemeId } from "@mustard/core";
 import type { LearnProviderMode, ModeModels, ModeProviders } from "../../lib/modeProviders";
 import { XIcon } from "../learning/icons";
 import { searchSettings } from "./settingsSearchIndex";
@@ -29,6 +29,7 @@ import ArchSection from "./ArchSection";
 import IntegrationsSection from "./IntegrationsSection";
 import LearningSection from "./LearningSection";
 import ExclusionSection from "./ExclusionSection";
+import ChangedSection, { changedSettings } from "./ChangedSection";
 
 interface SettingsDrawerProps {
   isOpen: boolean;
@@ -83,7 +84,7 @@ export default function SettingsDrawer({
   workspaceSettings = true,
   agentLogo,
 }: SettingsDrawerProps) {
-  const t = useT();
+  const t = useT(), all = useAllSettings();
   const [activeSection, setActiveSection] = useState("set-appearance"); // 좌측 선택 = 우측 그 섹션만 렌더(#925). 훅은 early-return 위에.
   useEffect(() => { // #1359 openSettings(섹션) — 그 섹션으로 이동
     const on = (e: Event) => { const id = (e as CustomEvent<string>).detail; if (typeof id === "string" && id) setActiveSection(id); };
@@ -177,6 +178,7 @@ export default function SettingsDrawer({
   // #1195 검색 결과 — 섹션 이름은 SECTIONS에서, 안 보이는 섹션은 뺌. 결과는 싸서 매 렌더 계산(이 아래는 훅을 못 씀).
   const hits = q.trim() ? searchSettings(q, (k) => t(k), (id) => SECTIONS.find((x) => x.id === id)?.label ?? id, (id) => !!SECTIONS.find((x) => x.id === id)?.show) : [];
   const openHit = (h: { section: string; label: string }) => { setActiveSection(h.section); setJump((p) => ({ label: h.label, n: (p?.n ?? 0) + 1 })); };
+  const changed = changedSettings(all, (id) => !!SECTIONS.find((x) => x.id === id)?.show).length; // #1507
   void variant;
   return (
     <div className="fixed inset-0 z-[90] flex bg-white text-zinc-900 dark:bg-[var(--ink)] dark:text-zinc-100">
@@ -229,7 +231,16 @@ export default function SettingsDrawer({
               })}
             </div>
           )
-        ) : SECTIONS.filter((s) => s.show).map((s, i, arr) => {
+        ) : <>
+        {/* #1507 바꾼 것만 모아 보기 — 있을 때만(보고 있는 중에는 0이 돼도 남김) */}
+        {(changed > 0 || activeSection === "set-changed") && (
+          <button type="button" aria-current={activeSection === "set-changed"} onClick={() => setActiveSection("set-changed")}
+            className={`mb-1 flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] font-medium transition ${activeSection === "set-changed" ? "bg-zinc-100 text-zinc-900 dark:bg-zinc-800 dark:text-zinc-50" : "text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-zinc-50"}`}>
+            <IconAdjustments size={16} stroke={1.75} className={`shrink-0 ${activeSection === "set-changed" ? "text-mustard-500" : "text-zinc-400 dark:text-zinc-500"}`} aria-hidden /> <span className="min-w-0 flex-1 truncate">{t("settings.changed")}</span>
+            <span className="shrink-0 font-mono text-[11px] tabular-nums text-zinc-400 dark:text-zinc-500">{changed}</span>
+          </button>
+        )}
+        {SECTIONS.filter((s) => s.show).map((s, i, arr) => {
           const on = activeSection === s.id;
           const header = i === 0 || arr[i - 1].group !== s.group;
           return (
@@ -243,7 +254,7 @@ export default function SettingsDrawer({
             </button>
             </Fragment>
           );
-        })}
+        })}</>}
       </nav>
       {/* 우측 내용 */}
       <div className="flex min-w-0 flex-1 flex-col">
@@ -266,8 +277,9 @@ export default function SettingsDrawer({
         <div className="mx-auto w-full max-w-3xl space-y-4">
           {/* 섹션 제목(#983) — 카드 밖 페이지 제목. 카드 안 중복 h3는 제거(하위 카드 제목은 유지). */}
           <h2 className="pb-1 text-xl font-semibold text-zinc-900 dark:text-zinc-50">
-            {SECTIONS.find((s) => s.id === activeSection)?.label}
+            {activeSection === "set-changed" ? t("settings.changed") : SECTIONS.find((s) => s.id === activeSection)?.label}
           </h2>
+          {activeSection === "set-changed" && <ChangedSection sections={SECTIONS} onOpen={(section, label) => openHit({ section, label })} />}
           {activeSection === "set-appearance" && <AppearanceSection theme={theme} onThemeChange={onThemeChange} />}
           {activeSection === "set-language" && <LanguageSection />}
           {activeSection === "set-notifications" && <NotificationsSection />}

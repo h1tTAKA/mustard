@@ -1,6 +1,7 @@
 "use client";
 // 설정 > 확인(#929) — 되돌리기 어려운 일을 하기 전에 물을지
 import { useSetting, setSetting, CKEYS, CONFIRM_DEFAULTS, useT } from "@mustard/core";
+import Changed from "./Changed";
 import { Switch } from "./settingsControls";
 
 export default function ConfirmSection() {
@@ -17,7 +18,7 @@ export default function ConfirmSection() {
       ]).map((row) => (
         <div key={row.key} className="flex items-center justify-between gap-3">
           <div className="min-w-0">
-            <span className="text-sm font-medium text-zinc-700 dark:text-zinc-300">{row.label}</span>
+            <span className="text-sm font-medium text-zinc-700 dark:text-zinc-300">{row.label}<Changed name={row.key} /></span>
             <p className="text-xs text-zinc-400 dark:text-zinc-500">{row.desc}</p>
           </div>
           <Switch on={row.on} label={row.label} onChange={() => setSetting(row.key, !row.on)} />

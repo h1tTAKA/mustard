@@ -1,6 +1,7 @@
 "use client";
 // 설정 > 워크스페이스(#939) — 기본 폴더
 import { useSetting, setSetting, WKEYS, WORKSPACE_DEFAULTS, useT } from "@mustard/core";
+import Changed from "./Changed";
 
 export default function WorkspaceSection() {
   const t = useT();
@@ -15,7 +16,7 @@ export default function WorkspaceSection() {
   return (
     <section id="set-workspace" className="scroll-mt-4 space-y-4 rounded-2xl border border-zinc-200 p-4 dark:border-zinc-800">
       <div className="space-y-1.5">
-        <span className="text-sm font-medium text-zinc-700 dark:text-zinc-300">{t("settings.defaultFolder")}</span>
+        <span className="text-sm font-medium text-zinc-700 dark:text-zinc-300">{t("settings.defaultFolder")}<Changed name="settings.defaultFolder" /></span>
         <p className="text-xs text-zinc-400 dark:text-zinc-500">{t("settings.defaultFolderDesc")}</p>
         <div className="flex items-center gap-2">
           <span className="min-w-0 flex-1 truncate rounded-lg border border-zinc-200 px-3 py-1.5 text-[13px] text-zinc-600 dark:border-zinc-700 dark:text-zinc-300" title={wDefaultFolder || undefined}>
