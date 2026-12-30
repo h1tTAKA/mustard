@@ -8,7 +8,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import BotOfferCard from "@/components/bots/BotOfferCard";
 import { IconX, IconChevronRight, IconChevronDown, IconChevronUp, IconShieldQuestion, IconAlertTriangle, IconCopy, IconRefresh, IconPencil, IconCheck, IconSend, IconMessageCircle, IconTerminal2, IconFileText, IconPencilCode, IconWorld, IconTool, IconServer, IconFolder, IconGitBranch, IconArrowForwardUp, IconClockPlay } from "@tabler/icons-react";
 import { Skeleton } from "@/components/bots/botRead";
-import { useT, useToast, Markdown, useSetting, CHATKEYS, CHAT_DEFAULTS } from "@mustard/core";
+import { useT, useToast, Markdown, useSetting, getSetting, CHATKEYS, CHAT_DEFAULTS } from "@mustard/core";
 import type { ChatItem } from "@/lib/chat/chatTimeline";
 import { editDiffOf, type EditDiff } from "@/lib/chat/editDiff";
 import ChatAskCard from "@/components/workspace/ChatAskCard";
@@ -223,6 +223,7 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
   const toBottom = () => { const el = scrollRef.current; if (el) { stick.current = true; el.scrollTo({ top: el.scrollHeight, behavior: "smooth" }); } };
 
   const queueOn = useSetting<boolean>(CHATKEYS.queueWhileBusy, CHAT_DEFAULTS.queueWhileBusy); // 설정 > 채팅
+  const showWhere = useSetting<boolean>(CHATKEYS.showWhere, CHAT_DEFAULTS.showWhere); // #1509
   const scrollOn = useSetting<boolean>(CHATKEYS.scrollOnSend, CHAT_DEFAULTS.scrollOnSend);
   useLayoutEffect(() => { // 그려지자마자 — 등록 전에 실패가 끝나 stash로 새지 않게
     const f = (q: Queued & { n: number }) => { setQueue((all) => putBack(all, q)); setPaused(true); };
@@ -233,7 +234,7 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
     if (scrollOn) stick.current = true;
     setNote("");
     const n = again ?? ++sendSeq; // 되돌아온 글을 다시 보낼 땐 처음 순번 그대로(또 실패해도 순서가 안 뒤집힘, #1509)
-    const r = await post("/api/chat/send", { root, id, text, images: images.map(({ base64, mime }) => ({ base64, mime })) });
+    const r = await post("/api/chat/send", { root, id, text, images: images.map(({ base64, mime }) => ({ base64, mime })), autoContinue: getSetting(CHATKEYS.autoContinue, CHAT_DEFAULTS.autoContinue) });
     if (r?.ok) return;
     setNote(r?.error === "handed-off" ? t("achat.handedOff") : r?.error === "hidden-only" ? t("achat.hiddenOnly") : r?.error ? String(r.error) : t("achat.notSent"));
     // #1505 서버가 받기 전에 막힘(연결 끊김·넘긴 대화) — 글이 어디에도 안 남으므로 대기열 앞쪽에 붙잡아 둠(다시 보내기·고치기는 대기열 버튼으로)
@@ -530,7 +531,7 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
           </div>
         ) : composer}
         {/* 상태 줄 — 기기 · 폴더(워크트리) · 브랜치, 누르면 복사, 좁으면 기기부터 숨김 */}
-        {where && (
+        {where && showWhere && (
           <div className="mt-1 flex h-[22px] min-w-0 items-center gap-3 px-3 text-[11px] text-zinc-500 dark:text-zinc-400">
             {where.host && <button type="button" onClick={() => copy("host", where.host)} title={where.host} className="hidden min-w-0 items-center gap-1 hover:text-zinc-800 sm:flex dark:hover:text-zinc-200"><IconServer size={12} stroke={1.8} className="shrink-0" aria-hidden /><span className="truncate">{copied === "host" ? t("achat.copied") : where.host}</span></button>}
             <button type="button" onClick={() => copy("folder", root)} title={root} className="flex min-w-0 items-center gap-1 hover:text-zinc-800 dark:hover:text-zinc-200"><IconFolder size={12} stroke={1.8} className="shrink-0" aria-hidden /><span className="truncate">{copied === "folder" ? t("achat.copied") : place ?? where.folder}</span><span className="shrink-0 text-zinc-400 dark:text-zinc-500">· {t(where.worktree ? "achat.whereWorktree" : "achat.whereFolder")}</span></button>

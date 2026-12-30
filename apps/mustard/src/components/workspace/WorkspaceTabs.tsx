@@ -357,7 +357,8 @@ const WorkspaceTabs = forwardRef<WorkspaceTabsHandle, WorkspaceTabsProps>(functi
     setTabs(ts);
     setActiveKey(a);
     if (a) setVisited(new Set([a]));
-    try { if (localStorage.getItem(MODE_KEY) === "bots") { setMode("bots"); setBotsSeen(true); } } catch { /* ignore */ }
+    const start = getSetting<string>(WKEYS.startMode, WORKSPACE_DEFAULTS.startMode); // #1509 last = 마지막에 보던 쪽
+    try { if (start === "bots" || (start !== "repo" && localStorage.getItem(MODE_KEY) === "bots")) { setMode("bots"); setBotsSeen(true); } } catch { /* ignore */ }
     /* eslint-enable react-hooks/set-state-in-effect */
   }, []);
 

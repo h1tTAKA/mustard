@@ -4,15 +4,20 @@ import { useSetting, setSetting, CKEYS, CONFIRM_DEFAULTS, useT } from "@mustard/
 import Changed from "./Changed";
 import { Switch } from "./settingsControls";
 
-export default function ConfirmSection() {
+export default function ConfirmSection({ workspace }: { workspace: boolean }) {
   const t = useT();
   const cSkipDelete = useSetting<boolean>(CKEYS.skipDelete, CONFIRM_DEFAULTS.skipDelete);
+  const skipChat = useSetting<boolean>(CKEYS.skipDeleteChat, CONFIRM_DEFAULTS.skipDeleteChat), skipAuto = useSetting<boolean>(CKEYS.skipDeleteAuto, CONFIRM_DEFAULTS.skipDeleteAuto); // #1509
   const cSkipCloseTab = useSetting<boolean>(CKEYS.skipCloseTab, CONFIRM_DEFAULTS.skipCloseTab);
   const cConfirmCloseTerminal = useSetting<boolean>(CKEYS.confirmCloseTerminal, CONFIRM_DEFAULTS.confirmCloseTerminal);
   return (
     <section id="set-confirm" className="scroll-mt-4 space-y-4 rounded-2xl border border-zinc-200 p-4 dark:border-zinc-800">
       {([
         { key: CKEYS.skipDelete, on: cSkipDelete, label: t("settings.confirmSkipDelete"), desc: t("settings.confirmSkipDeleteDesc") },
+        ...(workspace ? [
+          { key: CKEYS.skipDeleteChat, on: skipChat, label: t("settings.confirmSkipDeleteChat"), desc: t("settings.confirmSkipDeleteChatDesc") },
+          { key: CKEYS.skipDeleteAuto, on: skipAuto, label: t("settings.confirmSkipDeleteAuto"), desc: t("settings.confirmSkipDeleteAutoDesc") },
+        ] : []),
         { key: CKEYS.skipCloseTab, on: cSkipCloseTab, label: t("settings.confirmSkipCloseTab"), desc: t("settings.confirmSkipCloseTabDesc") },
         { key: CKEYS.confirmCloseTerminal, on: cConfirmCloseTerminal, label: t("settings.confirmCloseTerminal"), desc: t("settings.confirmCloseTerminalDesc") },
       ]).map((row) => (

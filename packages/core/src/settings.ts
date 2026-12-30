@@ -119,8 +119,8 @@ export const AKEYS = {
 // 받아쓰기 = 켜기·누르는 방식(auto = 탭하면 켜고 끄기 + 길게 누르면 누르는 동안만, hold, toggle)·엔진(system = macOS, local = 받은 모델)·언어(""=앱 언어)·마이크(""=시스템 기본)
 export type ChatSpacing = "tight" | "normal" | "loose";
 export type ChatWidth = "narrow" | "normal" | "wide" | "full";
-export const CHAT_DEFAULTS = { defaultView: "ask" as "ask" | "term" | "chat", newChatMode: "default" as "default" | "full", queueWhileBusy: true, scrollOnSend: true, sendKey: "enter" as "enter" | "mod", textScale: 1, codeScale: 1, lineSpacing: "normal" as ChatSpacing, width: "normal" as ChatWidth }; // 뒤 넷(#1509) = 채팅 글 모양(적용은 appearance.ts), 1·normal = 원래 모양. sendKey mod = ⌘Enter로 보내고 Enter는 줄바꿈(#1492)
-export const CHATKEYS = { defaultView: "chat.defaultView", newChatMode: "chat.newChatMode", queueWhileBusy: "chat.queueWhileBusy", scrollOnSend: "chat.scrollOnSend", sendKey: "chat.sendKey", textScale: "chat.textScale", codeScale: "chat.codeScale", lineSpacing: "chat.lineSpacing", width: "chat.width" } as const;
+export const CHAT_DEFAULTS = { defaultView: "ask" as "ask" | "term" | "chat", newChatMode: "default" as "default" | "full", queueWhileBusy: true, scrollOnSend: true, sendKey: "enter" as "enter" | "mod", textScale: 1, codeScale: 1, lineSpacing: "normal" as ChatSpacing, width: "normal" as ChatWidth, spellcheck: true, showWhere: true, autoContinue: true }; // 뒤 넷(#1509) = 채팅 글 모양(적용은 appearance.ts), 1·normal = 원래 모양. sendKey mod = ⌘Enter로 보내고 Enter는 줄바꿈(#1492)
+export const CHATKEYS = { defaultView: "chat.defaultView", newChatMode: "chat.newChatMode", queueWhileBusy: "chat.queueWhileBusy", scrollOnSend: "chat.scrollOnSend", sendKey: "chat.sendKey", textScale: "chat.textScale", codeScale: "chat.codeScale", lineSpacing: "chat.lineSpacing", width: "chat.width", spellcheck: "chat.spellcheck", showWhere: "chat.showWhere", autoContinue: "chat.autoContinue" } as const; // autoContinue = 사용 한도가 풀리면 이어서(#1467) — 보낼 때 서버에 같이 보냄
 export const VOICE_DEFAULTS = { enabled: true, mode: "auto" as "auto" | "hold" | "toggle", engine: "system" as "system" | "local", modelId: "", language: "", device: "" };
 export const VOICEKEYS = { enabled: "voice.enabled", mode: "voice.mode", engine: "voice.engine", modelId: "voice.modelId", language: "voice.language", device: "voice.device" } as const;
 export type AgentPermission = "own" | "ask" | "accept-edits" | "auto" | "full-access";
@@ -177,8 +177,9 @@ export const NKEYS = {
 } as const;
 
 // 워크스페이스/일반(#939)
-export const WORKSPACE_DEFAULTS = { defaultFolder: "", killTerminalsOnClose: false };
-export const WKEYS = { defaultFolder: "workspace.defaultFolder", killTerminalsOnClose: "workspace.killTerminalsOnClose" } as const; // #1211 레포 탭 닫을 때 터미널 세션도 끄기(기본 끔 = 다시 열면 그대로)
+export type StartMode = "last" | "repo" | "bots"; // #1509 앱을 켤 때 화면
+export const WORKSPACE_DEFAULTS = { defaultFolder: "", killTerminalsOnClose: false, startMode: "last" as StartMode };
+export const WKEYS = { defaultFolder: "workspace.defaultFolder", killTerminalsOnClose: "workspace.killTerminalsOnClose", startMode: "workspace.startMode" } as const; // #1211 레포 탭 닫을 때 터미널 세션도 끄기(기본 끔 = 다시 열면 그대로)
 
 // 코드·diff·파일(#1218) — 기본값 = 그 전 화면 그대로(한 줄 diff, 접기 없음, 줄바꿈·공백 표시 없음, 코드 12px·diff 11px, 무시 파일 보임)
 export type DiffView = "unified" | "split";
@@ -197,9 +198,11 @@ export const EKEYS = {
 // 확인 다이얼로그(#929) — 파괴적 액션 confirm 토글.
 // skipDelete/skipCloseTab: 이미 confirm 있는 액션의 확인을 "건너뛰기"(기본 false=확인 유지).
 // confirmCloseTerminal: 실행 중 터미널 닫기 시 확인을 "추가"(opt-in, 기본 false=바로 닫기).
-export const CONFIRM_DEFAULTS = { skipDelete: false, skipCloseTab: false, confirmCloseTerminal: false };
+export const CONFIRM_DEFAULTS = { skipDelete: false, skipCloseTab: false, confirmCloseTerminal: false, skipDeleteChat: false, skipDeleteAuto: false }; // 채팅·자동화 삭제(#1509)는 따로 — skipDelete를 이미 켠 사람에게서 확인이 말없이 사라지지 않게
 export const CKEYS = {
   skipDelete: "confirm.skipDelete",
+  skipDeleteChat: "confirm.skipDeleteChat",
+  skipDeleteAuto: "confirm.skipDeleteAuto",
   skipCloseTab: "confirm.skipCloseTab",
   confirmCloseTerminal: "confirm.confirmCloseTerminal",
 } as const;

@@ -208,6 +208,7 @@ export default function ChatComposer({ root, meta, providers, busy, history, ctx
     }
     taRef.current?.focus();
   };
+  const spell = useSetting<boolean>(CHATKEYS.spellcheck, CHAT_DEFAULTS.spellcheck); // #1509
   const sendKey = useSetting<"enter" | "mod">(CHATKEYS.sendKey, CHAT_DEFAULTS.sendKey), nowKey = sendKey === "mod" ? "⌘⇧Enter" : "⌘Enter"; // #1492
   const send = (now: boolean) => {
     const text = input.trim();
@@ -320,7 +321,7 @@ export default function ChatComposer({ root, meta, providers, busy, history, ctx
             ))}
           </div>
         )}
-        <textarea ref={taRef} value={dict ? joinDictation(dict.before, dict.text, dict.after) : input} readOnly={!!dict} rows={1}
+        <textarea ref={taRef} spellCheck={spell} value={dict ? joinDictation(dict.before, dict.text, dict.after) : input} readOnly={!!dict} rows={1}
           placeholder={t(dict ? (dict.phase === "starting" ? "achat.connecting" : "achat.listening") : busy ? "achat.placeholderBusy" : "achat.placeholder", { k: nowKey })}
           onChange={(e) => onChange(e.target.value, e.target.selectionStart ?? e.target.value.length)}
           onPaste={(e) => { const fs = [...e.clipboardData.files]; if (fs.some((f) => f.type.startsWith("image/"))) { e.preventDefault(); addFiles(fs); } }}

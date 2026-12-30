@@ -21,6 +21,7 @@ export default function BotGroupChat({ groupId, bots }: { groupId: string; bots:
   const [text, setText] = useState("");
   const [caret, setCaret] = useState(0), [hi, setHi] = useState(0), [shut, setShut] = useState(false); // `@` 고르기 — 커서·고른 줄·Esc로 닫음
   const taRef = useRef<HTMLTextAreaElement>(null);
+  const spell = useSetting<boolean>(CHATKEYS.spellcheck, CHAT_DEFAULTS.spellcheck);
   const sendKey = useSetting<"enter" | "mod">(CHATKEYS.sendKey, CHAT_DEFAULTS.sendKey);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState(false);
@@ -120,7 +121,7 @@ export default function BotGroupChat({ groupId, bots }: { groupId: string; bots:
               ))}
             </ul>
           )}
-          <textarea ref={taRef} value={text} onChange={(e) => { setText(e.target.value); setCaret(e.target.selectionStart); setHi(0); setShut(false); }} onSelect={(e) => setCaret(e.currentTarget.selectionStart)} onBlur={() => setShut(true)}
+          <textarea ref={taRef} spellCheck={spell} value={text} onChange={(e) => { setText(e.target.value); setCaret(e.target.selectionStart); setHi(0); setShut(false); }} onSelect={(e) => setCaret(e.currentTarget.selectionStart)} onBlur={() => setShut(true)}
             rows={1} placeholder={t("bots.group.placeholder")} aria-label={t("bots.group.placeholder")} aria-controls={menu ? "bot-mention" : undefined} aria-activedescendant={menu ? `bot-mention-${hi}` : undefined} onKeyDown={onKey}
             className="my-1.5 max-h-40 min-h-[22px] flex-1 resize-none bg-transparent [zoom:var(--chat-zoom,1)] text-sm leading-[1.6] text-zinc-800 outline-none placeholder:text-zinc-400 [field-sizing:content] dark:text-zinc-100" />
           <button type="button" onClick={() => void send()} disabled={!text.trim() || sending} aria-label={t("bots.group.send")} title={t("bots.group.send")}

@@ -10,6 +10,7 @@ export default function ChatSettingsSection() {
   const queue = useSetting<boolean>(CHATKEYS.queueWhileBusy, CHAT_DEFAULTS.queueWhileBusy);
   const scroll = useSetting<boolean>(CHATKEYS.scrollOnSend, CHAT_DEFAULTS.scrollOnSend);
   const sendKey = useSetting<"enter" | "mod">(CHATKEYS.sendKey, CHAT_DEFAULTS.sendKey);
+  const spell = useSetting<boolean>(CHATKEYS.spellcheck, CHAT_DEFAULTS.spellcheck), where = useSetting<boolean>(CHATKEYS.showWhere, CHAT_DEFAULTS.showWhere), cont = useSetting<boolean>(CHATKEYS.autoContinue, CHAT_DEFAULTS.autoContinue); // #1509
   const textScale = useSetting<number>(CHATKEYS.textScale, CHAT_DEFAULTS.textScale);
   const codeScale = useSetting<number>(CHATKEYS.codeScale, CHAT_DEFAULTS.codeScale);
   const lines = useSetting<ChatSpacing>(CHATKEYS.lineSpacing, CHAT_DEFAULTS.lineSpacing);
@@ -33,6 +34,15 @@ export default function ChatSettingsSection() {
       </SettingRow>
       <SettingRow name="chatSet.scroll" title={t("chatSet.scroll")} desc={t("chatSet.scrollDesc")}>
         <Switch on={scroll} label={t("chatSet.scroll")} onChange={(v) => setSetting(CHATKEYS.scrollOnSend, v)} />
+      </SettingRow>
+      <SettingRow name="chatSet.autoContinue" title={t("chatSet.autoContinue")} desc={t("chatSet.autoContinueDesc")}>
+        <Switch on={cont} label={t("chatSet.autoContinue")} onChange={(v) => setSetting(CHATKEYS.autoContinue, v)} />
+      </SettingRow>
+      <SettingRow name="chatSet.spellcheck" title={t("chatSet.spellcheck")} desc={t("chatSet.spellcheckDesc")}>
+        <Switch on={spell} label={t("chatSet.spellcheck")} onChange={(v) => setSetting(CHATKEYS.spellcheck, v)} />
+      </SettingRow>
+      <SettingRow name="chatSet.showWhere" title={t("chatSet.showWhere")} desc={t("chatSet.showWhereDesc")}>
+        <Switch on={where} label={t("chatSet.showWhere")} onChange={(v) => setSetting(CHATKEYS.showWhere, v)} />
       </SettingRow>
       {/* #1509 글 모양 — 채팅·봇 대화·단체 대화가 같이 씀 */}
       <SettingRow name="chatSet.textScale" title={t("chatSet.textScale")} desc={t("chatSet.textScaleDesc")}>

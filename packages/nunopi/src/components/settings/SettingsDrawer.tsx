@@ -306,7 +306,7 @@ export default function SettingsDrawer({
           {activeSection === "set-appearance" && <AppearanceSection theme={theme} onThemeChange={onThemeChange} />}
           {activeSection === "set-language" && <LanguageSection />}
           {activeSection === "set-notifications" && <NotificationsSection />}
-          {activeSection === "set-confirm" && <ConfirmSection />}
+          {activeSection === "set-confirm" && <ConfirmSection workspace={workspaceSettings} />}
           {activeSection === "set-update" && <UpdateSection />}
           {activeSection === "set-terminal" && <TerminalSection />}
           {activeSection === "set-workspace" && <WorkspaceSection />}

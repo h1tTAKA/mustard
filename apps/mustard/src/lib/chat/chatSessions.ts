@@ -58,6 +58,7 @@ interface Chat {
   pending: Map<string, (ok: boolean, why?: string, answers?: unknown) => void>; // 사람 답을 기다리는 권한 카드(permId별 — 병렬 도구가 둘 다 물어도 각자 카드)
   declinedSending?: Set<string[]>; // 보내는 중인 거절 이유(보내기마다 한 묶음) — 끝나기 전 앱이 꺼져도 디스크엔 남게, 겹친 보내기가 서로 지우지 않게(리뷰)
   declined?: string[]; // #1465 Claude 말고 다른 AI — 거절 이유를 다음 메시지 앞에 실음(권한 답에 이유를 못 실음)
+  noCont?: boolean; // #1509 사용 한도가 풀려도 이어서 하지 않음(설정 > 채팅 — 사람이 보낼 때마다 그때 값)
   handedOff?: boolean; // 터미널로 넘김 — 같은 대화를 두 프로세스가 쓰지 않게 채팅에서 보내기 막음
   starting?: Promise<void>; // 에이전트 띄우는 중(겹친 보내기가 세션을 또 만들지 않게)
   origin?: ChatOrigin; // #1406 봇 자동화가 만든 실행 대화 — Home Chat 고르기에서 빠지고, 결과 머리말·첫 실행 규칙을 안 붙임
@@ -98,7 +99,7 @@ function persist(c: Chat, now = false) {
     const d = rootDir(c.root); mkdirSync(d, { recursive: true });
     const f = join(d, `${c.id}.json`);
     try { rmSync(`${f}.tmp`, { force: true }); } catch { /* 넘김 — 아래 chmod가 막음 */ } // 옛 빌드가 남긴 .tmp(0644)에 이어 쓰지 않게 — 새로 만들어야 0600이 붙음(리뷰)
-    writeFileSync(`${f}.tmp`, JSON.stringify({ id: c.id, root: c.root, cwd: c.cwd, provider: c.provider, model: c.model, effort: c.effort, mode: c.mode, archived: c.archived, title: c.title, createdAt: c.createdAt, updatedAt: c.updatedAt, sid: c.sid, cc: c.cc, cur: c.cur, token: c.token, bf: c.bf, handedOff: c.handedOff, ...(c.origin ? { origin: c.origin } : {}), ...(c.declinedSending?.size || c.declined?.length ? { declined: [...[...(c.declinedSending ?? [])].flat(), ...(c.declined ?? [])] } : {}), items: c.tl.items }), { mode: 0o600 });
+    writeFileSync(`${f}.tmp`, JSON.stringify({ id: c.id, root: c.root, cwd: c.cwd, provider: c.provider, model: c.model, effort: c.effort, mode: c.mode, archived: c.archived, title: c.title, createdAt: c.createdAt, updatedAt: c.updatedAt, sid: c.sid, cc: c.cc, cur: c.cur, token: c.token, bf: c.bf, handedOff: c.handedOff, ...(c.noCont ? { noCont: true } : {}), ...(c.origin ? { origin: c.origin } : {}), ...(c.declinedSending?.size || c.declined?.length ? { declined: [...[...(c.declinedSending ?? [])].flat(), ...(c.declined ?? [])] } : {}), items: c.tl.items }), { mode: 0o600 });
     renameSync(`${f}.tmp`, f);
     try { chmodSync(f, 0o600); } catch { /* ignore */ } // 옛 빌드가 남긴 .tmp를 이어 받았어도 0600(토큰이 들어 있음, 리뷰)
   };
@@ -120,6 +121,7 @@ function load(root: string) {
       const items = (Array.isArray(j.items) ? j.items : []).filter((it: ChatItem) => !(it.k === "perm" && it.state === "pending"));
       g.chats.set(j.id, { id: j.id, root, cwd: j.cwd || root, provider: asProvider(j.provider), model: typeof j.model === "string" ? j.model : undefined, effort: typeof j.effort === "number" ? j.effort : undefined, bf: typeof j.bf?.a === "string" && typeof j.bf?.m === "string" ? { a: j.bf.a, m: j.bf.m, ...(typeof j.bf.r === "string" ? { r: j.bf.r } : {}) } : undefined, mode: asMode(j.mode), archived: !!j.archived, title: String(j.title ?? ""), createdAt: Number(j.createdAt) || 0, updatedAt: Number(j.updatedAt) || Number(j.createdAt) || 0, sid: j.sid, cc: typeof j.cc === "string" ? j.cc : undefined, cur: Number.isInteger(j.cur) ? j.cur : undefined, token: typeof j.token === "string" && /^[a-f0-9-]{36}$/.test(j.token) ? j.token : randomUUID() /* #1358 앱이 꺼진 동안 살아 있던 claude의 훅이 같은 토큰으로 들어옴 — 매번 새로 만들면 "unknown chat"으로 전부 거부 */, pending: new Map(), handedOff: !!j.handedOff, ...(j.origin === "automation" || j.origin === "look" || j.origin === "repo" || j.origin === "request" || j.origin === "slack" ? { origin: j.origin as ChatOrigin } : {}), tl: { items, streaming: "", busy: false }, ...(j.sid ? {} : { idleAt: Date.now() }) }); // 세션이 있던 채팅은 다시 붙어 본 뒤에 쉰 때를 정함(SNA가 늦게 떠도 살아 있는 실행을 죽었다고 하지 않게, 리뷰)
       if (Array.isArray(j.declined)) g.chats.get(j.id)!.declined = j.declined.filter((x: unknown): x is string => typeof x === "string"); // 앱을 다시 켜도 거절 이유 유지(리뷰)
+      if (j.noCont === true) g.chats.get(j.id)!.noCont = true;
       if (j.sid) g.bySid.set(j.sid, j.id);
     } catch { /* 깨진 파일은 건너뜀 */ }
   }
@@ -601,11 +603,12 @@ async function ensureAgentOnce(c: Chat, origin: string) {
 }
 
 // 보내기 — 일하는 중에 보내도 됨(실측: 같은 턴에 이어 붙음). 이미지는 저장해 화면에 보이고 에이전트에도 같이 감.
-export async function sendChat(root: string, id: string, text: string, images: { base64: string; mime: string }[], origin: string): Promise<{ ok: boolean; error?: string; kept?: true }> { // kept = 실패했지만 글은 대화에 남음(화면이 대기열로 되돌리지 않게, #1505)
+export async function sendChat(root: string, id: string, text: string, images: { base64: string; mime: string }[], origin: string, autoContinue?: boolean): Promise<{ ok: boolean; error?: string; kept?: true }> { // kept = 실패했지만 글은 대화에 남음(화면이 대기열로 되돌리지 않게, #1505)
   load(root);
   const c = g.chats.get(id);
   if (!c || c.root !== root) return { ok: false, error: "unknown chat" };
   if (c.handedOff) return { ok: false, error: "handed-off" }; // 터미널에서 이어 하는 중 — 같은 기록 파일에 둘이 쓰면 꼬임
+  if (autoContinue !== undefined) c.noCont = !autoContinue;
   const hid = stripHidden(text); text = hid.text;
   if (hid.removed && !text.trim() && !images.length) return { ok: false, error: "hidden-only" }; // 숨은 문자뿐이면 안 보냄(리뷰: 빈 글이 "(image)"로 가던 것) // #1465 사람 눈에 안 보이는 문자(밖에서 온 글에 숨은 지시) 빼기 — 채팅·Slack·봇 요청·자동화 전부 여기로
   const ids = images.map((im) => saveImage(im.base64, im.mime)).filter(Boolean);
@@ -660,7 +663,7 @@ function limitCut(c: Chat) {
     if (it.k === "note" && it.code === "cont") return; // 이미 걸어 둠
     if (it.k !== "text" && it.k !== "error") continue;
     const at = limitResetAt(it.text, now); // 턴의 마지막 글 하나만 봄(앞 글에 인용된 줄로 오인하지 않게, 리뷰)
-    if (at) { pushItem(c, { k: "note", title: "", at: now, code: "cont", text: String(at) }); persist(c); armCont(c); }
+    if (at) { pushItem(c, { k: "note", title: "", at: now, code: "cont", text: c.noCont ? `${at}:off` : String(at) }); persist(c); armCont(c); }
     return;
   }
 }
