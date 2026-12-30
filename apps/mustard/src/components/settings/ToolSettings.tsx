@@ -11,7 +11,7 @@ const BTN = "inline-flex shrink-0 items-center gap-1 rounded-lg border border-zi
 const INPUT = "w-full rounded-lg border border-zinc-200 bg-transparent px-3 py-1.5 text-[13px] text-zinc-700 outline-none focus:border-zinc-400 dark:border-zinc-700 dark:text-zinc-200 dark:focus:border-zinc-500";
 const LABEL = "mb-1 block text-xs font-medium text-zinc-500 dark:text-zinc-400";
 const chip = (on: boolean) => `rounded-full border px-2.5 py-0.5 text-[11.5px] font-medium transition disabled:cursor-default ${on ? "border-mustard-600 bg-mustard-500/10 text-mustard-700 dark:border-mustard-400/60 dark:text-mustard-300" : "border-zinc-200 text-zinc-500 enabled:hover:bg-zinc-100 disabled:opacity-50 dark:border-zinc-700 dark:text-zinc-400 dark:enabled:hover:bg-zinc-800"}`;
-const errKey = (e: string) => (e === "exists" ? "tools.err.exists" : e === "bad name" ? "tools.err.name" : e === "headers-unsupported" ? "tools.err.headers" : e === "unreadable" ? "tools.err.unreadable" : e === "both" ? "tools.err.both" : /^bad /.test(e) ? "tools.err.input" : "");
+const errKey = (e: string) => (e === "exists" ? "tools.err.exists" : e === "bad name" ? "tools.err.name" : e === "headers-unsupported" ? "tools.err.headers" : e === "sse-unsupported" ? "tools.err.sse" : e === "unreadable" ? "tools.err.unreadable" : e === "both" ? "tools.err.both" : /^bad /.test(e) ? "tools.err.input" : "");
 const api = () => window.nunopiDesktop?.agentTools;
 
 export default function ToolSettings() {

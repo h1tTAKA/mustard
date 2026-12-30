@@ -7,7 +7,7 @@ const { homedir } = require("node:os");
 const { execFile } = require("node:child_process");
 const { writeAtomic, cliEnv, NAME: OWN } = require("./mustard-mcp-install.cjs");
 
-const NAME_RE = /^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$/, ENV_RE = /^[A-Za-z_][A-Za-z0-9_]*$/, HEADER_RE = /^[A-Za-z0-9-]+$/;
+const NAME_RE = /^(?!__proto__$)[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$/, ENV_RE = /^[A-Za-z_][A-Za-z0-9_]*$/, HEADER_RE = /^[A-Za-z0-9-]+$/;
 const isObj = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const strs = (o) => (isObj(o) ? Object.fromEntries(Object.entries(o).filter(([, v]) => typeof v === "string")) : {});
 const parseJson = (t) => JSON.parse(t.replace(/^\uFEFF/, ""));
@@ -27,11 +27,11 @@ const AGENTS = [
 const KEYS = new Set(["command", "args", "env", "environment", "url", "httpUrl", "serverUrl", "headers", "http_headers", "type", "enabled", "disabled", "description"]);
 const isOff = (v) => isObj(v) && (v.enabled === false || v.disabled === true);
 const allStr = (o) => o === undefined || (isObj(o) && Object.values(o).every((x) => typeof x === "string"));
-function fromJson(v) {
+function fromJson(v, id) {
   if (!isObj(v) || Object.keys(v).some((k) => !KEYS.has(k)) || ![v.env, v.environment, v.headers].every(allStr) || (v.args !== undefined && !Array.isArray(v.args)) || /\$\{\w|\{(env|file):|"\$\w+"/.test(JSON.stringify(v))) return null;
   const url = v.httpUrl ?? v.url ?? v.serverUrl, has = (...ks) => ks.some((k) => v[k] !== undefined && Object.keys(Object(v[k])).length > 0);
   if (typeof url === "string" ? has("command", "args", "env", "environment") : has("headers")) return null; // 주소인데 환경변수, 명령인데 헤더 — 한쪽이 빠짐
-  if (typeof url === "string") return { url, headers: strs(v.headers), ...(v.type === "sse" ? { sse: true } : {}) };
+  if (typeof url === "string") return { url, headers: strs(v.headers), ...(v.type === "sse" || (id === "gemini" && v.httpUrl === undefined && v.type !== "http") ? { sse: true } : {}) };
   const all = Array.isArray(v.command) ? v.command : typeof v.command === "string" ? [v.command, ...(Array.isArray(v.args) ? v.args : [])] : [];
   return all.length && all.every((x) => typeof x === "string") ? { command: all[0], args: all.slice(1), env: strs(v.env ?? v.environment) } : null;
 }
@@ -93,7 +93,7 @@ function readAgent(a, { home, env }) {
     const doc = text.trim() ? parseJson(text) : {};
     if (!isObj(doc) || (doc[a.key] !== undefined && !isObj(doc[a.key]))) return { file: f, servers: {}, offs, state: "unreadable" };
     const all = Object.entries(doc[a.key] ?? {}); for (const [n, v] of all) if (isOff(v)) offs.add(n);
-    return { file: f, servers: Object.fromEntries(all.map(([n, v]) => [n, fromJson(v)])), offs, state: "ok" };
+    return { file: f, servers: Object.fromEntries(all.map(([n, v]) => [n, fromJson(v, a.id)])), offs, state: "ok" };
   } catch { return { file: f, servers: {}, offs: new Set(), state: "unreadable" }; }
 }
 // 화면에 보일 짧은 요약 — 주소는 호스트까지만, 명령은 이름과(npx 등이면) 바로 뒤의 패키지 이름까지만(--key 값 같은 것이 보이지 않게)
@@ -101,7 +101,8 @@ const RUNNERS = /^(npx|bunx|uvx|pnpx|node|python3?|deno)$/;
 function brief(d) {
   if (!d) return "";
   if (d.url) { try { return new URL(d.url).host; } catch { return ""; } }
-  const cmd = basename(d.command), first = d.args.find((x) => !/^(-y|--yes|-q|--quiet|-u)$/.test(x));
+  const word = d.command.trim().split(/\s+/)[0], cmd = word.includes("=") ? "" : basename(word); // 명령 한 줄을 통째로 적은 설정이면 첫 낱말만(뒤에 --key 값이 있을 수 있음)
+  const first = d.args.find((x) => !/^(-y|--yes|-q|--quiet|-u)$/.test(x));
   return RUNNERS.test(cmd) && first && /^[@\w./][@\w./-]{0,99}$/.test(first) ? `${cmd} ${basename(first) === first || first.startsWith("@") ? first : basename(first)}` : cmd;
 }
 const ctxOf = (o = {}) => ({ home: o.home ?? homedir(), env: o.env ?? process.env, clis: o.clis ?? {}, run: o.run ?? runCli });
@@ -142,7 +143,7 @@ function editJson(a, c, edit) {
 function cliAdd(id, name, d) {
   const env = Object.entries(d.env ?? {}).map(([k, v]) => `${k}=${v}`), heads = Object.entries(d.headers ?? {}).map(([k, v]) => `${k}: ${v}`);
   if (id === "codex") {
-    if (d.url) { if (heads.length || d.sse) throw new Error("headers-unsupported"); return ["mcp", "add", name, "--url", d.url]; }
+    if (d.url) { if (d.sse) throw new Error("sse-unsupported"); if (heads.length) throw new Error("headers-unsupported"); return ["mcp", "add", name, "--url", d.url]; }
     return ["mcp", "add", name, ...env.flatMap((e) => ["--env", e]), "--", d.command, ...d.args];
   }
   const s = ["mcp", "add", "-s", "user"]; // -e·-H는 뒤의 값을 여러 개 먹음(#1041) → 이름 뒤에
@@ -180,7 +181,7 @@ async function addMcp(o, { name, agent, def }) {
 function short(s, d) {
   const vals = [...Object.values(d?.env ?? {}), ...Object.values(d?.headers ?? {}), ...(d?.args ?? []), ...(d?.url ? [d.url] : [])];
   let dec = []; try { const u = new URL(d.url); dec = [...u.searchParams.values(), u.password, decodeURIComponent(u.password)]; } catch { /* 주소 아님 */ }
-  const all = [...vals, ...dec, ...vals.flatMap((v) => v.split(/[\s=?&/]+/).filter((x) => x.length > 5))].filter((v) => v.length > 3).flatMap((v) => [v, JSON.stringify(v).slice(1, -1)]);
+  const all = [...vals, ...dec, ...vals.flatMap((v) => [...v.split(/[\s=?&/]+/), ...v.split(/[\s=?&/:@]+/)]).filter((x) => x.length > 5)].filter((v) => v.length > 3).flatMap((v) => [v, JSON.stringify(v).slice(1, -1)]);
   return [...new Set(all)].sort((a, b) => b.length - a.length).reduce((x, v) => x.split(v).join("•••"), s).split("\n")[0].slice(0, 200);
 }
 // 이미 있는 정의를 그대로 다른 에이전트에(거기서 꺼 뒀어도 됨 — 사람이 이 에이전트에서 켜려고 누른 것) — 값은 화면을 거치지 않음
