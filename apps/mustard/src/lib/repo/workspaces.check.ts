@@ -1,15 +1,16 @@
 // workspaces 점검 — node --experimental-strip-types src/lib/repo/workspaces.check.ts
 import assert from "node:assert";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
 const tmp = realpathSync(mkdtempSync(join(tmpdir(), "ws-")));
 process.env.MUSTARD_WORKSPACES_DIR = join(tmp, "workspaces");
+process.env.MUSTARD_WORKSPACES_FILE = join(tmp, "made.json");
 process.env.MUSTARD_CREW_DIR = join(tmp, "crew");
 process.env.MUSTARD_WORKTREE_DIR = join(tmp, "crew-wt");
-const { autoNamable, autoRename, checkWorkspace, createWorkspace, forceDeleteBranch, removeWorkspace, resolveBase } = await import("./workspaces.ts");
+const { autoNamable, autoRename, checkWorkspace, createWorkspace, forceDeleteBranch, mergedCheck, placeFor, removeMerged, removeWorkspace, resolveBase } = await import("./workspaces.ts");
 const { branchFor, issueName, slugName } = await import("./workspaceName.ts");
 const { trustScript } = await import("../crew/worktreeBootstrap.ts");
 
@@ -141,4 +142,43 @@ g(root, "update-ref", `refs/remotes/origin/${a2.branch}`, "main");
 assert.strictEqual(await autoRename(a2.dir, "fix login"), null, "원격에 있으면 안 바꿈");
 g(root, "update-ref", "-d", `refs/remotes/origin/${a2.branch}`);
 assert.strictEqual(await autoRename(a2.dir, "fix login"), "fix-login-2", "겹치면 -2");
+// #1513 고른 위치
+assert.throws(() => placeFor(root, "rel/path"), /bad place/);
+assert.throws(() => placeFor(root, root), /place in repo/);
+assert.throws(() => placeFor(root, join(root, "deep", "er")), /place in repo/, "아직 없는 폴더라도 레포 안이면 거부");
+assert.throws(() => placeFor(root, join(root, "a.txt", "x")), /bad place/, "파일 아래");
+assert.ok(placeFor(root, "~/ws").endsWith("/ws") && !placeFor(root, "~/ws").includes("~"));
+await assert.rejects(createWorkspace(root, { name: "inside", base: "main", where: tmp }), /place in repo/, "레포의 윗폴더를 고르면 레포 안에 생김 → 거부");
+const other = join(tmp, "other place");
+const o1 = await createWorkspace(root, { name: "else", base: "main", where: other });
+assert.strictEqual(o1.dir, join(other, "myrepo", "else"));
+assert.deepStrictEqual(JSON.parse(readFileSync(process.env.MUSTARD_WORKSPACES_FILE!, "utf8")), [o1.dir], "기본 밖에 만든 것만 적음");
+
+// #1343 머지 뒤 정리 — squash 머지처럼 main에 그 커밋이 없어도
+writeFileSync(join(root, ".mustard", "config.json"), "{}");
+writeFileSync(join(root, ".gitignore"), "node_modules\nbuild\n.env\nnotes.txt\n.mustard\n"); writeFileSync(join(root, ".worktreeinclude"), ".env\n"); writeFileSync(join(root, ".env"), "A=1\n");
+g(root, "add", ".gitignore", ".worktreeinclude"); g(root, "commit", "-qm", "ignore");
+const m1 = await createWorkspace(root, { name: "merged", base: "main", where: other });
+g(m1.dir, "commit", "-q", "--allow-empty", "-m", "work");
+const pr = () => ({ headRefName: m1.branch, headRefOid: g(m1.dir, "rev-parse", "HEAD") });
+const good = pr(), why = async () => (await mergedCheck(root, m1.dir, good)).why;
+assert.strictEqual(await why(), undefined, "지워도 됨");
+assert.strictEqual((await mergedCheck(root, m1.dir, { ...good, headRefOid: mainHead })).why, "moved");
+assert.strictEqual((await mergedCheck(root, m1.dir, { ...good, headRefOid: "" })).why, "moved");
+mkdirSync(join(m1.dir, "node_modules")); writeFileSync(join(m1.dir, "node_modules", "x"), "1");
+assert.strictEqual(await why(), undefined, "node_modules는 다시 만들 수 있음");
+mkdirSync(join(m1.dir, "docs", "build"), { recursive: true }); writeFileSync(join(m1.dir, "docs", "build", "x"), "1");
+assert.strictEqual(await why(), "ignored", "빌드 설정이 없는 build는 손으로 넣은 것일 수 있음"); execFileSync("rm", ["-r", join(m1.dir, "docs")]);
+writeFileSync(join(m1.dir, "notes.txt"), "메모"); assert.strictEqual(await why(), "ignored"); execFileSync("rm", [join(m1.dir, "notes.txt")]);
+assert.strictEqual(readFileSync(join(m1.dir, ".env"), "utf8"), "A=1\n", ".env가 복사돼 있음");
+writeFileSync(join(m1.dir, ".env"), "A=2\n"); assert.strictEqual(await why(), "env", "고친 .env"); writeFileSync(join(m1.dir, ".env"), "A=1\n");
+writeFileSync(join(m1.dir, "new.txt"), "x"); assert.strictEqual(await why(), "dirty");
+assert.deepStrictEqual(await removeMerged(root, m1.dir, good), { removed: false, why: "dirty", branch: m1.branch }); assert.ok(existsSync(m1.dir));
+execFileSync("rm", [join(m1.dir, "new.txt")]);
+g(m1.dir, "commit", "-q", "--allow-empty", "-m", "after merge"); assert.strictEqual(await why(), "moved", "머지 뒤 더 커밋함"); g(m1.dir, "reset", "-q", "--hard", good.headRefOid);
+const mine = join(tmp, "by-hand"); g(root, "worktree", "add", "-q", "-b", "by-hand", mine, "main");
+assert.strictEqual((await mergedCheck(root, mine, { headRefName: "by-hand", headRefOid: g(mine, "rev-parse", "HEAD") })).why, "not-ours", "직접 만든 worktree는 안 건드림");
+assert.deepStrictEqual(await removeMerged(root, m1.dir, good), { removed: true, branch: m1.branch });
+assert.ok(!JSON.parse(readFileSync(process.env.MUSTARD_WORKSPACES_FILE!, "utf8")).includes(m1.dir), "지우면 목록에서도 뺌");
+assert.ok(!existsSync(m1.dir)); assert.throws(() => g(root, "rev-parse", "--verify", "--quiet", `refs/heads/${m1.branch}`), "브랜치도 지움");
 console.log("workspaces.check ok");

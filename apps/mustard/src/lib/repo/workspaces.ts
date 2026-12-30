@@ -1,7 +1,7 @@
 // 사람용 worktree 작업공간(#1170) — 브랜치·커밋·PR에서 새 작업 폴더를 만들고, 안전하게 지움. 서버 전용.
 // 브랜치 접두 = Mustard 설정(branchPrefix), fork PR push 연결·squash 머지 판정 없음, setup은 터미널이 아니라 #1176 runSetup(환경변수 허용 목록).
 import { execFile } from "node:child_process";
-import { existsSync, mkdirSync, realpathSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { basename, join, relative, resolve, isAbsolute } from "node:path";
 import { homedir } from "node:os";
 import { promisify } from "node:util";
@@ -13,6 +13,33 @@ const git = async (cwd: string, args: string[], timeout = 120_000) => (await pex
 const ok = (p: Promise<unknown>) => p.then(() => true, () => false);
 
 export const workspacesDir = () => process.env.MUSTARD_WORKSPACES_DIR || join(homedir(), "mustard", "workspaces"); // ~/mustard/workspaces/<레포>/<이름>
+// 설정에서 고른 위치에 만든 작업공간 목록 — 에이전트 신뢰(electron/agent-trust.cjs)와 머지 뒤 정리가 "Mustard가 만든 것"을 알아보게.
+// 위치 전체가 아니라 만든 폴더만 적음(홈 폴더를 골라도 남이 만든 worktree까지 믿지 않게)
+const madeFile = () => process.env.MUSTARD_WORKSPACES_FILE || join(homedir(), ".nunopi", "workspaces.json");
+const readMade = (): string[] => { try { const j: unknown = JSON.parse(readFileSync(madeFile(), "utf8")); return Array.isArray(j) ? j.filter((x): x is string => typeof x === "string") : []; } catch { return []; } };
+function noteMade(dir: string) {
+  const f = madeFile(), list = [...new Set([...readMade().filter((d) => existsSync(d)), real(dir)])];
+  mkdirSync(join(f, ".."), { recursive: true });
+  writeFileSync(`${f}.tmp`, JSON.stringify(list), { mode: 0o600 }); renameSync(`${f}.tmp`, f);
+}
+// 지운 작업공간은 목록에서도 뺌 — 나중에 사람이 같은 자리에 만든 worktree를 우리 것으로 믿지 않게(리뷰). at = 지우기 전의 실제 경로
+function forgetMade(at: string) {
+  const l = readMade(); if (!l.includes(at)) return;
+  const f = madeFile(); writeFileSync(`${f}.tmp`, JSON.stringify(l.filter((d) => d !== at)), { mode: 0o600 }); renameSync(`${f}.tmp`, f);
+}
+const madeHere = (dir: string) => isUnder(real(workspacesDir()), real(dir)) || readMade().includes(real(dir));
+// 고른 위치 → 절대 경로. 레포 안은 안 됨(그 레포에 새 파일로 보임)
+export function placeFor(root: string, where = ""): string {
+  const w = where.trim();
+  if (!w) return workspacesDir();
+  const p = w === "~" || w.startsWith("~/") ? join(homedir(), w.slice(1)) : w;
+  if (!isAbsolute(p)) throw new Error("bad place");
+  let up = resolve(p); while (!existsSync(up) && up !== join(up, "..")) up = join(up, ".."); // 아직 없는 폴더면 있는 데까지 올라가 봄
+  if (!statSync(up).isDirectory()) throw new Error("bad place");
+  const full = join(real(up), relative(up, resolve(p))), main = real(root);
+  if (full === main || isUnder(main, full)) throw new Error("place in repo");
+  return resolve(p);
+}
 const crewDir = () => process.env.MUSTARD_WORKTREE_DIR || join(homedir(), ".nunopi", "worktrees"); // Crew worktree — Crew가 관리, 여기서 안 지움
 
 async function validBranch(root: string, b: string): Promise<boolean> {
@@ -32,7 +59,7 @@ export async function resolveBase(root: string, base: string): Promise<{ sha: st
 }
 
 export interface PrStart { number: number; headRefName: string; headRefOid?: string; cross: boolean }
-export interface CreateOpts { name: string; base?: string; prefix?: string; pr?: PrStart; autoName?: boolean }
+export interface CreateOpts { name: string; base?: string; prefix?: string; pr?: PrStart; autoName?: boolean; where?: string }
 export interface Created { dir: string; branch: string; base: string; bootstrap: MaterializeReport }
 
 // PR을 받을 원격 — upstream(포크해서 작업할 때 원본) → origin → 첫 원격
@@ -64,6 +91,7 @@ const branchExists = async (root: string, b: string, withRemote: boolean) => {
 export async function createWorkspace(root: string, o: CreateOpts): Promise<Created> {
   const repo = sanitizeSegment(basename(root)) || "repo";
   const name = slugName(o.name) || (o.pr ? `pr-${o.pr.number}` : "workspace");
+  const place = placeFor(root, o.where);
   let start: { sha: string; ref: string }, upstream: string | null = null;
   if (o.pr) {
     const { sha, remote } = await fetchPr(root, o.pr);
@@ -76,8 +104,9 @@ export async function createWorkspace(root: string, o: CreateOpts): Promise<Crea
   for (let i = 1; i <= 100; i++) {
     const n = i === 1 ? name : `${name}-${i}`;
     const branch = o.pr ? (i === 1 ? o.pr.headRefName : `${o.pr.headRefName}-${i}`) : branchFor(o.prefix ?? "", n);
-    const dir = join(workspacesDir(), repo, n);
-    if (!isUnder(workspacesDir(), dir)) throw new Error("bad path");
+    const dir = join(place, repo, n);
+    if (isUnder(real(root), join(real(place), repo, n))) throw new Error("place in repo"); // 위치가 레포의 윗폴더면 <위치>/<레포>가 곧 그 레포(리뷰)
+    if (!isUnder(place, dir)) throw new Error("bad path");
     if (existsSync(dir) || !(await validBranch(root, branch)) || (await branchExists(root, branch, !o.pr))) continue;
     if (i > 1 && upstream) upstream = null; // 이름이 바뀌었으면 PR 브랜치를 바로 추적하지 않음(겹친 로컬 브랜치와 헷갈리지 않게)
     mkdirSync(join(dir, ".."), { recursive: true });
@@ -85,6 +114,7 @@ export async function createWorkspace(root: string, o: CreateOpts): Promise<Crea
     await git(root, ["config", "--local", `branch.${branch}.base`, start.ref]).catch(() => {}); // 나중 비교 기준
     if (o.autoName && !o.pr && !slugName(o.name)) await git(root, ["config", "--local", `branch.${branch}.${AUTO}`, "true"]).catch(() => {}); // #1307 첫 지시로 이름을 바꿔도 되는 브랜치
     if (upstream) await git(root, ["branch", `--set-upstream-to=${upstream}`, branch]).catch(() => {});
+    if (place !== workspacesDir()) { try { noteMade(dir); } catch { /* 못 적으면 신뢰·정리만 안 됨 */ } }
     clearSetupState(root, dir);
     const bootstrap = await materialize(root, dir).catch((e): MaterializeReport => ({ shared: [], copied: [], skipped: [{ path: "*", reason: String((e as Error)?.message ?? e).slice(0, 200) }] }));
     return { dir, branch, base: start.ref, bootstrap };
@@ -183,7 +213,7 @@ export interface RemoveOpts { force?: boolean; expectDirty?: number; expectIgnor
 export async function removeWorkspace(root: string, dir: string, o: RemoveOpts = {}): Promise<RemoveResult> {
   const { branch, locked } = await findWorktree(root, dir);
   if (locked) throw new Error("locked");
-  const present = existsSync(dir);
+  const present = existsSync(dir), at = real(dir);
   // 사람이 본 것보다 늘었으면 멈추고 다시 보여 줌 — 미커밋은 force여도 본 개수까지만, gitignore된 것도 본 개수까지만(리뷰).
   // archive 앞에서만 셈: archive는 사람이 승인한 정리 스크립트라 그게 만든 건 스크립트 몫(뒤에서 세면 매번 늘어 끝없이 다시 묻게 됨, 리뷰)
   if (present) {
@@ -202,10 +232,44 @@ export async function removeWorkspace(root: string, dir: string, o: RemoveOpts =
     catch (e) { if (o.force) throw e; const n = await checkWorkspace(root, dir).then((c) => c.dirty, () => 0); if (!n) throw e; return { status: "dirty", dirty: n }; } // 변경 때문이 아니면(잠금·권한 등) 진짜 오류를 보여 줌(리뷰)
   }
   await git(root, ["worktree", "prune"]).catch(() => {});
+  try { forgetMade(at); } catch { /* 다음에 만들 때 정리됨 */ }
   let branchKept = !!branch;
   if (branch && o.deleteBranch) branchKept = !(await ok(git(root, ["branch", "-d", "--", branch]))); // 머지 안 된 커밋이 있으면 git이 거부 → 남김
   if (branch && o.deleteBranch && branchKept) keptBranches.add(`${root}\0${branch}`);
   return { status: "removed", branch, branchKept };
+}
+
+// 머지된 PR의 작업공간을 정리해도 되나(#1343) — 하나라도 걸리면 이유. 화면이 준 PR 정보는 GitHub에서 온 것(gh).
+// 지금 커밋 = PR의 마지막 커밋일 때만: 머지 뒤 더 커밋했거나, 같은 이름으로 새로 시작한 브랜치면 안 지움. squash 머지도 이걸로 앎(main에는 원래 커밋이 없음).
+export type KeepWhy = "not-ours" | "locked" | "moved" | "dirty" | "ignored" | "env";
+const REMAKE = /^(node_modules|\.next|\.turbo|\.cache|\.parcel-cache|\.vite|__pycache__|\.pytest_cache|\.venv|venv|\.DS_Store|next-env\.d\.ts|.*\.tsbuildinfo)$/; // 다시 만들 수 있는 것
+// 흔한 이름(build·dist…)은 손으로 넣은 자료일 수도 있어, 옆에 빌드 설정이 있을 때만(리뷰)
+const BUILT = /^(dist|build|coverage|target)$/, MANIFEST = ["package.json", "Cargo.toml", "pyproject.toml", "setup.py", "go.mod", "pom.xml", "build.gradle", "build.gradle.kts", "CMakeLists.txt", "Makefile"];
+const remakable = (dir: string, p: string) => REMAKE.test(basename(p)) || (BUILT.test(basename(p)) && MANIFEST.some((m) => existsSync(join(dir, p, "..", m))));
+export async function mergedCheck(root: string, dir: string, pr: { headRefName: string; headRefOid: string }): Promise<{ why?: KeepWhy; branch: string; ignoredCount: number }> {
+  const { branch, locked } = await findWorktree(root, dir);
+  const keep = (why?: KeepWhy, ignoredCount = 0) => ({ ...(why ? { why } : {}), branch: branch ?? "", ignoredCount });
+  if (!madeHere(dir) || !existsSync(dir)) return keep("not-ours");
+  if (locked) return keep("locked");
+  if (!branch || !/^[0-9a-f]{40,64}$/.test(pr.headRefOid) || (await git(dir, ["rev-parse", "HEAD"])) !== pr.headRefOid) return keep("moved");
+  const c = await checkWorkspace(root, dir);
+  if (c.dirty) return keep("dirty");
+  if (c.ignoredCount > c.ignored.length || c.ignored.some((p) => !remakable(dir, p))) return keep("ignored");
+  // 메인에서 복사해 온 것(.env 등)을 여기서 고쳤으면 원본에 없는 값이라 남김
+  for (const p of readInclude(root)) {
+    const a = join(root, p), b = join(dir, p);
+    if (existsSync(b) && !(await ok(git(dir, ["diff", "--no-index", "--quiet", "--", a, b])))) return keep("env");
+  }
+  return keep(undefined, c.ignoredCount);
+}
+export async function removeMerged(root: string, dir: string, pr: { headRefName: string; headRefOid: string }): Promise<{ removed: boolean; why?: string; branch: string }> {
+  const c = await mergedCheck(root, dir, pr); // 지우기 직전에 다시
+  if (c.why) return { removed: false, why: c.why, branch: c.branch };
+  const r = await removeWorkspace(root, dir, { expectIgnored: c.ignoredCount });
+  if (r.status !== "removed") return { removed: false, why: r.status, branch: c.branch };
+  // 브랜치도 — 그 커밋을 가리킬 때만(update-ref가 옛 값을 확인). 커밋은 머지된 PR에 남아 있음
+  if (await ok(git(root, ["update-ref", "-d", `refs/heads/${c.branch}`, pr.headRefOid]))) await git(root, ["config", "--local", "--remove-section", `branch.${c.branch}`]).catch(() => {});
+  return { removed: true, branch: c.branch };
 }
 
 // 남긴 브랜치를 사람이 강제로 — 방금 작업공간을 지우며 -d가 거부해 남긴 브랜치만(아무 브랜치나 -D 하지 않게, 리뷰), 어느 worktree에서도 안 쓰는 것만

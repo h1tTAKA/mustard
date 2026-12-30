@@ -6,8 +6,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { draftContext, fairCut, isSecretPath } from "./draftContext.ts";
 
-for (const p of [".env", "a/.env.local", "k/server.pem", "id_rsa", ".npmrc"]) assert.ok(isSecretPath(p), p);
-for (const p of [".env.example", "src/env.ts", "keyboard.ts", "a/keys.md"]) assert.ok(!isSecretPath(p), p);
+for (const p of [".env", "a/.env.local", "k/server.pem", "id_rsa", ".npmrc", ".envrc", "config/prod.env", "secrets.yml", "k8s/app-secret.yaml", "prod.tfvars", "infra/terraform.tfstate", "credentials.yml", "AuthKey.p8", ".pgpass", ".my.cnf", ".s3cfg", "a.kdbx"]) assert.ok(isSecretPath(p), p);
+for (const p of [".env.example", "src/env.ts", "src/secrets.ts", "secretary.json", "keyboard.ts", "a/keys.md"]) assert.ok(!isSecretPath(p), p);
 
 const cut = fairCut(`diff --git a/big b/big\n${"x".repeat(5000)}\ndiff --git a/small b/small\n+hello\n`, 1000);
 assert.ok(cut.includes("+hello") && cut.includes("[… cut]") && cut.length < 1100, "큰 파일만 자르고 작은 파일은 그대로");

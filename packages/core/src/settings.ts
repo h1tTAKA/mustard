@@ -179,8 +179,9 @@ export const NKEYS = {
 
 // 워크스페이스/일반(#939)
 export type StartMode = "last" | "repo" | "bots"; // #1509 앱을 켤 때 화면
-export const WORKSPACE_DEFAULTS = { defaultFolder: "", killTerminalsOnClose: false, startMode: "last" as StartMode };
-export const WKEYS = { defaultFolder: "workspace.defaultFolder", killTerminalsOnClose: "workspace.killTerminalsOnClose", startMode: "workspace.startMode" } as const; // #1211 레포 탭 닫을 때 터미널 세션도 끄기(기본 끔 = 다시 열면 그대로)
+export type MergedCleanup = "off" | "ask" | "auto"; // #1343 PR이 머지된 작업공간
+export const WORKSPACE_DEFAULTS = { defaultFolder: "", killTerminalsOnClose: false, startMode: "last" as StartMode, worktreeRoot: "", mergedCleanup: "ask" as MergedCleanup };
+export const WKEYS = { defaultFolder: "workspace.defaultFolder", killTerminalsOnClose: "workspace.killTerminalsOnClose", startMode: "workspace.startMode", worktreeRoot: "workspace.worktreeRoot", mergedCleanup: "workspace.mergedCleanup" } as const; // #1211 레포 탭 닫을 때 터미널 세션도 끄기(기본 끔 = 다시 열면 그대로)
 
 // 코드·diff·파일(#1218) — 기본값 = 그 전 화면 그대로(한 줄 diff, 접기 없음, 줄바꿈·공백 표시 없음, 코드 12px·diff 11px, 무시 파일 보임)
 export type DiffView = "unified" | "split";

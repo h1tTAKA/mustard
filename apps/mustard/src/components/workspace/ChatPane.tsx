@@ -4,6 +4,7 @@
 // 기록 패널은 왼쪽·오른쪽 칸을 쓰지 않고 이 채팅 칸 안에 덮어 엶: 이 레포의 지난 채팅(다시 열기·지우기) + 터미널에서 했던 Claude 대화(가져오기).
 // 탭 닫기 = 보관(기록에 남음). 탭 오른쪽 클릭 = 터미널에서 이어 하기·이어 하기 명령 복사·닫기.
 // 터미널처럼 채팅이 하나도 없으면 하나를 바로 엶. 활성 탭은 레포별 localStorage.
+import { promptSent } from "@/lib/promptEvent";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { IconPlus, IconX, IconLoader2, IconHistory, IconSearch, IconTrash, IconTerminal2, IconDownload } from "@tabler/icons-react";
 import { useT, useConfirm, agentEnabled, getSetting, CKEYS, CHATKEYS, CHAT_DEFAULTS } from "@mustard/core";
@@ -44,7 +45,7 @@ export default function ChatPane({ cwd, modeToggle, initial }: { cwd: string; mo
     const r = await post("/api/chat/sessions", { root: cwd, op: "create", provider, mode: getSetting(CHATKEYS.newChatMode, CHAT_DEFAULTS.newChatMode), ...(from && from.provider === provider ? { model: from.model, effort: from.effort, mode: from.mode } : {}), ...(model ? { model } : {}) });
     if (r?.ok) {
       setChats((p) => [...(p ?? []), r.chat as Meta]); setActiveId(r.chat.id);
-      if (text) void post("/api/chat/send", { root: cwd, id: r.chat.id, text, images: [], autoContinue: getSetting(CHATKEYS.autoContinue, CHAT_DEFAULTS.autoContinue) }); // 시작 고르기에서 쓴 첫 메시지
+      if (text) void post("/api/chat/send", { root: cwd, id: r.chat.id, text, images: [], autoContinue: getSetting(CHATKEYS.autoContinue, CHAT_DEFAULTS.autoContinue) }).then((s) => { if (s?.ok) promptSent(cwd, text); }); // 시작 고르기에서 쓴 첫 메시지
     }
   }, [cwd]);
   useEffect(() => {

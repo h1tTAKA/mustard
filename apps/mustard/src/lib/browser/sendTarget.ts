@@ -1,3 +1,4 @@
+import { promptSent } from "../promptEvent.ts";
 import { CHATKEYS, CHAT_DEFAULTS, getSetting } from "@mustard/core/settings";
 // #1372 인앱 브라우저 '에이전트로 보내기' 받을 곳 — 이 레포의 터미널 에이전트 탭 + 열린 채팅 탭.
 // 하나면 바로, 여럿이면 고르게. 터미널 쪽 "셸이면 안 보냄"은 main이 보낼 때 다시 확인(목록은 보여 주기만).
@@ -40,6 +41,7 @@ export async function sendToTarget(repo: string, t: SendTarget, text: string): P
   if (t.kind === "chat") {
     try {
       const r = await (await fetch("/api/chat/send", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ root: repo, id: t.id, text, images: [], autoContinue: getSetting(CHATKEYS.autoContinue, CHAT_DEFAULTS.autoContinue) }) })).json();
+      if (r?.ok) promptSent(repo, text);
       return r?.ok ? { ok: true } : { ok: false, reason: "error" };
     } catch { return { ok: false, reason: "error" }; }
   }
