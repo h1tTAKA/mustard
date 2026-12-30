@@ -13,9 +13,9 @@ const KNOWN: Record<string, string> = { "no-changes": "draft.noChanges", "no-bas
 export default function DraftWithAi({ root, kind, base, head, value, onChange, agent, disabled }: { root: string; kind: DraftKind; base?: string; head?: string; value: string; onChange: (v: string) => void; agent: DraftAgent; disabled?: boolean }) {
   const t = useT(), toast = useToast(), { locale } = useLocale();
   const [busy, setBusy] = useState(false);
-  const [undo, setUndo] = useState<{ before: string; after: string } | null>(null);
+  const [undo, setUndo] = useState<string | null>(null); // 초안이 바꾼 원래 글 — 초안을 고친 뒤에도 돌아갈 수 있게 계속 둠(리뷰), 칸이 비면(커밋함) 버림
   const now = useRef(value);
-  useEffect(() => { now.current = value; }, [value]);
+  useEffect(() => { now.current = value; if (!value) setUndo(null); }, [value]); // eslint-disable-line react-hooks/set-state-in-effect -- 커밋하면 옛 글을 버림
   const stop = useRef<AbortController | null>(null);
   useEffect(() => () => stop.current?.abort(), []);
 
@@ -30,7 +30,7 @@ export default function DraftWithAi({ root, kind, base, head, value, onChange, a
       if (ac.signal.aborted) return;
       if (now.current !== start) { toast(t("draft.edited")); return; }
       onChange(text);
-      if (start.trim()) setUndo({ before: start, after: text });
+      if (start.trim()) setUndo(start);
       if (c.hidden?.length) toast(t("draft.hidden", { n: c.hidden.length }));
     } catch (e) {
       if (!ac.signal.aborted) toast(t("draft.failed", { msg: String((e as Error)?.message ?? e).slice(0, 200) }), "error");
@@ -39,8 +39,8 @@ export default function DraftWithAi({ root, kind, base, head, value, onChange, a
   const cls = "flex shrink-0 items-center gap-1 whitespace-nowrap rounded px-1.5 py-0.5 text-[11px] font-medium text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-700 disabled:opacity-50 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-200";
   return (
     <div className="flex items-center justify-end gap-1">
-      {undo && undo.after === value && !busy && (
-        <button type="button" onClick={() => { onChange(undo.before); setUndo(null); }} className={cls}><IconArrowBackUp size={12} aria-hidden />{t("draft.undo")}</button>
+      {undo !== null && !busy && (
+        <button type="button" onClick={() => { onChange(undo); setUndo(value); }} className={cls}><IconArrowBackUp size={12} aria-hidden />{t("draft.undo")}</button>
       )}
       <button type="button" disabled={disabled} onClick={() => (busy ? stop.current?.abort() : void run())} className={cls}>
         {busy ? <IconLoader2 size={12} className="animate-spin" aria-hidden /> : <IconSparkles size={12} aria-hidden />}{t(busy ? "draft.writing" : "draft.write")}

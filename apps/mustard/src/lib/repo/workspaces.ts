@@ -112,6 +112,7 @@ export function autoRename(dir: string, name: string): Promise<string | null> {
     for (let i = 1; i <= 100; i++) {
       const next = `${head}${slug}${i === 1 ? "" : `-${i}`}`;
       if (!(await validBranch(dir, next)) || (await branchExists(dir, next, true))) continue;
+      if ((await autoNamable(dir)) !== old) return null; // 이름을 고르는 사이 푸시·이름 바꿈 — 직전에 한 번 더(리뷰)
       await git(dir, ["branch", "-m", old, next]); // branch.<이름>.* 설정(비교 기준·표시)도 git이 같이 옮김
       await git(dir, ["config", "--local", "--unset", `branch.${next}.${AUTO}`]).catch(() => {});
       return next;

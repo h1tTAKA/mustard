@@ -90,7 +90,8 @@ export default function NewWorkspaceDialog({ root, initial, onClose }: { root: s
   const create = async () => {
     if (!ready) return;
     setBusy(true);
-    const body: Record<string, unknown> = { action: "create", path: root, name: finalName, prefix, autoName: getSetting<boolean>(GKEYS.autoBranchName, GIT_DEFAULTS.autoBranchName) };
+    // autoName = 정말 아무것도 안 적었을 때만 — 한글 이름은 slug가 비지만 사람이 지은 이름이라 AI가 바꾸면 안 됨(리뷰)
+    const body: Record<string, unknown> = { action: "create", path: root, name: finalName, prefix, autoName: !(nameTouched && name.trim()) && getSetting<boolean>(GKEYS.autoBranchName, GIT_DEFAULTS.autoBranchName) };
     if (from === "branch" || from === "commit") body.base = base.trim();
     if (from === "pr" && ref) body.pr = { number: Number(num), headRefName: ref.headRefName, headRefOid: ref.headRefOid, cross: ref.cross };
     const r = await post(body).catch((e) => ({ ok: false, error: String(e) }));
