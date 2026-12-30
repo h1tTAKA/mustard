@@ -117,7 +117,7 @@ function load(root: string) {
       if (!ID_RE.test(j.id) || g.chats.has(j.id)) continue;
       // #1358 앱이 꺼진 동안 기다리던 권한 카드는 뺌 — 에이전트가 아직 기다리면 다시 물어 새 카드가 뜸(Claude 훅 재시도·Codex 대기 권한), 끝났으면 의미 없음
       const items = (Array.isArray(j.items) ? j.items : []).filter((it: ChatItem) => !(it.k === "perm" && it.state === "pending"));
-      g.chats.set(j.id, { id: j.id, root, cwd: j.cwd || root, provider: asProvider(j.provider), model: typeof j.model === "string" ? j.model : undefined, effort: typeof j.effort === "number" ? j.effort : undefined, bf: typeof j.bf?.a === "string" && typeof j.bf?.m === "string" ? { a: j.bf.a, m: j.bf.m } : undefined, mode: asMode(j.mode), archived: !!j.archived, title: String(j.title ?? ""), createdAt: Number(j.createdAt) || 0, updatedAt: Number(j.updatedAt) || Number(j.createdAt) || 0, sid: j.sid, cc: typeof j.cc === "string" ? j.cc : undefined, cur: Number.isInteger(j.cur) ? j.cur : undefined, token: typeof j.token === "string" && /^[a-f0-9-]{36}$/.test(j.token) ? j.token : randomUUID() /* #1358 앱이 꺼진 동안 살아 있던 claude의 훅이 같은 토큰으로 들어옴 — 매번 새로 만들면 "unknown chat"으로 전부 거부 */, pending: new Map(), handedOff: !!j.handedOff, ...(j.origin === "automation" || j.origin === "look" || j.origin === "repo" || j.origin === "request" || j.origin === "slack" ? { origin: j.origin as ChatOrigin } : {}), tl: { items, streaming: "", busy: false }, ...(j.sid ? {} : { idleAt: Date.now() }) }); // 세션이 있던 채팅은 다시 붙어 본 뒤에 쉰 때를 정함(SNA가 늦게 떠도 살아 있는 실행을 죽었다고 하지 않게, 리뷰)
+      g.chats.set(j.id, { id: j.id, root, cwd: j.cwd || root, provider: asProvider(j.provider), model: typeof j.model === "string" ? j.model : undefined, effort: typeof j.effort === "number" ? j.effort : undefined, bf: typeof j.bf?.a === "string" && typeof j.bf?.m === "string" ? { a: j.bf.a, m: j.bf.m, ...(typeof j.bf.r === "string" ? { r: j.bf.r } : {}) } : undefined, mode: asMode(j.mode), archived: !!j.archived, title: String(j.title ?? ""), createdAt: Number(j.createdAt) || 0, updatedAt: Number(j.updatedAt) || Number(j.createdAt) || 0, sid: j.sid, cc: typeof j.cc === "string" ? j.cc : undefined, cur: Number.isInteger(j.cur) ? j.cur : undefined, token: typeof j.token === "string" && /^[a-f0-9-]{36}$/.test(j.token) ? j.token : randomUUID() /* #1358 앱이 꺼진 동안 살아 있던 claude의 훅이 같은 토큰으로 들어옴 — 매번 새로 만들면 "unknown chat"으로 전부 거부 */, pending: new Map(), handedOff: !!j.handedOff, ...(j.origin === "automation" || j.origin === "look" || j.origin === "repo" || j.origin === "request" || j.origin === "slack" ? { origin: j.origin as ChatOrigin } : {}), tl: { items, streaming: "", busy: false }, ...(j.sid ? {} : { idleAt: Date.now() }) }); // 세션이 있던 채팅은 다시 붙어 본 뒤에 쉰 때를 정함(SNA가 늦게 떠도 살아 있는 실행을 죽었다고 하지 않게, 리뷰)
       if (Array.isArray(j.declined)) g.chats.get(j.id)!.declined = j.declined.filter((x: unknown): x is string => typeof x === "string"); // 앱을 다시 켜도 거절 이유 유지(리뷰)
       if (j.sid) g.bySid.set(j.sid, j.id);
     } catch { /* 깨진 파일은 건너뜀 */ }
@@ -560,7 +560,7 @@ function ownFiles(c: Chat) {
   const a = touched("ABOUT.md"), m = touched("MEMORY.md");
   if (!a && !m) return;
   const now = botFilesNow(c.root).bf;
-  c.bf = { a: a ? now.a : c.bf.a, m: m ? now.m : c.bf.m };
+  c.bf = { ...c.bf, a: a ? now.a : c.bf.a, m: m ? now.m : c.bf.m };
   persist(c);
 }
 // 살아 있는 에이전트 확보 — 없으면(첫 보내기·앱 재시작 뒤) SNA 세션을 만들거나 저장된 대화로 이어 시작.
@@ -608,7 +608,7 @@ async function ensureAgentOnce(c: Chat, origin: string) {
 }
 
 // 보내기 — 일하는 중에 보내도 됨(실측: 같은 턴에 이어 붙음). 이미지는 저장해 화면에 보이고 에이전트에도 같이 감.
-export async function sendChat(root: string, id: string, text: string, images: { base64: string; mime: string }[], origin: string): Promise<{ ok: boolean; error?: string }> {
+export async function sendChat(root: string, id: string, text: string, images: { base64: string; mime: string }[], origin: string): Promise<{ ok: boolean; error?: string; kept?: true }> { // kept = 실패했지만 글은 대화에 남음(화면이 대기열로 되돌리지 않게, #1505)
   load(root);
   const c = g.chats.get(id);
   if (!c || c.root !== root) return { ok: false, error: "unknown chat" };
@@ -644,7 +644,7 @@ export async function sendChat(root: string, id: string, text: string, images: {
     if (taken.length) { c.declinedSending?.delete(taken); c.declined = [...taken, ...(c.declined ?? [])]; } // 못 보냈으면 다음에 다시
     const why = String((e as Error)?.message ?? e).slice(0, 400);
     pushItem(c, { k: "error", text: why }); setBusy(c, false); persist(c);
-    return { ok: false, error: why };
+    return { ok: false, error: why, kept: true };
   }
 }
 

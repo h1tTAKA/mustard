@@ -196,7 +196,10 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
     if (scrollOn) stick.current = true;
     setNote("");
     const r = await post("/api/chat/send", { root, id, text, images: images.map(({ base64, mime }) => ({ base64, mime })) });
-    if (!r?.ok && r?.error) setNote(r.error === "handed-off" ? t("achat.handedOff") : r.error === "hidden-only" ? t("achat.hiddenOnly") : String(r.error));
+    if (r?.ok) return;
+    setNote(r?.error === "handed-off" ? t("achat.handedOff") : r?.error === "hidden-only" ? t("achat.hiddenOnly") : r?.error ? String(r.error) : t("achat.notSent"));
+    // #1505 서버가 받기 전에 막힘(연결 끊김·넘긴 대화) — 글이 어디에도 안 남으므로 대기열 맨 앞에 붙잡아 둠(다시 보내기·고치기는 대기열 버튼으로)
+    if (!r?.kept && r?.error !== "hidden-only") { setQueue((q) => [{ id: ++qid.current, text, images }, ...q]); setPaused(true); }
   }, [root, id, scrollOn, t]);
   // 일하는 중이면 대기열(⌘Enter면 바로) — 쉬게 되면 맨 앞 하나를 보냄
   const onSend = (text: string, images: Img[], immediate: boolean) => {
