@@ -5,7 +5,7 @@
 import { type RefObject, useEffect, useMemo, useState } from "react";
 import {
   IconCode, IconFileText, IconMessage2, IconLayoutDashboard, IconCards, IconHome, IconSettings,
-  IconFiles, IconFileCode, IconMessages, IconTerminal2, IconSparkles, IconRobot,
+  IconFiles, IconFileCode, IconMessages, IconTerminal2, IconSparkles, IconRobot, IconCloudDownload, IconFolderPlus,
 } from "@tabler/icons-react";
 import { botName, type Bot } from "@/components/bots/useBots";
 import { useT, useShortcut, useShortcutHint, shortcutHint, installShortcutDispatcher, useQuickCommands, quickCommandsFor, useToast } from "@mustard/core";
@@ -34,6 +34,8 @@ const VIEW_ICON: Record<ViewMode, React.ReactNode> = {
 // 탭 종류별 아이콘 — WorkspaceTabs 탭바(MODE_TAB)·레포(IconFiles)와 동일.
 const TAB_ICON: Record<AddKind, React.ReactNode> = {
   repo: <IconFiles size={16} stroke={2} aria-hidden />,
+  clone: <IconCloudDownload size={16} stroke={2} aria-hidden />, // #1501
+  create: <IconFolderPlus size={16} stroke={2} aria-hidden />,
   ask: <IconMessages size={16} stroke={2} aria-hidden />,
   code: <IconFileCode size={16} stroke={2} aria-hidden />,
   text: <IconFileText size={16} stroke={2} aria-hidden />,
@@ -88,10 +90,10 @@ export default function GlobalCommandPalette({
         shortcut: i < 8 ? shortcutHint(`repo.goto${i + 1}`) : undefined, // #1029 ⌘⌥1~8(9는 "마지막"이라 생략)
         run: () => workspaceRef.current?.activate(tb.key),
       }));
-      const newKinds: AddKind[] = ["repo", ...(isNunopiEnabled() ? NUNOPI_TAB_KINDS : [])];
+      const newKinds: AddKind[] = ["repo", "clone", "create", ...(isNunopiEnabled() ? NUNOPI_TAB_KINDS : [])];
       const newTabs: Command[] = newKinds.map((k) => ({
         id: `new:${k}`, section: t("palette.section.newTab"),
-        label: `${t("palette.newTab")}: ${k === "repo" ? t("palette.tabRepo") : t(`mode.${k}`)}`,
+        label: k === "clone" || k === "create" ? t(`repoGet.${k}.title`) : `${t("palette.newTab")}: ${k === "repo" ? t("palette.tabRepo") : t(`mode.${k}`)}`,
         icon: TAB_ICON[k], run: () => workspaceRef.current?.addTab(k),
       }));
       // #1194 빠른 명령 — 레포 탭일 때만, 이 레포 것 먼저. 맨 위 섹션.
