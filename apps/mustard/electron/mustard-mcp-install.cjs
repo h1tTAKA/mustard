@@ -7,7 +7,7 @@
 const { readFileSync, writeFileSync, mkdirSync, existsSync, renameSync, statSync, unlinkSync, realpathSync, lstatSync, readlinkSync } = require("node:fs");
 const { execFile } = require("node:child_process");
 // npm으로 깐 CLI(codex 등)는 node로 도는 스크립트 — Dock에서 켜면 PATH에 node가 없을 수 있어, 보통 옆에 있는 node를 찾게 그 폴더를 앞에 붙임
-const cliEnv = (cmd) => ({ ...process.env, PATH: [require("node:path").dirname(cmd), process.env.PATH || "/usr/bin:/bin:/usr/sbin:/sbin"].join(":") });
+const cliEnv = (cmd, { isAbsolute, dirname } = require("node:path")) => ({ ...process.env, PATH: [...(isAbsolute(cmd) ? [dirname(cmd)] : []), process.env.PATH || "/usr/bin:/bin:/usr/sbin:/sbin"].join(":") });
 const { join, dirname, resolve } = require("node:path");
 const { homedir } = require("node:os");
 
