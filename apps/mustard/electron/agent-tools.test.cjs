@@ -22,7 +22,7 @@ const T = require("./agent-tools.cjs");
 
   // 요약에 옵션 값이 안 나옴
   const B = (command, ...args) => T.brief({ command, args, env: {} });
-  assert.deepStrictEqual([B("npx", "-y", "pkg", "--token", "sk-1"), B("npx", "--token", "sk-1"), B("npx", "-y", "--api-key", "sk-1", "pkg"), B("node", "/a/s.js", "sk-1"), B("srv", "sk-1")], ["npx pkg", "npx", "npx", "node s.js", "srv"]);
+  assert.deepStrictEqual([B("npx", "-y", "pkg", "--token", "sk-1"), B("npx", "--token", "sk-1"), B("npx", "-y", "--api-key", "sk-1", "pkg"), B("node", "/a/s.js", "sk-1"), B("srv", "sk-1"), B("npx -y @a/b --key sk-1"), B("KEY=sk-1 npx x")], ["npx pkg", "npx", "npx", "node s.js", "srv", "npx", ""]);
   // 다 못 옮기는 것·꺼 둔 것
   const off = new Set(), odd = T.fromToml(`[mcp_servers]\n# 주석\n[mcp_servers.a]\ncommand = "x"\nenabled = false\n[mcp_servers.b]\ncommand = "x"\nenabled_tools = ["read"]\n[mcp_servers.c]\ncommand = "x"\nenv.K = "v"\n[mcp_servers.e]\ncommand = "x"\ntool_timeout_sec = 300\n[mcp_servers.f]\ncommand = "x"\nargs = "-y p"\n[projects."/a[b]"]\ncommand = "no"\n[mcp_servers.'d']\ncommand = "x"\n`, off);
   assert.deepStrictEqual(odd, { a: { command: "x", args: [], env: {} }, b: null, c: null, e: null, f: null, d: { command: "x", args: [], env: {} } }); assert.deepStrictEqual([...off], ["a"]);
@@ -61,6 +61,10 @@ const T = require("./agent-tools.cjs");
   await leak({ url: "https://a.b/mcp?token=sk-12345", headers: {} }, "cannot reach https://a.b/mcp?token=sk-12345"); await leak({ url: "https://a.b/mcp?token=sk-12345", headers: {} }, "bad token sk-12345");
   await leak({ url: "https://a.b/mcp", headers: { Authorization: "Bearer sk-abcdef" } }, "401 for sk-abcdef"); await leak({ command: "x", args: ["--key=sk-abcdef"] }, "no sk-abcdef");
   await leak({ command: "x", args: [], env: { K: `sk-${"q".repeat(150)}` } }, `${"e".repeat(150)} sk-${"q".repeat(150)}`); // 자르는 자리에 걸친 비밀
+  await leak({ command: "x", args: [], env: { DB: "postgres://me:sk-hunter@h/db" } }, "auth failed for sk-hunter");
+  await assert.rejects(T.addMcp(o, { name: "__proto__", agent: "cursor", def: { command: "x", args: [] } }), /bad name/);
+  put(".gemini/settings.json", JSON.stringify({ mcpServers: { ev: { url: "https://a.b/sse" }, ht: { httpUrl: "https://a.b/mcp" } } }));
+  await T.copyMcp(o, { name: "ev", agent: "claude" }); assert.ok(calls.at(-1).join(" ").includes("--transport sse ev"), "Gemini의 url은 SSE"); await T.copyMcp(o, { name: "ht", agent: "claude" }); assert.ok(calls.at(-1).join(" ").includes("--transport http ht"));
   const quiet = await T.addMcp({ ...o, run: undefined, clis: { claude: "/usr/bin/false" } }, { name: "z", agent: "claude", def: { command: "x", args: ["sk-abcdef"] } }).catch((e) => e.message); assert.strictEqual(quiet, "cli: exit 1", "명령줄이 오류 글에 안 나옴");
   // PATH에 없는 자리의 node로 도는 CLI(Dock에서 켠 앱) — 옆에 있는 것을 찾음
   assert.ok(!require("./mustard-mcp-install.cjs").cliEnv("codex").PATH.startsWith("."), "경로 없는 이름이면 지금 폴더를 PATH에 넣지 않음");

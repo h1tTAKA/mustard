@@ -184,6 +184,8 @@ mkdirSync(join(m1.dir, "assets")); writeFileSync(join(m1.dir, "assets", "only-he
 assert.strictEqual(await why(), "ignored", "공유 폴더 이름이지만 링크가 아님"); assert.ok((await checkWorkspace(root, m1.dir)).ignored.includes("assets"), "손으로 지우는 창에도 보임");
 execFileSync("rm", ["-r", join(m1.dir, "assets")]); mkdirSync(join(root, "assets")); symlinkSync(join(root, "assets"), join(m1.dir, "assets")); assert.strictEqual(await why(), undefined, "링크면 메인에 원본이 있음");
 // 다른 곳에서 cd로 들어와 도는 프로그램
+{ const ko = join(tmp, "한글 폴더"), keep = { LANG: process.env.LANG, LC_ALL: process.env.LC_ALL, LC_CTYPE: process.env.LC_CTYPE }; mkdirSync(ko); for (const k of Object.keys(keep)) delete process.env[k];
+  const q = spawn("sleep", ["30"], { cwd: ko }); await new Promise((r) => setTimeout(r, 300)); assert.strictEqual(await runsIn(ko), true, "언어 값이 없어도 한글 경로를 알아봄"); q.kill(); await new Promise((r) => q.once("exit", r)); for (const [k, v] of Object.entries(keep)) if (v !== undefined) process.env[k] = v; }
 assert.strictEqual(await runsIn(m1.dir), false); const p = spawn("sleep", ["30"], { cwd: m1.dir }); await new Promise((r) => setTimeout(r, 300)); assert.strictEqual(await runsIn(m1.dir), true); p.kill(); await new Promise((r) => p.once("exit", r));
 { // 목록 정리 — 앱 밖에서 지운 것은 빠지고, 뺀 외장 디스크의 것은 남음
   const f = process.env.MUSTARD_WORKSPACES_FILE!, l = JSON.parse(readFileSync(f, "utf8")) as string[]; writeFileSync(f, JSON.stringify([...l, join(tmp, "gone"), "/Volumes/없는디스크/a/b", "/Volumes/없는디스크/c"]));

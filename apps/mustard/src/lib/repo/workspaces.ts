@@ -266,10 +266,11 @@ export async function mergedCheck(root: string, dir: string, pr: { headRefName: 
   return keep(undefined, c.ignoredCount);
 }
 // 이 폴더 안에서 도는 프로그램이 있나(셸은 뺌 — 노는 터미널) — 터미널 목록은 띄운 폴더만 알아 cd로 들어온 것·앱 밖 터미널을 못 봄
+// LC_ALL = Dock에서 켠 앱에는 언어 값이 없어 lsof가 한글 경로를 \xed…로 바꿔 냄(못 알아보면 쓰는 중인 것을 지움)
 // 모르면(시간 초과, lsof를 못 돌림) 도는 것으로 침 — 지우지 않게. 끝난 코드 1은 "없음"이거나 일부를 못 읽은 것이라 나온 것만 봄
 const SHELLS = /^-?(zsh|bash|sh|fish|dash|ksh|tcsh|nu|pwsh|login)$/;
 export async function runsIn(dir: string): Promise<boolean> {
-  const out = await new Promise<string>((res) => execFile(process.platform === "darwin" ? "/usr/sbin/lsof" : "lsof", ["-w", "-d", "cwd", "-Fcn"], { timeout: 15_000, maxBuffer: 20_000_000 }, (e, o) => res(e && typeof (e as { code?: unknown }).code !== "number" ? "\0" : String(o))));
+  const out = await new Promise<string>((res) => execFile(process.platform === "darwin" ? "/usr/sbin/lsof" : "lsof", ["-w", "-d", "cwd", "-Fcn"], { timeout: 15_000, maxBuffer: 20_000_000, env: { ...process.env, LC_ALL: process.platform === "darwin" ? "en_US.UTF-8" : "C.UTF-8" } }, (e, o) => res(e && typeof (e as { code?: unknown }).code !== "number" ? "\0" : String(o))));
   if (out === "\0") return true;
   const at = real(dir); let cmd = "";
   for (const l of out.split("\n")) { if (l[0] === "c") cmd = l.slice(1); else if (l[0] === "n" && (l.slice(1) === at || l.startsWith(`${at}/`, 1)) && !SHELLS.test(cmd)) return true; }
