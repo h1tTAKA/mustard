@@ -41,6 +41,13 @@ const { trustAgentFolder, claudeConfigFile } = require("./agent-trust.cjs");
   assert.strictEqual(await trustAgentFolder("claude", dir, opts), "main-untrusted");
   writeFileSync(realCfg, JSON.stringify({ userID: "u", projects: { [main]: { hasTrustDialogAccepted: true }, [dir]: { allowedTools: ["x"] } } }));
   assert.strictEqual(await trustAgentFolder("claude", dir, opts), "granted");
+  // #1513 고른 위치 — 적어 둔 폴더만, 그 옆 폴더는 아님
+  const far = join(home, "elsewhere", "c"), near = join(home, "elsewhere", "d");
+  git(main, "worktree", "add", "-q", far, "-b", "far-c"); git(main, "worktree", "add", "-q", near, "-b", "near-d");
+  assert.strictEqual(await trustAgentFolder("claude", far, opts), "outside", "적기 전");
+  mkdirSync(join(home, ".nunopi"), { recursive: true }); writeFileSync(join(home, ".nunopi", "workspaces.json"), JSON.stringify([far]));
+  assert.strictEqual(await trustAgentFolder("claude", far, opts), "granted");
+  assert.strictEqual(await trustAgentFolder("claude", near, opts), "outside");
   assert.ok(lstatSync(f).isSymbolicLink(), "링크 유지");
   const j = JSON.parse(readFileSync(realCfg, "utf8"));
   assert.deepStrictEqual(j.projects[dir], { allowedTools: ["x"], hasTrustDialogAccepted: true }, "기존 값 보존");

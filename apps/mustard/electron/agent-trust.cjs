@@ -20,6 +20,10 @@ const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
 function trustRoots(home, env = process.env) {
   return [env.MUSTARD_WORKSPACES_DIR || join(home, "mustard", "workspaces"), env.MUSTARD_WORKTREE_DIR || join(home, ".nunopi", "worktrees")].map(real);
 }
+// 설정에서 고른 다른 위치에 만든 작업공간 — 서버가 만들 때 적어 둔 폴더만(src/lib/repo/workspaces.ts noteMade)
+function madeElsewhere(dir, home, env = process.env) {
+  try { const j = JSON.parse(readFileSync(env.MUSTARD_WORKSPACES_FILE || join(home, ".nunopi", "workspaces.json"), "utf8")); return Array.isArray(j) && j.some((d) => typeof d === "string" && real(d) === dir); } catch { return false; }
+}
 const inRoots = (dir, roots) => roots.some((r) => dir.startsWith(r + sep));
 
 // 작업공간의 메인 폴더 = 공용 .git의 부모(linked worktree일 때만). 아니면 null.
@@ -101,7 +105,7 @@ async function trustAgentFolder(agent, dir, opts = {}) {
   if (!dir || agent !== "claude") return "skipped";
   dir = resolve(dir); // ".." 조각 정리
   try { if (!statSync(dir).isDirectory()) return "skipped"; } catch { return "skipped"; }
-  if (!inRoots(real(dir), trustRoots(opts.home, opts.env))) return "outside";
+  if (!inRoots(real(dir), trustRoots(opts.home, opts.env)) && !madeElsewhere(real(dir), opts.home, opts.env)) return "outside";
   const main = await mainOf(dir);
   if (!main) return "not-worktree";
   if (!(await knownCode(dir, main))) return "unknown-code";
