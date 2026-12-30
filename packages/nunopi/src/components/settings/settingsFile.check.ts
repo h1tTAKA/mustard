@@ -24,6 +24,13 @@ assert.deepStrictEqual(readSettingsFile(file({ [TKEYS.minContrast]: 4.5 }), {})!
 for (const t of ["", "{", "[]", "null", '{"kind":"x","settings":{}}', file([1])]) assert.strictEqual(readSettingsFile(t, {}), null, t);
 for (const k of [CKEYS.skipDelete, CKEYS.skipCloseTab, WKEYS.killTerminalsOnClose, BROWSER_KEYS.agentControl]) assert.ok(LOCAL_ONLY.includes(k), `안전을 낮추는 설정: ${k}`);
 for (const [k, v] of [[BROWSER_KEYS.defaultZoom, 0], [CHATKEYS.width, "huge"], [TKEYS.cursorOpacity, 9], [TKEYS.minContrast, 99]] as const) assert.strictEqual(readSettingsFile(file({ [k]: v }), {})!.skipped, 1, k);
+for (const [k, v] of [[APKEYS.uiFont, "toString"], ["git.draftProvider", "nope"], [TKEYS.gpuMode, "x"]]) assert.strictEqual(readSettingsFile(file({ [k]: v }), {})!.skipped, 1, k);
+assert.deepStrictEqual(readSettingsFile(file({ "git.draftProvider": "codex-agent" }), {})!.values, { "git.draftProvider": "codex-agent" });
+// 테마 — 이름이 같으면 내 것
+const { BUILTIN_TERMINAL_THEMES } = await import("@mustard/core/terminalThemes");
+const th = (name: string, i: number) => ({ ...BUILTIN_TERMINAL_THEMES[i], name });
+const got = readSettingsFile(file({ [TKEYS.customThemes]: [th("Mine", 1), th("New", 1)] }), { [TKEYS.customThemes]: [th("Mine", 0)] })!.values[TKEYS.customThemes] as { name: string; colors: unknown }[];
+assert.deepStrictEqual(got.map((x) => x.name), ["Mine", "New"]); assert.deepStrictEqual(got[0].colors, BUILTIN_TERMINAL_THEMES[0].colors);
 // 화면에 없는 섹션은 안 바꿈, 이름을 돌려줌
 assert.deepStrictEqual(F.readSettingsFile(file({ [TKEYS.fontSize]: 14, [APKEYS.uiZoom]: 1.2 }), {}, (s) => s === "set-appearance"), { values: { [APKEYS.uiZoom]: 1.2 }, labels: ["settings.uiZoom"], skipped: 1 });
 // 기본값을 그대로 내보낸 파일은 전부 받아들여야 함(범위·값 표가 실제 기본값과 어긋나면 여기서 걸림)

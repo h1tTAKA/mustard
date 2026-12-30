@@ -1,8 +1,9 @@
 // 설정 옮기기 — 바꾼 설정만 파일로 내보내고 가져옴. 설정 표(KNOWN_SETTINGS)에 있는 것 중에서만(허용 목록)이라 새로 생긴 비밀이 말없이 새지 않음.
 // 안 옮기는 것: 권한·폴더 신뢰·확인 창 끄기·탭 닫을 때 터미널 끄기·에이전트의 브라우저 조작·셸(남이 준 파일로 "전부 허용"이 켜지거나 다른 프로그램이 돌면 안 됨), 폴더·마이크·받아 둔 음성 모델(컴퓨터마다 다름),
 // 표에 없는 것(API 키, 에이전트 인자·환경변수, 하나로 고정한 테마·언어·단축키).
-import { AKEYS, APKEYS, BROWSER_KEYS, CHATKEYS, CKEYS, EKEYS, NKEYS, SETTING_DEFAULTS, TKEYS, VOICEKEYS, WKEYS, isChanged } from "@mustard/core/settings";
-import { addCustomThemes, readStoredTheme } from "@mustard/core/terminalThemes";
+import { AKEYS, APKEYS, ARCHKEYS, ARCH_DEPTHS, BROWSER_KEYS, CHATKEYS, CKEYS, CUKEYS, EKEYS, GKEYS, NKEYS, NOTIF_SOUNDS, SETTING_DEFAULTS, TKEYS, VOICEKEYS, WKEYS, isChanged } from "@mustard/core/settings";
+import { addCustomThemes, CUSTOM_THEMES_MAX, readStoredTheme } from "@mustard/core/terminalThemes";
+import type { AgentProviderKind } from "@mustard/core";
 import { KNOWN_SETTINGS } from "./settingsKeys.ts";
 
 const KIND = "mustard-settings";
@@ -14,7 +15,11 @@ const portable = (visible: (section: string) => boolean): Map<string, string> =>
 // 설정 화면이 고르게 하는 범위·값과 같게
 const RANGE: Record<string, [number, number]> = { [APKEYS.uiZoom]: [0.8, 1.4], [TKEYS.fontSize]: [9, 28], [TKEYS.lineHeight]: [0.8, 2], [TKEYS.scrollback]: [100, 100_000], [CHATKEYS.textScale]: [0.8, 1.8], [CHATKEYS.codeScale]: [0.8, 1.6], [EKEYS.fontSize]: [9, 24], [EKEYS.diffFoldContext]: [1, 20], [NKEYS.volume]: [0, 100],
   [BROWSER_KEYS.defaultZoom]: [25, 500], [TKEYS.scrollSensitivity]: [0.5, 3], [TKEYS.fastScrollSensitivity]: [1, 10], [TKEYS.tuiScrollSensitivity]: [1, 10], [TKEYS.paddingX]: [0, 40], [TKEYS.paddingY]: [0, 40], [TKEYS.cursorOpacity]: [0.1, 1], [TKEYS.fontWeight]: [100, 900], [TKEYS.fontWeightBold]: [100, 900] };
-const ONE_OF: Record<string, string[]> = { [APKEYS.themeMode]: ["fixed", "system"], [CHATKEYS.defaultView]: ["ask", "term", "chat"], [CHATKEYS.sendKey]: ["enter", "mod"], [CHATKEYS.lineSpacing]: ["tight", "normal", "loose"], [CHATKEYS.width]: ["narrow", "normal", "wide", "full"], [EKEYS.diffView]: ["unified", "split"],
+const AIS: AgentProviderKind[] = ["claude-agent", "codex-agent", "opencode-agent", "openai-app-server", "openai-api-key", "hermes-local", "openai-compatible"];
+const AI_KEYS = [GKEYS.prReviewProvider, GKEYS.draftProvider, CUKEYS.sessionsProvider, CUKEYS.explainProvider, CUKEYS.diffProvider, CUKEYS.chatProvider, ARCHKEYS.provider];
+const ONE_OF: Record<string, readonly string[]> = { ...Object.fromEntries(AI_KEYS.map((k) => [k, ["", ...AIS]])), // "" = 기본 AI
+  [APKEYS.uiFont]: ["default", "system", "mono"], [TKEYS.gpuMode]: ["auto", "on", "off"], [TKEYS.macOptionAsAlt]: ["auto", "both", "left", "right", "off"], [NKEYS.sound]: ["default", "none", ...NOTIF_SOUNDS], [BROWSER_KEYS.searchEngine]: ["google", "duckduckgo", "bing", "kagi"], [ARCHKEYS.defaultDepth]: ARCH_DEPTHS,
+  [APKEYS.themeMode]: ["fixed", "system"], [CHATKEYS.defaultView]: ["ask", "term", "chat"], [CHATKEYS.sendKey]: ["enter", "mod"], [CHATKEYS.lineSpacing]: ["tight", "normal", "loose"], [CHATKEYS.width]: ["narrow", "normal", "wide", "full"], [EKEYS.diffView]: ["unified", "split"],
   [VOICEKEYS.mode]: ["auto", "hold", "toggle"], [WKEYS.startMode]: ["last", "repo", "bots"], [AKEYS.keepAwake]: ["off", "working", "always"], [BROWSER_KEYS.userAgent]: ["clean", "default"], [TKEYS.cursorStyle]: ["bar", "block", "underline"], [TKEYS.linkTarget]: ["app", "external"], [TKEYS.linkClick]: ["open", "menu", "off"], [TKEYS.shortcutPriority]: ["app", "terminal"] };
 const OBJECTS: string[] = [TKEYS.customThemes, TKEYS.colorOverridesDark, TKEYS.colorOverridesLight]; // 읽는 쪽이 항목마다 다시 확인함
 
@@ -38,7 +43,10 @@ export function readSettingsFile(text: string, now: Record<string, unknown>, vis
   try { j = JSON.parse(text.replace(/^\uFEFF/, "")); } catch { return null; }
   if (!j || j.kind !== KIND || typeof j.settings !== "object" || !j.settings || Array.isArray(j.settings)) return null;
   const can = portable(visible), rows = Object.entries(j.settings as Record<string, unknown>), ok = rows.filter(([k, v]) => can.has(k) && fits(k, v));
-  for (const r of ok) if (r[0] === TKEYS.customThemes) r[1] = addCustomThemes(now[TKEYS.customThemes], (r[1] as unknown[]).flatMap((x) => readStoredTheme(x) ?? [])); // 내 테마에 더함(통째로 바꾸면 사라짐)
+  for (const r of ok) if (r[0] === TKEYS.customThemes) { // 내 테마에 더함 — 이름이 같으면 내 것을 둠
+    const mine = addCustomThemes(now[r[0]], []), more = addCustomThemes([], (r[1] as unknown[]).flatMap((x) => readStoredTheme(x) ?? [])).filter((x) => !mine.some((m) => m.name === x.name));
+    r[1] = [...mine, ...more].slice(0, CUSTOM_THEMES_MAX);
+  }
   const cur = (k: string) => JSON.stringify(k in now ? now[k] : SETTING_DEFAULTS[k]);
   const diff = ok.filter(([k, v]) => JSON.stringify(v) !== cur(k));
   return { values: Object.fromEntries(diff), labels: [...new Set(diff.map(([k]) => can.get(k)!))], skipped: rows.length - ok.length };
