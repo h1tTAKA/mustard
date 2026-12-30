@@ -1,7 +1,7 @@
 "use client";
 
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
-import { IconFiles, IconPlus, IconX, IconMessages, IconFileCode, IconFileText, IconCards, IconBell, IconBellOff } from "@tabler/icons-react";
+import { IconFiles, IconPlus, IconX, IconMessages, IconFileCode, IconFileText, IconCards, IconBell, IconBellOff, IconCopy, IconRobot } from "@tabler/icons-react";
 import { useT, useShortcut } from "@mustard/core";
 import { agentNotifyOn, getSetting, setSetting, subscribeSettings, useSetting, AKEYS, AGENT_DEFAULTS, UPDATE_KEYS, BROWSER_KEYS, BROWSER_DEFAULTS, NKEYS, NOTIF_DEFAULTS, CKEYS, desktopNotify, WKEYS, WORKSPACE_DEFAULTS } from "@mustard/core";
 import { crewRoomOpen } from "./crew/crewUi";
@@ -27,6 +27,9 @@ import StartHome from "@/components/workspace/StartHome";
 import RepoGetDialog, { type GetKind } from "@/components/workspace/RepoGetDialog";
 import { addRecent, readRecent, seedRecent, writeRecent } from "@/lib/recentRepos";
 import { useBotActivity } from "@/components/bots/useBotActivity";
+import BotMenu from "@/components/bots/BotMenu";
+import HandToBot from "@/components/workspace/HandToBot";
+import { repoAt } from "@/lib/mainRepo";
 import BotHome, { type BotAskIn } from "@/components/bots/BotHome";
 import { useFullscreen } from "@mustard/nunopi";
 import type { AgentProviderKind, ProviderSettings } from "@mustard/core";
@@ -124,6 +127,9 @@ const WorkspaceTabs = forwardRef<WorkspaceTabsHandle, WorkspaceTabsProps>(functi
   const botActivity = useBotActivity(active && mode === "bots", t); // #1470 봇 상태 점·알림 — 봇 화면을 안 열어도 알림
   const [botsSeen, setBotsSeen] = useState(false);
   const switchMode = useCallback((m: WsMode) => { setMode(m); if (m === "bots") setBotsSeen(true); }, []);
+  const [tabMenu, setTabMenu] = useState<{ x: number; y: number; key: string; label: string; root: string | null } | null>(null); // #1505 탭 오른쪽 클릭
+  const [handTo, setHandTo] = useState<{ x: number; y: number; root: string } | null>(null);
+  const closeTabMenu = useCallback(() => setTabMenu(null), []);
   const fullscreen = useFullscreen();
   const modeSeq = useRef(0); // 모드 탭 id 세션 카운터(같은 ms 충돌 방지, #769)
   const [addMenu, setAddMenu] = useState<{ left: number; top: number } | null>(null); // "+" 드롭다운 픽커(#769)
@@ -513,6 +519,7 @@ const WorkspaceTabs = forwardRef<WorkspaceTabsHandle, WorkspaceTabsProps>(functi
     });
   }
   function tabPointerDown(e: React.PointerEvent<HTMLDivElement>, key: string) {
+    if (e.button !== 0) return; // 오른쪽 클릭은 메뉴(#1505)
     if ((e.target as HTMLElement).closest("button")) return; // 닫기 버튼은 자체 클릭 — 드래그 시작 안 함.
     e.currentTarget.setPointerCapture(e.pointerId);
     dragState.current = { key, startX: e.clientX, moved: false };
@@ -557,6 +564,16 @@ const WorkspaceTabs = forwardRef<WorkspaceTabsHandle, WorkspaceTabsProps>(functi
     const key = `repo:${path}`;
     // 추가는 updater 내에서 재확인 — 폴더 피커 동시 resolve 등 레이스 시 이중 추가 방지.
     setTabs((prev) => (prev.some((x) => tabKey(x) === key) ? prev : [...prev, { type: "repo", path }]));
+    activate(key);
+  }
+  // #1505 봇 화면에서 레포로 — 열린 탭이면 그 탭, worktree면 메인 탭 안에서 그 폴더를, 없어졌으면 알리기만
+  async function openRepoAt(path: string) {
+    const ok = await desktop?.repoGet?.existing([path]).catch(() => null);
+    if (ok && !ok.length) { toast(t("home.gone"), "error"); return; }
+    const hit = tabsRef.current.find((x) => x.type === "repo" && (x.wt ?? x.path) === path);
+    if (hit) { activate(tabKey(hit)); return; }
+    const at = await repoAt(path), key = `repo:${at.path}`, tab: Tab = { type: "repo", ...at };
+    setTabs((prev) => (prev.some((x) => tabKey(x) === key) ? prev.map((x) => (tabKey(x) === key ? tab : x)) : [...prev, tab]));
     activate(key);
   }
   async function addRepoTab() {
@@ -663,6 +680,8 @@ const WorkspaceTabs = forwardRef<WorkspaceTabsHandle, WorkspaceTabsProps>(functi
     setVisited((prev) => { if (!prev.has(key)) return prev; const n = new Set(prev); n.delete(key); return n; });
   }
 
+  const askClose = async (key: string, label: string) => { if (await confirm({ skipKey: CKEYS.skipCloseTab, title: label, message: t("workspace.closeTabConfirm"), detail: t(getSetting<boolean>(WKEYS.killTerminalsOnClose, WORKSPACE_DEFAULTS.killTerminalsOnClose) ? "workspace.closeTabConfirmDetailKill" : "workspace.closeTabConfirmDetail"), confirmText: t("workspace.closeTab"), tone: "warn" })) closeTab(key); };
+
   if (mounted && !desktop) {
     return <div className="flex h-full flex-1 items-center justify-center p-8 text-center text-[13px] text-zinc-400 dark:text-zinc-500">{t("workspace.desktopOnly")}</div>;
   }
@@ -692,6 +711,7 @@ const WorkspaceTabs = forwardRef<WorkspaceTabsHandle, WorkspaceTabsProps>(functi
           : "before:absolute before:-left-0.5 before:top-1/2 before:h-4/5 before:w-0.5 before:-translate-y-1/2 before:rounded-full before:bg-mustard-500 dark:before:bg-mustard-400";
         return (
           <div key={key} data-tab-key={key} title={p ?? label}
+            onContextMenu={(e) => { e.preventDefault(); setHover(null); setTabMenu({ x: e.clientX, y: e.clientY, key, label, root: tab.type === "repo" ? tab.wt ?? tab.path : null }); }}
             onPointerDown={(e) => tabPointerDown(e, key)}
             onPointerMove={tabPointerMove}
             onPointerUp={tabPointerUp}
@@ -703,7 +723,7 @@ const WorkspaceTabs = forwardRef<WorkspaceTabsHandle, WorkspaceTabsProps>(functi
             <span className="max-w-[12rem] truncate whitespace-nowrap font-medium">{label}</span>
             {/* #1170 레포 탭 안 작업 폴더 전환 — 활성 탭이거나 worktree를 보고 있을 때 */}
             {tab.type === "repo" && (on || tab.wt) && <WorktreeSwitcher root={tab.path} current={tab.wt} onPick={(w) => { setTabs((prev) => prev.map((x) => (tabKey(x) === key && x.type === "repo" ? (w ? { type: "repo", path: x.path, wt: w } : { type: "repo", path: x.path }) : x))); activate(key); }} />}
-            <button type="button" onClick={async (e) => { e.stopPropagation(); if (await confirm({ skipKey: CKEYS.skipCloseTab, title: label, message: t("workspace.closeTabConfirm"), detail: t(getSetting<boolean>(WKEYS.killTerminalsOnClose, WORKSPACE_DEFAULTS.killTerminalsOnClose) ? "workspace.closeTabConfirmDetailKill" : "workspace.closeTabConfirmDetail"), confirmText: t("workspace.closeTab"), tone: "warn" })) closeTab(key); }} title={t("workspace.closeTab")} aria-label={t("workspace.closeTab")}
+            <button type="button" onClick={(e) => { e.stopPropagation(); void askClose(key, label); }} title={t("workspace.closeTab")} aria-label={t("workspace.closeTab")}
               className={`ml-0.5 shrink-0 rounded p-0.5 text-zinc-400 transition hover:bg-zinc-200 hover:text-zinc-700 dark:hover:bg-zinc-700 dark:hover:text-zinc-200 ${on ? "" : "opacity-0 group-hover:opacity-100"}`}>
               <IconX size={12} stroke={2.5} aria-hidden />
             </button>
@@ -726,10 +746,18 @@ const WorkspaceTabs = forwardRef<WorkspaceTabsHandle, WorkspaceTabsProps>(functi
   return (
     <div className="flex h-full min-h-0 w-full flex-col">
       <DaemonOutdatedNotice />
+      {tabMenu && <BotMenu at={tabMenu} label={tabMenu.label} onClose={closeTabMenu} items={[
+        ...(tabMenu.root ? [
+          { key: "hand", label: t("handToBot.menu"), icon: <IconRobot size={14} stroke={2} />, run: () => setHandTo({ x: tabMenu.x, y: tabMenu.y, root: tabMenu.root! }) },
+          { key: "copy", label: t("bots.copyPath"), icon: <IconCopy size={14} stroke={2} />, run: () => void navigator.clipboard.writeText(tabMenu.root!).then(() => toast(t("bots.pathCopied"), "success"), () => toast(t("bots.copyFailed"), "error")) },
+        ] : []),
+        { key: "close", gap: !!tabMenu.root, label: t("workspace.closeTab"), icon: <IconX size={14} stroke={2} />, run: () => void askClose(tabMenu.key, tabMenu.label) },
+      ]} />}
+      {handTo && <HandToBot root={handTo.root} pos={handTo} onClose={() => setHandTo(null)} />}
       {/* #1397 봇 홈 — 한 번 열면 살려 둠. 레포 화면은 아래에서 hidden으로만 가림. */}
       {botsSeen && (
         <div className={mode === "bots" ? "flex min-h-0 flex-1" : "hidden"}>
-          <BotHome modeSwitch={modeSwitch} active={active && mode === "bots"} onOpenProject={activate} activity={botActivity} ask={botAsk} onAskTaken={(sent) => { setBotAsk(null); if (sent) setAskText(""); }}
+          <BotHome modeSwitch={modeSwitch} active={active && mode === "bots"} onOpenProject={activate} onOpenRepo={(p) => void openRepoAt(p)} activity={botActivity} ask={botAsk} onAskTaken={(sent) => { setBotAsk(null); if (sent) setAskText(""); }}
             projects={tabs.flatMap((x) => (x.type === "repo" ? [{ key: tabKey(x), path: x.wt ?? x.path }] : []))} />
         </div>
       )}
