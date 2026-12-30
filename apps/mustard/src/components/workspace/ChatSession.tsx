@@ -8,7 +8,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import BotOfferCard from "@/components/bots/BotOfferCard";
 import { IconX, IconChevronRight, IconChevronDown, IconChevronUp, IconShieldQuestion, IconAlertTriangle, IconCopy, IconRefresh, IconPencil, IconCheck, IconSend, IconMessageCircle, IconTerminal2, IconFileText, IconPencilCode, IconWorld, IconTool, IconServer, IconFolder, IconGitBranch, IconArrowForwardUp, IconClockPlay } from "@tabler/icons-react";
 import { Skeleton } from "@/components/bots/botRead";
-import { useT, useToast, Markdown, useSetting, CHATKEYS, CHAT_DEFAULTS } from "@mustard/core";
+import { useT, useToast, Markdown, useSetting, getSetting, CHATKEYS, CHAT_DEFAULTS } from "@mustard/core";
 import type { ChatItem } from "@/lib/chat/chatTimeline";
 import { editDiffOf, type EditDiff } from "@/lib/chat/editDiff";
 import ChatAskCard from "@/components/workspace/ChatAskCard";
@@ -38,7 +38,7 @@ async function readImg(name: string): Promise<Img> {
   const url = await new Promise<string>((ok, no) => { const rd = new FileReader(); rd.onload = () => ok(String(rd.result)); rd.onerror = no; rd.readAsDataURL(b); });
   return { url, mime: b.type, base64: url.slice(url.indexOf(",") + 1) };
 }
-const COL = "mx-auto w-full max-w-[46rem] px-3 sm:px-4";
+const COL = "mx-auto w-full max-w-[var(--chat-width,46rem)] px-3 sm:px-4";
 const KIND_ICON = { run: IconTerminal2, edit: IconPencilCode, read: IconFileText, web: IconWorld, other: IconTool };
 // #1461 수정 diff — 줄마다 +/− 색, "@" 줄은 건너뛴 자리·파일 머리
 function DiffLines({ d }: { d: EditDiff }) {
@@ -70,6 +70,8 @@ const stash = (id: string, p: Partial<Stash>) => {
 };
 // 못 보낸 글을 돌려받을 곳(#1505) — 지금 떠 있는 그 채팅 화면. 보내는 사이 떠났다 돌아오면 새 화면이 받음(없으면 stash에)
 const takeBack = new Map<string, (q: Queued & { n: number }) => void>();
+const addImages = new Map<string, (imgs: Img[]) => void>(); // #1509 지금 떠 있는 입력창 — 고쳐 쓰기에서 늦게 읽힌 그림을 받음(대화를 옮겼다 돌아온 뒤여도)
+const sentCount = new Map<string, number>(); // 입력창에서 보낸 횟수 — 화면이 다시 떠도 이어 셈
 const secs = (ms: number) => (ms < 60_000 ? `${Math.max(1, Math.round(ms / 1000))}s` : `${Math.floor(ms / 60_000)}m ${Math.round((ms % 60_000) / 1000)}s`);
 
 // 화면 줄 만들기 — 턴(내 말부터 다음 내 말 전까지)마다, 끝난 옛 턴은 접고, 연달은 도구는 묶음
@@ -131,17 +133,21 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
   // 고쳐 쓰기 — 그림도 같이, 입력창에 쓰던 글·그림은 뒤에 남김
   const edit = (text: string, images: Img[] = []) => { const cur = stashOf(id); setDraft({ text: [text, cur.text].filter((x) => x.trim()).join("\n"), images: [...images, ...cur.images] }); };
   // 보낸 글 고쳐 쓰기 — 글은 바로 넣고, 붙였던 그림은 서버에서 다시 읽어 뒤따라 붙임(늦거나 실패해도 글은 남음). 이미 넣은 글이면 또 넣지 않음
-  const alive = useRef(true), sent = useRef(0); // sent = 입력창에서 보낸 횟수
-  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
+  useEffect(() => {
+    const f = (imgs: Img[]) => { const cur = stashOf(id); setDraft({ text: cur.text, images: [...imgs, ...cur.images] }); };
+    addImages.set(id, f);
+    return () => { if (addImages.get(id) === f) addImages.delete(id); };
+  }, [id]);
   const editSent = async (text: string, names: string[] = []) => {
     const cur = stashOf(id).text;
     if (text && (cur === text || cur.startsWith(`${text}\n`))) return;
-    const at = sent.current;
+    const at = sentCount.get(id);
     edit(text);
     const imgs = (await Promise.all(names.map((n) => readImg(n).catch(() => null)))).filter((x) => x !== null);
     if (imgs.length < names.length) toast(t("achat.editImageFailed", { n: names.length - imgs.length }), "error");
-    if (!imgs.length || sent.current !== at || !stashOf(id).text.startsWith(text)) return; // 그새 보냈거나 지웠으면 안 붙임(다음 글에 딸려 가지 않게)
-    if (alive.current) edit("", imgs); else stash(id, { images: [...imgs, ...stashOf(id).images] }); // 그새 탭을 옮겼으면 돌아왔을 때 보이게
+    if (!imgs.length || sentCount.get(id) !== at || !stashOf(id).text.startsWith(text)) return; // 그새 보냈거나 지웠으면 안 붙임(다음 글에 딸려 가지 않게)
+    const f = addImages.get(id);
+    if (f) f(imgs); else stash(id, { images: [...imgs, ...stashOf(id).images] }); // 그새 탭을 옮겼으면 돌아왔을 때 보이게
   };
   const tookSeq = useRef(0); // 같은 글을 두 번 보내지 않게
   // send(#1501 시작 화면에서 맡기기) = 대기열에 넣음 — 기록을 다 읽고 쉬고 있을 때 나감(일하는 중이면 끝난 뒤)
@@ -217,17 +223,18 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
   const toBottom = () => { const el = scrollRef.current; if (el) { stick.current = true; el.scrollTo({ top: el.scrollHeight, behavior: "smooth" }); } };
 
   const queueOn = useSetting<boolean>(CHATKEYS.queueWhileBusy, CHAT_DEFAULTS.queueWhileBusy); // 설정 > 채팅
+  const showWhere = useSetting<boolean>(CHATKEYS.showWhere, CHAT_DEFAULTS.showWhere); // #1509
   const scrollOn = useSetting<boolean>(CHATKEYS.scrollOnSend, CHAT_DEFAULTS.scrollOnSend);
   useLayoutEffect(() => { // 그려지자마자 — 등록 전에 실패가 끝나 stash로 새지 않게
     const f = (q: Queued & { n: number }) => { setQueue((all) => putBack(all, q)); setPaused(true); };
     takeBack.set(id, f);
     return () => { if (takeBack.get(id) === f) takeBack.delete(id); };
   }, [id]);
-  const sendNow = useCallback(async (text: string, images: Img[]) => {
+  const sendNow = useCallback(async (text: string, images: Img[], again?: number) => {
     if (scrollOn) stick.current = true;
     setNote("");
-    const n = ++sendSeq;
-    const r = await post("/api/chat/send", { root, id, text, images: images.map(({ base64, mime }) => ({ base64, mime })) });
+    const n = again ?? ++sendSeq; // 되돌아온 글을 다시 보낼 땐 처음 순번 그대로(또 실패해도 순서가 안 뒤집힘, #1509)
+    const r = await post("/api/chat/send", { root, id, text, images: images.map(({ base64, mime }) => ({ base64, mime })), autoContinue: getSetting(CHATKEYS.autoContinue, CHAT_DEFAULTS.autoContinue) });
     if (r?.ok) return;
     setNote(r?.error === "handed-off" ? t("achat.handedOff") : r?.error === "hidden-only" ? t("achat.hiddenOnly") : r?.error ? String(r.error) : t("achat.notSent"));
     // #1505 서버가 받기 전에 막힘(연결 끊김·넘긴 대화) — 글이 어디에도 안 남으므로 대기열 앞쪽에 붙잡아 둠(다시 보내기·고치기는 대기열 버튼으로)
@@ -240,7 +247,7 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
   }, [root, id, scrollOn, t]);
   // 일하는 중이면 대기열(⌘Enter면 바로) — 쉬게 되면 맨 앞 하나를 보냄
   const onSend = (text: string, images: Img[], immediate: boolean) => {
-    sent.current++;
+    sentCount.set(id, (sentCount.get(id) ?? 0) + 1);
     if (busy && !immediate && queueOn) { setQueue((q) => [...q, { id: ++qid.current, text, images }]); return; }
     void sendNow(text, images);
   };
@@ -251,7 +258,7 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
     const [head, ...rest] = queue;
     flushing.current = true;
     setQueue(rest); // 쉬게 되면 대기열 맨 앞을 보냄
-    void sendNow(head.text, head.images).then(() => { setTimeout(() => { flushing.current = false; }, 15_000); }); // busy가 끝내 안 오면(보내기 실패) 15초 뒤 풀림
+    void sendNow(head.text, head.images, head.n).then(() => { setTimeout(() => { flushing.current = false; }, 15_000); }); // busy가 끝내 안 오면(보내기 실패) 15초 뒤 풀림
   }, [shown, busy, paused, queue, items, sendNow]);
   const stop = () => { if (queue.length) setPaused(true); flushing.current = false; void post("/api/chat/stop", { root, id }); };
   const [whyAt, setWhyAt] = useState({ perm: "", text: "" }); // #1465 거절 이유(선택) — 카드마다(다음 카드에 옛 글이 남지 않게)
@@ -357,7 +364,7 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
       case "user": return (
         <div key={i} className={`group/msg flex flex-col items-end gap-1 ${i ? "mt-2" : ""}`}>
           {it.images?.length ? <div className="flex flex-wrap justify-end gap-2">{it.images.map((n) => <img key={n} src={imgUrl(n)} alt="" className="max-h-48 rounded-xl border border-black/[.08] dark:border-white/[.08]" />)}</div> : null}
-          {it.text && <div className="max-w-[80%] whitespace-pre-wrap break-words rounded-xl border border-black/[.07] bg-black/[.04] px-3.5 py-2.5 text-sm leading-relaxed text-zinc-800 dark:border-white/[.08] dark:bg-white/[.06] dark:text-zinc-100">{it.text}</div>}
+          {it.text && <div className="max-w-[80%] whitespace-pre-wrap break-words rounded-xl border border-black/[.07] bg-black/[.04] px-3.5 py-2.5 chat-text text-sm text-zinc-800 dark:border-white/[.08] dark:bg-white/[.06] dark:text-zinc-100">{it.text}</div>}
           <div className="flex gap-0.5 opacity-0 transition group-hover/msg:opacity-100 focus-within:opacity-100">
             <button type="button" className={iconBtn} title={t("achat.copy")} aria-label={t("achat.copy")} onClick={() => copy(`u${i}`, it.text)}>{copied === `u${i}` ? <IconCheck size={14} stroke={2} /> : <IconCopy size={14} stroke={1.8} />}</button>
             <button type="button" className={iconBtn} title={t("achat.edit")} aria-label={t("achat.edit")} onClick={() => void editSent(it.text, it.images)}><IconPencil size={14} stroke={1.8} /></button>
@@ -366,7 +373,7 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
         </div>);
       case "text": return (
         <div key={i} className="group/msg flex flex-col gap-0.5">
-          <div className="max-w-full text-sm leading-relaxed text-zinc-800 dark:text-zinc-100"><Markdown copyCode>{it.text}</Markdown></div>
+          <div className="chat-text max-w-full text-sm text-zinc-800 dark:text-zinc-100"><Markdown copyCode>{it.text}</Markdown></div>
           <div className={`-ml-1.5 flex transition ${i === lastText && !busy ? "" : "opacity-0 group-hover/msg:opacity-100 focus-within:opacity-100"}`}>
             <button type="button" className={iconBtn} title={t("achat.copy")} aria-label={t("achat.copy")} onClick={() => copy(`a${i}`, it.text)}>{copied === `a${i}` ? <IconCheck size={14} stroke={2} /> : <IconCopy size={14} stroke={1.8} />}</button>
           </div>
@@ -466,7 +473,7 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
                   {r.ms != null ? t("achat.workedFor", { t: secs(r.ms) }) : t("achat.done")}{r.tools ? ` · ${t("achat.sum.other", { n: r.tools })}` : ""}
                 </button>)
               : render(items[r.i], r.i))}
-            {streaming && <div className="max-w-full text-sm leading-relaxed text-zinc-800 dark:text-zinc-100"><Markdown>{streaming}</Markdown></div>}
+            {streaming && <div className="chat-text max-w-full text-sm text-zinc-800 dark:text-zinc-100"><Markdown>{streaming}</Markdown></div>}
             {busy && !streaming && <span className="mustard-shimmer self-start text-[13px] tabular-nums text-zinc-500 dark:text-zinc-400">{t("achat.working")} {busySince ? secs(Math.max(0, (now || busySince) - busySince)) : ""}</span>}
           </div>
         )}
@@ -491,7 +498,7 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
               <div key={q.id} className="flex items-center gap-2 py-1 pl-3 pr-1 text-zinc-700 dark:text-zinc-300">
                 <span className="min-w-0 flex-1 truncate">{q.text || "🖼"}</span>
                 <button type="button" className={iconBtn} title={t("achat.edit")} aria-label={t("achat.edit")} onClick={() => { setQueue((x) => x.filter((y) => y.id !== q.id)); edit(q.text, q.images); }}><IconPencil size={13} stroke={1.8} /></button>
-                <button type="button" onClick={() => { setQueue((x) => x.filter((y) => y.id !== q.id)); void sendNow(q.text, q.images); }}
+                <button type="button" onClick={() => { setQueue((x) => x.filter((y) => y.id !== q.id)); void sendNow(q.text, q.images, q.n); }}
                   className="flex h-6 items-center gap-1 rounded-md px-2 text-xs text-zinc-600 hover:bg-black/[.05] dark:text-zinc-300 dark:hover:bg-white/[.08]"><IconSend size={12} stroke={1.8} aria-hidden />{t("achat.sendNow")}</button>
                 <button type="button" className={iconBtn} title={t("achat.removeQueued")} aria-label={t("achat.removeQueued")} onClick={() => setQueue((x) => x.filter((y) => y.id !== q.id))}><IconX size={13} stroke={2} /></button>
               </div>
@@ -524,7 +531,7 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
           </div>
         ) : composer}
         {/* 상태 줄 — 기기 · 폴더(워크트리) · 브랜치, 누르면 복사, 좁으면 기기부터 숨김 */}
-        {where && (
+        {where && showWhere && (
           <div className="mt-1 flex h-[22px] min-w-0 items-center gap-3 px-3 text-[11px] text-zinc-500 dark:text-zinc-400">
             {where.host && <button type="button" onClick={() => copy("host", where.host)} title={where.host} className="hidden min-w-0 items-center gap-1 hover:text-zinc-800 sm:flex dark:hover:text-zinc-200"><IconServer size={12} stroke={1.8} className="shrink-0" aria-hidden /><span className="truncate">{copied === "host" ? t("achat.copied") : where.host}</span></button>}
             <button type="button" onClick={() => copy("folder", root)} title={root} className="flex min-w-0 items-center gap-1 hover:text-zinc-800 dark:hover:text-zinc-200"><IconFolder size={12} stroke={1.8} className="shrink-0" aria-hidden /><span className="truncate">{copied === "folder" ? t("achat.copied") : place ?? where.folder}</span><span className="shrink-0 text-zinc-400 dark:text-zinc-500">· {t(where.worktree ? "achat.whereWorktree" : "achat.whereFolder")}</span></button>

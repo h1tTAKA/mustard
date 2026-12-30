@@ -1,8 +1,9 @@
 "use client";
 // 설정 > 화면 — 테마·화면 크기(줌)·글꼴. 고르면 저장하고 바로 적용.
 import { IconChevronDown } from "@tabler/icons-react";
-import { useSetting, setSetting, APKEYS, APPEARANCE_DEFAULTS, type UiFontPref, applyUiZoom, applyUiFont, useT, THEMES, type ThemeId } from "@mustard/core";
+import { useSetting, setSetting, setThemeMode, slotTheme, themeBase, type ThemeMeta, APKEYS, APPEARANCE_DEFAULTS, type UiFontPref, applyUiZoom, applyUiFont, useT, THEMES, type ThemeId } from "@mustard/core";
 import Changed from "./Changed";
+import { SettingRow, Segmented } from "./settingsControls";
 
 // 테마 미리보기 스와치(배경/도트) — 피커 버튼용. 실제 색은 globals.css [data-theme] 블록서 온다.
 const THEME_SWATCH: Record<ThemeId, { bg: string; dot: string }> = {
@@ -29,46 +30,63 @@ const THEME_SWATCH: Record<ThemeId, { bg: string; dot: string }> = {
   "github-light": { bg: "#ffffff", dot: "#0969da" },
 };
 
+const SLOT = { light: APKEYS.themeLight, dark: APKEYS.themeDark };
+
+// 테마 고르는 칸들 — now = 시스템 따르기에서 지금 쓰이는 쪽
+function ThemeGrid({ title, now, themes, value, onPick }: { title: string; now?: boolean; themes: ThemeMeta[]; value: ThemeId; onPick: (id: ThemeId) => void }) {
+  const t = useT();
+  return (
+    <div className="space-y-1.5">
+      <span className="text-sm font-medium text-zinc-700 dark:text-zinc-300">{title}{now && <span className="ml-1.5 text-xs font-normal text-zinc-500 dark:text-zinc-400">{t("settings.themeNow")}</span>}</span>
+      <div role="radiogroup" aria-label={title} className="grid grid-cols-2 gap-1.5">
+        {themes.map((opt) => {
+          const selected = value === opt.id;
+          const sw = THEME_SWATCH[opt.id];
+          return (
+            <button
+              key={opt.id}
+              type="button"
+              role="radio"
+              aria-checked={selected}
+              onClick={() => onPick(opt.id)}
+              className={`flex items-center gap-2 rounded-xl border px-2.5 py-2 text-left text-[13px] font-medium transition ${
+                selected
+                  ? "border-mustard-500 bg-mustard-500/10 text-zinc-900 dark:text-zinc-50"
+                  : "border-zinc-200 text-zinc-600 hover:border-zinc-300 dark:border-zinc-700 dark:text-zinc-300 dark:hover:border-zinc-600"
+              }`}
+            >
+              <span
+                className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md border border-black/10 dark:border-white/10"
+                style={{ background: sw.bg }}
+                aria-hidden
+              >
+                <span className="h-2 w-2 rounded-full" style={{ background: sw.dot }} />
+              </span>
+              <span className="min-w-0 truncate">{t(opt.labelKey)}</span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 export default function AppearanceSection({ theme, onThemeChange }: { theme: ThemeId; onThemeChange: (next: ThemeId) => void }) {
   const t = useT();
   const apZoom = useSetting<number>(APKEYS.uiZoom, APPEARANCE_DEFAULTS.uiZoom);
   const apFont = useSetting<UiFontPref>(APKEYS.uiFont, APPEARANCE_DEFAULTS.uiFont);
+  const mode = useSetting<unknown>(APKEYS.themeMode, APPEARANCE_DEFAULTS.themeMode) === "system" ? "system" : "fixed";
+  const slots = { light: slotTheme("light", useSetting<unknown>(APKEYS.themeLight, "")), dark: slotTheme("dark", useSetting<unknown>(APKEYS.themeDark, "")) };
   const setZoom = (v: number) => { const z = Math.min(1.4, Math.max(0.8, Math.round(v * 10) / 10)); setSetting(APKEYS.uiZoom, z); applyUiZoom(z); };
   const setFont = (f: UiFontPref) => { setSetting(APKEYS.uiFont, f); applyUiFont(f); };
   return (
     <section id="set-appearance" className="scroll-mt-4 space-y-3 rounded-2xl border border-zinc-200 p-4 dark:border-zinc-800">
-      <div className="space-y-1.5">
-        <span className="text-sm font-medium text-zinc-700 dark:text-zinc-300">{t("settings.theme")}</span>
-        <div role="radiogroup" aria-label={t("settings.theme")} className="grid grid-cols-2 gap-1.5">
-          {THEMES.map((opt) => {
-            const selected = theme === opt.id;
-            const sw = THEME_SWATCH[opt.id];
-            return (
-              <button
-                key={opt.id}
-                type="button"
-                role="radio"
-                aria-checked={selected}
-                onClick={() => onThemeChange(opt.id)}
-                className={`flex items-center gap-2 rounded-xl border px-2.5 py-2 text-left text-[13px] font-medium transition ${
-                  selected
-                    ? "border-mustard-500 bg-mustard-500/10 text-zinc-900 dark:text-zinc-50"
-                    : "border-zinc-200 text-zinc-600 hover:border-zinc-300 dark:border-zinc-700 dark:text-zinc-300 dark:hover:border-zinc-600"
-                }`}
-              >
-                <span
-                  className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md border border-black/10 dark:border-white/10"
-                  style={{ background: sw.bg }}
-                  aria-hidden
-                >
-                  <span className="h-2 w-2 rounded-full" style={{ background: sw.dot }} />
-                </span>
-                <span className="min-w-0 truncate">{t(opt.labelKey)}</span>
-              </button>
-            );
-          })}
-        </div>
-      </div>
+      <SettingRow name="settings.themeMode" title={t("settings.themeMode")} desc={t("settings.themeModeDesc")}>
+        <Segmented options={["fixed", "system"] as const} value={mode} label={t("settings.themeMode")} render={(o) => t(`settings.themeMode.${o}`)} onChange={setThemeMode} />
+      </SettingRow>
+      {mode === "system"
+        ? (["light", "dark"] as const).map((b) => <ThemeGrid key={b} title={t(`settings.themeSlot.${b}`)} now={themeBase(theme) === b} themes={THEMES.filter((o) => o.base === b)} value={slots[b]} onPick={(id) => setSetting(SLOT[b], id)} />)
+        : <ThemeGrid title={t("settings.theme")} themes={THEMES} value={theme} onPick={onThemeChange} />}
       {/* UI 줌(#937) */}
       <div className="space-y-1.5">
         <span className="text-sm font-medium text-zinc-700 dark:text-zinc-300">{t("settings.uiZoom")}<Changed name="settings.uiZoom" /></span>

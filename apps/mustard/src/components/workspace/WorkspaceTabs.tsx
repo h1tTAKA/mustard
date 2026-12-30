@@ -357,7 +357,8 @@ const WorkspaceTabs = forwardRef<WorkspaceTabsHandle, WorkspaceTabsProps>(functi
     setTabs(ts);
     setActiveKey(a);
     if (a) setVisited(new Set([a]));
-    try { if (localStorage.getItem(MODE_KEY) === "bots") { setMode("bots"); setBotsSeen(true); } } catch { /* ignore */ }
+    const start = getSetting<string>(WKEYS.startMode, WORKSPACE_DEFAULTS.startMode); // #1509 last = 마지막에 보던 쪽
+    try { if (start === "bots" || (start !== "repo" && localStorage.getItem(MODE_KEY) === "bots")) { setMode("bots"); setBotsSeen(true); } } catch { /* ignore */ }
     /* eslint-enable react-hooks/set-state-in-effect */
   }, []);
 
@@ -682,13 +683,16 @@ const WorkspaceTabs = forwardRef<WorkspaceTabsHandle, WorkspaceTabsProps>(functi
 
   const askClose = async (key: string, label: string) => { if (await confirm({ skipKey: CKEYS.skipCloseTab, title: label, message: t("workspace.closeTabConfirm"), detail: t(getSetting<boolean>(WKEYS.killTerminalsOnClose, WORKSPACE_DEFAULTS.killTerminalsOnClose) ? "workspace.closeTabConfirmDetailKill" : "workspace.closeTabConfirmDetail"), confirmText: t("workspace.closeTab"), tone: "warn" })) closeTab(key); };
 
+  // #1501 안 보이는 쪽이 나를 기다리는 수 — 봇 = 답할 카드·'나 필요' 할 일(알림 끈 봇은 뺌), 레포 = 에이전트가 묻거나 막힌 레포
+  const waitBots = Object.entries(botActivity.act).reduce((n, [id, a]) => n + (botActivity.muted[id] ? 0 : needsOf(a)), 0);
+  const waitRepos = tabs.filter((x) => x.type === "repo" && ["waiting", "blocked"].includes(repoStatus[x.wt ?? x.path] ?? "")).length;
+  const dockBadge = useSetting<boolean>(NKEYS.dockBadge, NOTIF_DEFAULTS.dockBadge) ? waitRepos + waitBots : 0;
+  useEffect(() => { window.nunopiDesktop?.setDockBadge?.(dockBadge); }, [dockBadge]); // #1345
+
   if (mounted && !desktop) {
     return <div className="flex h-full flex-1 items-center justify-center p-8 text-center text-[13px] text-zinc-400 dark:text-zinc-500">{t("workspace.desktopOnly")}</div>;
   }
 
-  // #1501 안 보이는 쪽이 나를 기다리는 수 — 봇 = 답할 카드·'나 필요' 할 일(알림 끈 봇은 뺌), 레포 = 에이전트가 묻거나 막힌 레포
-  const waitBots = Object.entries(botActivity.act).reduce((n, [id, a]) => n + (botActivity.muted[id] ? 0 : needsOf(a)), 0);
-  const waitRepos = tabs.filter((x) => x.type === "repo" && ["waiting", "blocked"].includes(repoStatus[x.wt ?? x.path] ?? "")).length;
   const modeSwitch = <ModeSwitch mode={mode} onChange={switchMode} waiting={{ repo: waitRepos, bots: waitBots }} />;
 
   // 탭 스트립 — WorkspaceView 헤더 한 줄의 좌측에 pill 형태로(#731). 헤더가 border-b 제공, 자체 bar 없음.

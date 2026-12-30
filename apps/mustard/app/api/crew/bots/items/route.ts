@@ -27,7 +27,7 @@ export async function POST(request: Request): Promise<Response> {
       const home = botHome(bot);
       const chat = listChats(home).filter((c) => !c.origin).sort((x, y) => y.updatedAt - x.updatedAt)[0];
       const added = `[Mustard: your owner gave you a new item #${item.n} ${JSON.stringify(item.title)}. Start on it and keep its status current with bot_item_set, then reply here in a line or two.]`; // #1490 주인이 직접 맡긴 일
-      if (chat) void sendChat(home, chat.id, b.op === "add" ? added : `[Mustard: your owner commented on item #${item.n} ${JSON.stringify(item.title)}:]\n${item.activity[item.activity.length - 1]?.text ?? ""}\n\nAnswer on the item with bot_item_comment (or change its status), then reply here in a line or two.`, [], new URL(request.url).origin).catch(() => {});
+      if (chat) void sendChat(home, chat.id, b.op === "add" ? added : `[Mustard: your owner commented on item #${item.n} ${JSON.stringify(item.title)}:]\n${item.activity[item.activity.length - 1]?.text ?? ""}\n\nAnswer on the item with bot_item_comment (or change its status), then reply here in a line or two.`, [], new URL(request.url).origin, typeof b.autoContinue === "boolean" ? b.autoContinue : undefined).catch(() => {});
     }
     return Response.json({ ok: true, item });
   } catch (e) { return Response.json({ ok: false, error: String((e as Error)?.message ?? e) }, { status: 400 }); }

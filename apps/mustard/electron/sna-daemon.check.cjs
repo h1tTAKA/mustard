@@ -5,7 +5,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const net = require("node:net");
-const { ensureSnaDaemon, stopSnaDaemon, detachSnaDaemon, decide, working, bgPath } = require("./sna-daemon.cjs");
+const { ensureSnaDaemon, stopSnaDaemon, snaBusy, detachSnaDaemon, decide, working, bgPath } = require("./sna-daemon.cjs");
 
 assert.equal(decide(null, {}), "spawn");
 assert.equal(decide({ pid: 1, version: "a" }, { alive: true, healthy: true, version: "a" }), "reuse");
@@ -38,6 +38,7 @@ const wait = async (f, ms = 5000) => { for (let t = 0; t < ms; t += 50) { if (aw
 const opts = (env) => ({ userData: dir, hostScript: host, standaloneScript: fake, snaVersion: "t", env, isPortFree: isFree, getFreePort: free });
 
 (async () => {
+  assert.equal(await snaBusy(dir), false, "데몬이 없으면 끊길 작업도 없음");
   const a = await ensureSnaDaemon(opts({ X: "1" }));
   assert.equal(a.reused, false);
   const b = await ensureSnaDaemon(opts({ X: "1" }));
@@ -48,6 +49,7 @@ const opts = (env) => ({ userData: dir, hostScript: host, standaloneScript: fake
   const c = await ensureSnaDaemon(opts({ X: "2" })); // 설정 바뀜 + 일 없음 → 교체
   assert.notEqual(c.pid, a.pid); assert.equal(c.authToken, a.authToken, "토큰은 유지");
   assert.ok(await wait(() => !alive(a.pid)), "옛 데몬 꺼짐");
+  assert.equal(await snaBusy(dir), false, "쉬는 채팅뿐이면 안 물음(#1509)");
   await stopSnaDaemon(dir);
   assert.ok(await wait(() => !alive(c.pid)), "완전히 종료");
   assert.ok(!fs.existsSync(path.join(dir, "sna-daemon.json")), "끈 뒤 상태 파일 지움(정리 중 다시 켜도 새로 띄움)");
@@ -62,6 +64,7 @@ const opts = (env) => ({ userData: dir, hostScript: host, standaloneScript: fake
   detachSnaDaemon(dir);
   await new Promise((r) => setTimeout(r, 1200));
   assert.ok(alive(e.pid), "일하는 중이면 안 끔");
+  assert.equal(await snaBusy(dir), true, "일하는 채팅이 있으면 종료 전에 물음");
   await stopSnaDaemon(dir);
   assert.ok(await wait(() => !alive(e.pid)));
 

@@ -4,7 +4,7 @@
 // 보이는 동안 몇 초마다 다시 읽음(실행 상태가 바뀜). 좁은 폭(w-72) 기준.
 import { useRef, useState } from "react";
 import { IconChevronLeft, IconMessage, IconPlayerPause, IconPlayerPlay, IconTrash } from "@tabler/icons-react";
-import { useConfirm, useT, useToast } from "@mustard/core";
+import { CKEYS, useConfirm, useT, useToast } from "@mustard/core";
 import { fmtDateTime } from "@/lib/relTime";
 import { Pending, ReadFailed, useRead } from "./botRead";
 import type { Automation, AutomationRun, When } from "@/lib/crew/crewBotAutomations";
@@ -112,7 +112,7 @@ function AutomationDetail({ a, botId, onBack, post, onOpenChat }: { a: Row; botI
     lock.current = false; setBusy(false);
   };
   const remove = async () => {
-    if (!(await confirm({ title: a.name, message: t("bots.auto.deleteConfirm"), confirmText: t("bots.delete"), tone: "danger" }))) return;
+    if (!(await confirm({ skipKey: CKEYS.skipDeleteAuto, title: a.name, message: t("bots.auto.deleteConfirm"), confirmText: t("bots.delete"), tone: "danger" }))) return;
     if (await post({ op: "remove", id: a.id })) onBack();
   };
   const isRunning = running(a);

@@ -208,6 +208,7 @@ export default function ChatComposer({ root, meta, providers, busy, history, ctx
     }
     taRef.current?.focus();
   };
+  const spell = useSetting<boolean>(CHATKEYS.spellcheck, CHAT_DEFAULTS.spellcheck); // #1509
   const sendKey = useSetting<"enter" | "mod">(CHATKEYS.sendKey, CHAT_DEFAULTS.sendKey), nowKey = sendKey === "mod" ? "⌘⇧Enter" : "⌘Enter"; // #1492
   const send = (now: boolean) => {
     const text = input.trim();
@@ -320,12 +321,12 @@ export default function ChatComposer({ root, meta, providers, busy, history, ctx
             ))}
           </div>
         )}
-        <textarea ref={taRef} value={dict ? joinDictation(dict.before, dict.text, dict.after) : input} readOnly={!!dict} rows={1}
+        <textarea ref={taRef} spellCheck={spell} value={dict ? joinDictation(dict.before, dict.text, dict.after) : input} readOnly={!!dict} rows={1}
           placeholder={t(dict ? (dict.phase === "starting" ? "achat.connecting" : "achat.listening") : busy ? "achat.placeholderBusy" : "achat.placeholder", { k: nowKey })}
           onChange={(e) => onChange(e.target.value, e.target.selectionStart ?? e.target.value.length)}
           onPaste={(e) => { const fs = [...e.clipboardData.files]; if (fs.some((f) => f.type.startsWith("image/"))) { e.preventDefault(); addFiles(fs); } }}
           onKeyDown={onKey} onBlur={() => setTimeout(() => setMenu(null), 150)}
-          className="block max-h-[calc(8lh+0.5rem)] min-h-12 w-full resize-none bg-transparent px-2 py-1 text-sm leading-6 text-zinc-800 outline-none [field-sizing:content] placeholder:text-zinc-400 dark:text-zinc-100 dark:placeholder:text-zinc-500" />
+          className="block max-h-[calc(8lh+0.5rem)] min-h-12 w-full resize-none bg-transparent [zoom:var(--chat-zoom,1)] px-2 py-1 text-sm leading-6 text-zinc-800 outline-none [field-sizing:content] placeholder:text-zinc-400 dark:text-zinc-100 dark:placeholder:text-zinc-500" />
         {dict ? (
           <div className="flex w-full min-w-0 items-center justify-end gap-2 pl-2 pt-0.5">
             <Wave levels={levels} />

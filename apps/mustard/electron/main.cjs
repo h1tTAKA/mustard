@@ -20,7 +20,7 @@ const {
 } = require("@sna-sdk/core/electron");
 const { spawn } = require("node:child_process");
 const { createDaemonClient } = require("./daemon-client.cjs");
-const { ensureSnaDaemon, stopSnaDaemon, detachSnaDaemon } = require("./sna-daemon.cjs"); // #1358 채팅 AI 서버를 앱과 떼어 돌림
+const { ensureSnaDaemon, stopSnaDaemon, snaBusy, detachSnaDaemon } = require("./sna-daemon.cjs"); // #1358 채팅 AI 서버를 앱과 떼어 돌림
 const { removeRepoHooks } = require("./agent-hooks.cjs");
 const { installClaudeHooks } = require("./claude-hooks.cjs");
 const { getProviderUsage } = require("./provider-usage.cjs");
@@ -294,7 +294,7 @@ function createWindow(url) {
   // release 없이 사라져 stale로 남는다("이미 열려 있어요" 오탐). 실제 페이지 이동 시 탭 점유를 전부 해제(#872).
   // did-navigate는 SPA 내부 라우팅(did-navigate-in-page)엔 안 걸려 정상 탭 점유는 안 건드린다.
   win.webContents.on("did-navigate", () => clearModeTabClaims());
-  win.on("closed", () => { win = null; });
+  win.on("closed", () => { win = null; app.setBadgeCount(0); }); // 숫자는 화면이 세므로, 창이 없으면 지움(#1345)
 }
 
 // 모드 전용 창(#789) — 그 모드만 보이는 별도 창. appBase에 ?win=<kind> 를 붙여 로드.
@@ -1468,6 +1468,8 @@ function updateAwake() {
   if (want && awakeId === null) awakeId = powerSaveBlocker.start("prevent-app-suspension");
   else if (!want && awakeId !== null) { powerSaveBlocker.stop(awakeId); awakeId = null; }
 }
+// #1345 Dock 숫자 — 나를 기다리는 레포·봇 수. [레포|봇] 버튼과 같은 수를 화면이 알려 줌
+ipcMain.on("dock:badge", (e, n) => { if (win && e.sender === win.webContents) app.setBadgeCount(Number.isInteger(n) && n > 0 ? Math.min(n, 999) : 0); });
 ipcMain.on("power:keep-awake", (_e, mode) => { keepAwakeMode = mode === "working" || mode === "always" ? mode : "off"; updateAwake(); });
 setInterval(updateAwake, 60000).unref?.(); // 갱신이 끊긴 working을 시간으로 정리
 const envSecrets = new Map(); // id → 유저 환경변수 값(4자 이상) — 해설로 보낼 출력에서 가림
@@ -2109,7 +2111,20 @@ function selectAllScoped() {
   wc.executeJavaScript(js, true).then((done) => { if (!done) wc.selectAll(); }).catch(() => wc.selectAll());
 }
 // #1358 "완전히 종료" — 채팅 AI 서버까지 끄고(우리 데몬 확인 뒤) 앱 종료
+let quitAsking = false, quitting = false;
+app.on("before-quit", () => { quitting = true; });
 async function quitAll() {
+  if (quitAsking || quitCompletely) return;
+  // #1509 채팅이 일하는 중이면 먼저 물음. 보통 종료(⌘Q)는 작업이 계속 돌아서 안 물음 — before-quit에서 막으면 다른 정리(서버 끄기 등)는 이미 돌아 반쪽 앱이 됨
+  quitAsking = true;
+  try {
+    const working = await snaBusy(app.getPath("userData"));
+    if (quitting) return; // 알아보는 사이 보통 종료(⌘Q)를 누름 — 그쪽대로(작업은 계속)
+    if (working) {
+      const o = { type: "warning", message: tm("quit.title"), detail: tm("quit.detail"), buttons: [tm("quit.go"), tm("quit.cancel")], defaultId: 1, cancelId: 1 };
+      if ((await (win ? dialog.showMessageBox(win, o) : dialog.showMessageBox(o))).response !== 0 || quitting) return;
+    }
+  } finally { quitAsking = false; }
   quitCompletely = true;
   try { await stopSnaDaemon(app.getPath("userData")); } catch { /* ignore */ }
   app.quit();

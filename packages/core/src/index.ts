@@ -16,6 +16,7 @@ export { default as Markdown } from "./components/Markdown";
 export * from "./codeKind";
 export * from "./viewMode";
 export * from "./theme";
+export * from "./themeCurrent";
 export * from "./settings";
 export * from "./browserUrl";
 export * from "./terminalSelection";

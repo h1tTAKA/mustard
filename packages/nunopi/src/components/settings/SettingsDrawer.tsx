@@ -18,7 +18,7 @@ import VoiceSection from "./VoiceSection";
 import QuickCommandsSection from "./QuickCommandsSection";
 import AppearanceSection from "./AppearanceSection";
 import LanguageSection from "./LanguageSection";
-import NotificationsSection from "./NotificationsSection";
+import NotificationsSection, { canDockBadge } from "./NotificationsSection";
 import ConfirmSection from "./ConfirmSection";
 import TerminalSection from "./TerminalSection";
 import WorkspaceSection from "./WorkspaceSection";
@@ -193,7 +193,8 @@ export default function SettingsDrawer({
     { id: "set-nunopi", label: t("settings.nunopiModule"), Icon: IconSparkles, show: !!onNunopiEnabledChange, group: t("settings.groupAgents") },
   ];
   // #1195 검색 결과 — 섹션 이름은 SECTIONS에서, 안 보이는 섹션은 뺌. 결과는 싸서 매 렌더 계산(이 아래는 훅을 못 씀).
-  const hits = q.trim() ? searchSettings(q, (k) => t(k), (id) => SECTIONS.find((x) => x.id === id)?.label ?? id, (id) => !!SECTIONS.find((x) => x.id === id)?.show) : [];
+  const hiddenRows = [...(workspaceSettings ? [] : ["settings.confirmSkipDeleteChat", "settings.confirmSkipDeleteAuto"]), ...(canDockBadge() ? [] : ["settings.dockBadge"])]; // #1509
+  const hits = q.trim() ? searchSettings(q, (k) => t(k), (id) => SECTIONS.find((x) => x.id === id)?.label ?? id, (id, item) => !!SECTIONS.find((x) => x.id === id)?.show && !(item && hiddenRows.includes(item))) : [];
   const openHit = (h: { section: string; label: string }) => { go(h.section); setJump((p) => ({ label: h.label, n: (p?.n ?? 0) + 1 })); };
   const changed = changedSettings(all, (id) => !!SECTIONS.find((x) => x.id === id)?.show).length + (changedAgents(all).length ? 1 : 0); // #1507
   void variant;
@@ -306,7 +307,7 @@ export default function SettingsDrawer({
           {activeSection === "set-appearance" && <AppearanceSection theme={theme} onThemeChange={onThemeChange} />}
           {activeSection === "set-language" && <LanguageSection />}
           {activeSection === "set-notifications" && <NotificationsSection />}
-          {activeSection === "set-confirm" && <ConfirmSection />}
+          {activeSection === "set-confirm" && <ConfirmSection workspace={workspaceSettings} />}
           {activeSection === "set-update" && <UpdateSection />}
           {activeSection === "set-terminal" && <TerminalSection />}
           {activeSection === "set-workspace" && <WorkspaceSection />}

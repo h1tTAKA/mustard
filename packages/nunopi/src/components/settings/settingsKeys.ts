@@ -7,9 +7,9 @@ import { TKEYS, BROWSER_KEYS, UPDATE_KEYS, AKEYS, CHATKEYS, VOICEKEYS, NKEYS, WK
 export type KnownSetting = { section: string; label: string; keys: string[]; also?: string[] };
 const of = (section: string, rows: Record<string, string | string[]>): KnownSetting[] => Object.entries(rows).map(([label, k]) => ({ section, label, keys: Array.isArray(k) ? k : [k] }));
 export const KNOWN_SETTINGS: KnownSetting[] = [
-  ...of("set-appearance", { "settings.uiZoom": APKEYS.uiZoom, "settings.uiFont": APKEYS.uiFont }),
-  ...of("set-notifications", { "settings.notifMaster": NKEYS.master, "settings.notifAgentDone": NKEYS.agentDone, "settings.notifAgentAsk": NKEYS.agentAsk, "settings.notifSuppress": NKEYS.suppressWhileWatching, "settings.notifSound": [NKEYS.sound, NKEYS.silent], "settings.notifVolume": NKEYS.volume }),
-  ...of("set-confirm", { "settings.confirmSkipDelete": CKEYS.skipDelete, "settings.confirmSkipCloseTab": CKEYS.skipCloseTab, "settings.confirmCloseTerminal": CKEYS.confirmCloseTerminal }),
+  ...of("set-appearance", { "settings.themeMode": [APKEYS.themeMode, APKEYS.themeLight, APKEYS.themeDark], "settings.uiZoom": APKEYS.uiZoom, "settings.uiFont": APKEYS.uiFont }),
+  ...of("set-notifications", { "settings.dockBadge": NKEYS.dockBadge, "settings.notifMaster": NKEYS.master, "settings.notifAgentDone": NKEYS.agentDone, "settings.notifAgentAsk": NKEYS.agentAsk, "settings.notifSuppress": NKEYS.suppressWhileWatching, "settings.notifSound": [NKEYS.sound, NKEYS.silent], "settings.notifVolume": NKEYS.volume }),
+  ...of("set-confirm", { "settings.confirmSkipDelete": CKEYS.skipDelete, "settings.confirmSkipDeleteChat": CKEYS.skipDeleteChat, "settings.confirmSkipDeleteAuto": CKEYS.skipDeleteAuto, "settings.confirmSkipCloseTab": CKEYS.skipCloseTab, "settings.confirmCloseTerminal": CKEYS.confirmCloseTerminal }),
   ...of("set-update", { "update.auto": UPDATE_KEYS.auto }),
   ...of("set-terminal", {
     "settings.terminalTheme": [TKEYS.themeDark, TKEYS.themeLight, TKEYS.themeSeparateLight], "settings.termTheme.overrides": [TKEYS.colorOverridesDark, TKEYS.colorOverridesLight],
@@ -22,7 +22,7 @@ export const KNOWN_SETTINGS: KnownSetting[] = [
     "settings.terminalMacOptionIsMeta": [TKEYS.macOptionAsAlt, TKEYS.macOptionIsMeta], "settings.jisYen": TKEYS.jisYenToBackslash, "settings.shortcutPriority": TKEYS.shortcutPriority, "settings.wordSeparator": TKEYS.wordSeparator,
     "settings.terminalScrollback": TKEYS.scrollback, "settings.terminalScrollSpeed": [TKEYS.scrollSensitivity, TKEYS.fastScrollSensitivity, TKEYS.tuiScrollSensitivity], "settings.killTerminalsOnClose": WKEYS.killTerminalsOnClose,
   }),
-  ...of("set-workspace", { "settings.defaultFolder": WKEYS.defaultFolder }),
+  ...of("set-workspace", { "settings.startMode": WKEYS.startMode, "settings.defaultFolder": WKEYS.defaultFolder }),
   ...of("set-code", { "codeDiff.diffView": EKEYS.diffView, "codeDiff.fold": EKEYS.diffFold, "codeDiff.foldContext": EKEYS.diffFoldContext, "codeDiff.wordWrap": EKEYS.wordWrap, "codeDiff.showWhitespace": EKEYS.showWhitespace, "codeDiff.fontFamily": EKEYS.fontFamily, "codeDiff.fontSize": EKEYS.fontSize, "codeDiff.showIgnored": EKEYS.showIgnored }),
   ...of("set-git", { "settings.gitPrBase": GKEYS.prBaseDefault, "settings.gitBranchPrefix": GKEYS.branchPrefix, "settings.gitPrDraft": GKEYS.prDraftDefault, "settings.gitAutoFetch": GKEYS.autoFetch, "settings.gitAutoExplain": GKEYS.autoExplainCommits }),
   ...of("set-browser", { "browser.agentControl": BROWSER_KEYS.agentControl, "browser.homePage": BROWSER_KEYS.homePage, "browser.linkBackground": BROWSER_KEYS.linkBackground, "browser.userAgent": BROWSER_KEYS.userAgent, "browser.searchEngine": BROWSER_KEYS.searchEngine, "browser.defaultZoom": BROWSER_KEYS.defaultZoom }),
@@ -33,7 +33,7 @@ export const KNOWN_SETTINGS: KnownSetting[] = [
   }),
   ...of("set-arch", { "settings.archAi": [ARCHKEYS.provider, ARCHKEYS.model], "settings.archDepths": ARCHKEYS.depths, "settings.archDefaultDepth": ARCHKEYS.defaultDepth, "settings.archTourOpenCode": ARCHKEYS.tourOpenCode }),
   ...of("set-integrations", { "settings.prReviewAi": [GKEYS.prReviewProvider, GKEYS.prReviewModel] }),
-  ...of("set-chat", { "chatSet.defaultView": CHATKEYS.defaultView, "chatSet.newChatMode": CHATKEYS.newChatMode, "chatSet.sendKey": CHATKEYS.sendKey, "chatSet.queue": CHATKEYS.queueWhileBusy, "chatSet.scroll": CHATKEYS.scrollOnSend }),
+  ...of("set-chat", { "chatSet.defaultView": CHATKEYS.defaultView, "chatSet.newChatMode": CHATKEYS.newChatMode, "chatSet.sendKey": CHATKEYS.sendKey, "chatSet.queue": CHATKEYS.queueWhileBusy, "chatSet.scroll": CHATKEYS.scrollOnSend, "chatSet.textScale": CHATKEYS.textScale, "chatSet.codeScale": CHATKEYS.codeScale, "chatSet.lineSpacing": CHATKEYS.lineSpacing, "chatSet.width": CHATKEYS.width, "chatSet.autoContinue": CHATKEYS.autoContinue, "chatSet.spellcheck": CHATKEYS.spellcheck, "chatSet.showWhere": CHATKEYS.showWhere }),
   ...of("set-voice", { "voice.enabled": VOICEKEYS.enabled, "voice.mode": VOICEKEYS.mode, "voice.language": VOICEKEYS.language, "voice.engine": [VOICEKEYS.engine, VOICEKEYS.modelId], "voice.microphone": VOICEKEYS.device }),
 ];
 // 설정이 아니라 기록·모아 둔 것 — 표시하지 않음

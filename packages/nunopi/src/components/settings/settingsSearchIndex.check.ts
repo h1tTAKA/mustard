@@ -27,6 +27,7 @@ assert.strictEqual(searchSettings("글꼴", t, sec, all)[0].label, "글꼴 크�
 assert.ok(searchSettings("font size", t, sec, all).some((h) => h.label === "글꼴 크기"), "한국어 화면에서 영어 키 단어로도");
 assert.ok(searchSettings("터미널 글꼴", t, sec, all).some((h) => h.label === "글꼴 크기"), "섹션 이름 + 항목 낱말");
 assert.deepStrictEqual(searchSettings("   ", t, sec, all), []);
+assert.ok(!searchSettings("스크롤백", t, sec, (_id, item) => item !== "settings.terminalScrollback").length, "안 나오는 줄은 결과에서 뺌");
 assert.ok(searchSettings("jira", t, sec, all).some((h) => h.label === "Jira"), "브랜드 이름");
 assert.deepStrictEqual(searchSettings("스크롤백", t, sec, (id) => id !== "set-terminal"), [], "안 보이는 섹션은 결과에서 뺌");
 assert.strictEqual(keyWords("settings.terminalFontSize"), "terminal font size");

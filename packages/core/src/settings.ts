@@ -117,8 +117,10 @@ export const AKEYS = {
 } as const;
 // 채팅 모드·받아쓰기(#1341) — 채팅 = 처음 여는 레포(ask = 시작 고르기 화면)·새 채팅 권한·일하는 중 보낸 말 대기열·보낼 때 맨 아래로,
 // 받아쓰기 = 켜기·누르는 방식(auto = 탭하면 켜고 끄기 + 길게 누르면 누르는 동안만, hold, toggle)·엔진(system = macOS, local = 받은 모델)·언어(""=앱 언어)·마이크(""=시스템 기본)
-export const CHAT_DEFAULTS = { defaultView: "ask" as "ask" | "term" | "chat", newChatMode: "default" as "default" | "full", queueWhileBusy: true, scrollOnSend: true, sendKey: "enter" as "enter" | "mod" }; // sendKey mod = ⌘Enter로 보내고 Enter는 줄바꿈(#1492)
-export const CHATKEYS = { defaultView: "chat.defaultView", newChatMode: "chat.newChatMode", queueWhileBusy: "chat.queueWhileBusy", scrollOnSend: "chat.scrollOnSend", sendKey: "chat.sendKey" } as const;
+export type ChatSpacing = "tight" | "normal" | "loose";
+export type ChatWidth = "narrow" | "normal" | "wide" | "full";
+export const CHAT_DEFAULTS = { defaultView: "ask" as "ask" | "term" | "chat", newChatMode: "default" as "default" | "full", queueWhileBusy: true, scrollOnSend: true, sendKey: "enter" as "enter" | "mod", textScale: 1, codeScale: 1, lineSpacing: "normal" as ChatSpacing, width: "normal" as ChatWidth, spellcheck: true, showWhere: true, autoContinue: true }; // 뒤 넷(#1509) = 채팅 글 모양(적용은 appearance.ts), 1·normal = 원래 모양. sendKey mod = ⌘Enter로 보내고 Enter는 줄바꿈(#1492)
+export const CHATKEYS = { defaultView: "chat.defaultView", newChatMode: "chat.newChatMode", queueWhileBusy: "chat.queueWhileBusy", scrollOnSend: "chat.scrollOnSend", sendKey: "chat.sendKey", textScale: "chat.textScale", codeScale: "chat.codeScale", lineSpacing: "chat.lineSpacing", width: "chat.width", spellcheck: "chat.spellcheck", showWhere: "chat.showWhere", autoContinue: "chat.autoContinue" } as const; // autoContinue = 사용 한도가 풀리면 이어서(#1467) — 보낼 때 서버에 같이 보냄
 export const VOICE_DEFAULTS = { enabled: true, mode: "auto" as "auto" | "hold" | "toggle", engine: "system" as "system" | "local", modelId: "", language: "", device: "" };
 export const VOICEKEYS = { enabled: "voice.enabled", mode: "voice.mode", engine: "voice.engine", modelId: "voice.modelId", language: "voice.language", device: "voice.device" } as const;
 export type AgentPermission = "own" | "ask" | "accept-edits" | "auto" | "full-access";
@@ -152,7 +154,7 @@ export function pickDefaultAgent(detected: string[], weak: string[] = []): strin
 
 // 알림(#928)
 // suppressWhileWatching(#1021, 옛 suppressWhileFocused): "지금 보고 있는 레포 탭"의 에이전트 완료 알림만 억제(#973~). 다른 레포는 포커스여도 알림.
-export const NOTIF_DEFAULTS = { agentDone: true, suppressWhileWatching: true, terminalBell: false, master: true, silent: false, crew: true, volume: 70 };
+export const NOTIF_DEFAULTS = { agentDone: true, suppressWhileWatching: true, terminalBell: false, master: true, silent: false, crew: true, volume: 70, dockBadge: true };
 // #1217 알림 소리 — "default"(OS 기본) | "none"(무음) | 맥 시스템 소리 이름(main이 /System/Library/Sounds/<이름>.aiff 재생, 크기 조절)
 // #1217 에이전트 알림 켜짐 — 완료(done) / 질문·막힘(ask, 따로 정한 적 없으면 완료 스위치를 따름)
 export function agentNotifyOn(kind: "done" | "ask"): boolean {
@@ -170,13 +172,15 @@ export const NKEYS = {
   silent: "notif.silent",   // #939 소리 없이(무음 알림) — #1217부터 sound가 없을 때만 읽음(켜져 있으면 "none")
   agentAsk: "notif.agentAsk", // #1217 에이전트가 물어봄·막힘(waiting/blocked) 알림 — 없으면 agentDone 값(예전엔 한 스위치)
   sound: "notif.sound",     // #1217 알림 소리
+  dockBadge: "notif.dockBadge", // #1345 Dock 아이콘에 나를 기다리는 수
   volume: "notif.volume",   // #1217 고른 소리 크기 0~100
   crew: "notif.crew",       // #1167 Crew 역할이 사람을 부르면(질문·권한·관문·막힘) 알림 — 에이전트 대화방 헤더 🔔
 } as const;
 
 // 워크스페이스/일반(#939)
-export const WORKSPACE_DEFAULTS = { defaultFolder: "", killTerminalsOnClose: false };
-export const WKEYS = { defaultFolder: "workspace.defaultFolder", killTerminalsOnClose: "workspace.killTerminalsOnClose" } as const; // #1211 레포 탭 닫을 때 터미널 세션도 끄기(기본 끔 = 다시 열면 그대로)
+export type StartMode = "last" | "repo" | "bots"; // #1509 앱을 켤 때 화면
+export const WORKSPACE_DEFAULTS = { defaultFolder: "", killTerminalsOnClose: false, startMode: "last" as StartMode };
+export const WKEYS = { defaultFolder: "workspace.defaultFolder", killTerminalsOnClose: "workspace.killTerminalsOnClose", startMode: "workspace.startMode" } as const; // #1211 레포 탭 닫을 때 터미널 세션도 끄기(기본 끔 = 다시 열면 그대로)
 
 // 코드·diff·파일(#1218) — 기본값 = 그 전 화면 그대로(한 줄 diff, 접기 없음, 줄바꿈·공백 표시 없음, 코드 12px·diff 11px, 무시 파일 보임)
 export type DiffView = "unified" | "split";
@@ -195,17 +199,20 @@ export const EKEYS = {
 // 확인 다이얼로그(#929) — 파괴적 액션 confirm 토글.
 // skipDelete/skipCloseTab: 이미 confirm 있는 액션의 확인을 "건너뛰기"(기본 false=확인 유지).
 // confirmCloseTerminal: 실행 중 터미널 닫기 시 확인을 "추가"(opt-in, 기본 false=바로 닫기).
-export const CONFIRM_DEFAULTS = { skipDelete: false, skipCloseTab: false, confirmCloseTerminal: false };
+export const CONFIRM_DEFAULTS = { skipDelete: false, skipCloseTab: false, confirmCloseTerminal: false, skipDeleteChat: false, skipDeleteAuto: false }; // 채팅·자동화 삭제(#1509)는 따로 — skipDelete를 이미 켠 사람에게서 확인이 말없이 사라지지 않게
 export const CKEYS = {
   skipDelete: "confirm.skipDelete",
+  skipDeleteChat: "confirm.skipDeleteChat",
+  skipDeleteAuto: "confirm.skipDeleteAuto",
   skipCloseTab: "confirm.skipCloseTab",
   confirmCloseTerminal: "confirm.confirmCloseTerminal",
 } as const;
 
 // 외관 확장(#937) — UI 줌(electron webFrame 배율) + UI 폰트(--font-sans 프리셋).
 export type UiFontPref = "default" | "system" | "mono";
-export const APPEARANCE_DEFAULTS = { uiZoom: 1.0, uiFont: "default" as UiFontPref };
-export const APKEYS = { uiZoom: "appearance.uiZoom", uiFont: "appearance.uiFont" } as const;
+// themeMode(#1509) fixed = 테마 하나(nunopi:theme), system = OS를 따라 themeLight·themeDark(없으면 theme.ts SYSTEM_THEMES)
+export const APPEARANCE_DEFAULTS = { uiZoom: 1.0, uiFont: "default" as UiFontPref, themeMode: "fixed" as "fixed" | "system" };
+export const APKEYS = { uiZoom: "appearance.uiZoom", uiFont: "appearance.uiFont", themeMode: "appearance.themeMode", themeLight: "appearance.themeLight", themeDark: "appearance.themeDark" } as const;
 
 // git/소스컨트롤(#954, 에픽 #943 마무리) — PR 기본값·자동 fetch·브랜치 prefix.
 export const GIT_DEFAULTS = { prBaseDefault: "", prDraftDefault: false, autoFetch: false, branchPrefix: "", autoExplainCommits: true };

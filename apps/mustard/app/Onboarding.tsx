@@ -4,9 +4,9 @@
 // 처음 켤 때(mustard:onboarded 없음)와, 설정·시작 화면에서 다시 열 때(reopen) 같이 씀. 다시 열면 지금 값에서 시작하고, 바꾼 것만 저장.
 // 막지 않음 — 준비가 덜 돼도 시작할 수 있음(부족한 것은 시작 화면이 다시 알려 줌).
 import { useCallback, useEffect, useRef, useState } from "react";
-import { I18nProvider, useLocale, useT, LOCALES, applyTheme, getStoredTheme, setStoredTheme, themeBase, type Locale, type ThemeId } from "@mustard/core";
+import { I18nProvider, useLocale, useT, LOCALES, useTheme, useSetting, setThemeMode, APKEYS, APPEARANCE_DEFAULTS, themeBase, type Locale } from "@mustard/core";
 import { isNunopiEnabled, setNunopiEnabled } from "@/lib/product";
-import { IconChevronRight, IconMoon, IconSparkles, IconSun, IconX } from "@tabler/icons-react";
+import { IconChevronRight, IconMoon, IconSparkles, IconSun, IconDeviceDesktop, IconX } from "@tabler/icons-react";
 import MustardMark from "@/components/brand/MustardMark";
 import ReadyCheck from "@/components/setup/ReadyCheck";
 
@@ -24,7 +24,8 @@ function OnboardingInner({ onDone, reopen }: { onDone: () => void; reopen: boole
   const t = useT();
   const [was] = useState(isNunopiEnabled);
   const [nunopi, setNunopi] = useState(was);
-  const [theme, setTheme] = useState<ThemeId>(getStoredTheme);
+  const [theme, pickTheme] = useTheme(); // 첫 실행엔 아직 아무도 테마를 안 입혀서 여기서도 입힘
+  const system = useSetting<"fixed" | "system">(APKEYS.themeMode, APPEARANCE_DEFAULTS.themeMode) === "system"; // #1509
   const [paths, setPaths] = useState<CliPaths | null>(null); // null = 아직 못 읽음(칸을 잠금 — 저장은 통째로 덮으므로, 못 읽은 채 저장하면 다른 경로가 지워짐)
   const [touched, setTouched] = useState(false); // 경로 칸을 고쳤나(안 고쳤으면 저장 안 함 — 저장해 둔 경로를 덮지 않게)
   const [restart, setRestart] = useState(false); // 새로 설치한 AI가 있음 → 다시 시작해야 봇·채팅이 씀
@@ -34,8 +35,6 @@ function OnboardingInner({ onDone, reopen }: { onDone: () => void; reopen: boole
   const loadPaths = useCallback(() => { void nd?.getRuntimePaths().then((p) => setPaths((prev) => prev ?? p)).catch(() => {}); }, [nd]);
   useEffect(loadPaths, [loadPaths]);
 
-  useEffect(() => { applyTheme(getStoredTheme()); }, []); // 첫 실행엔 아직 아무도 테마를 안 입힘(홈이 입히던 것)
-  const pickTheme = (id: ThemeId) => { setTheme(id); applyTheme(id); setStoredTheme(id); };
   // 설치·로그인이 도는 중이면 한 번 알리고, 한 번 더 눌러야 닫힘(닫으면 중간에 끊김)
   const [running, setRunning] = useState(false), [warned, setWarned] = useState(false);
   const warn = running && warned;
@@ -65,7 +64,7 @@ function OnboardingInner({ onDone, reopen }: { onDone: () => void; reopen: boole
     return () => window.removeEventListener("keydown", onKey, true);
   }, [reopen]);
 
-  const base = themeBase(theme);
+  const base = system ? "system" : themeBase(theme);
   return (
     <div role={reopen ? "dialog" : undefined} aria-modal={reopen || undefined} aria-label={reopen ? t("setup.title") : undefined}
       className="nunopi-scroll fixed inset-0 z-[95] overflow-y-auto bg-white text-zinc-900 dark:bg-[var(--ink)] dark:text-zinc-100">
@@ -88,6 +87,7 @@ function OnboardingInner({ onDone, reopen }: { onDone: () => void; reopen: boole
             {!reopen && <div className={SEG} role="group" aria-label={t("setup.look")}>
               <button type="button" aria-pressed={base === "dark"} onClick={() => pickTheme("mustard")} className={seg(base === "dark")}><IconMoon size={14} stroke={1.8} aria-hidden />{t("setup.dark")}</button>
               <button type="button" aria-pressed={base === "light"} onClick={() => pickTheme("mustard-light")} className={seg(base === "light")}><IconSun size={14} stroke={1.8} aria-hidden />{t("setup.light")}</button>
+              <button type="button" aria-pressed={system} onClick={() => setThemeMode("system")} className={seg(system)}><IconDeviceDesktop size={14} stroke={1.8} aria-hidden />{t("setup.system")}</button>
             </div>}
           </div>
 

@@ -6,7 +6,7 @@
 // 터미널처럼 채팅이 하나도 없으면 하나를 바로 엶. 활성 탭은 레포별 localStorage.
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { IconPlus, IconX, IconLoader2, IconHistory, IconSearch, IconTrash, IconTerminal2, IconDownload } from "@tabler/icons-react";
-import { useT, useConfirm, agentEnabled, getSetting, CHATKEYS, CHAT_DEFAULTS } from "@mustard/core";
+import { useT, useConfirm, agentEnabled, getSetting, CKEYS, CHATKEYS, CHAT_DEFAULTS } from "@mustard/core";
 import { AgentLogo } from "@/components/workspace/AgentLogo";
 import ChatSession, { dropStash } from "@/components/workspace/ChatSession";
 import { P, PROVIDERS, post, type AppCommand, type Meta, type Provider } from "@/components/workspace/ChatComposer";
@@ -44,7 +44,7 @@ export default function ChatPane({ cwd, modeToggle, initial }: { cwd: string; mo
     const r = await post("/api/chat/sessions", { root: cwd, op: "create", provider, mode: getSetting(CHATKEYS.newChatMode, CHAT_DEFAULTS.newChatMode), ...(from && from.provider === provider ? { model: from.model, effort: from.effort, mode: from.mode } : {}), ...(model ? { model } : {}) });
     if (r?.ok) {
       setChats((p) => [...(p ?? []), r.chat as Meta]); setActiveId(r.chat.id);
-      if (text) void post("/api/chat/send", { root: cwd, id: r.chat.id, text, images: [] }); // 시작 고르기에서 쓴 첫 메시지
+      if (text) void post("/api/chat/send", { root: cwd, id: r.chat.id, text, images: [], autoContinue: getSetting(CHATKEYS.autoContinue, CHAT_DEFAULTS.autoContinue) }); // 시작 고르기에서 쓴 첫 메시지
     }
   }, [cwd]);
   useEffect(() => {
@@ -170,7 +170,7 @@ export default function ChatPane({ cwd, modeToggle, initial }: { cwd: string; mo
         {active && <ChatSession key={active.id} root={cwd} meta={active} providers={providers} onMeta={(m) => patch(active.id, m)} onAppCommand={appCommand} />}
         {historyOpen && <HistoryPanel root={cwd} openIds={new Set(list.map((c) => c.id))} onOpen={open} onClose={() => setHistoryOpen(false)}
           onImported={(c) => { setChats((p) => [...(p ?? []), c]); setActiveId(c.id); setHistoryOpen(false); }}
-          onDeleted={(id) => { closed.current = closed.current.filter((x) => x.id !== id); setChats((p) => (p ?? []).filter((x) => x.id !== id)); }} confirmDelete={() => confirm({ message: t("achat.confirmDelete") })} />}
+          onDeleted={(id) => { closed.current = closed.current.filter((x) => x.id !== id); setChats((p) => (p ?? []).filter((x) => x.id !== id)); }} confirmDelete={() => confirm({ skipKey: CKEYS.skipDeleteChat, message: t("achat.confirmDelete") })} />}
       </div>
     </div>
   );

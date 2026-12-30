@@ -36,6 +36,7 @@ interface NunopiDesktopApi {
   isDesktop: true;
   // UI 줌(#937) — 전체 인터페이스 배율(electron webFrame). 즉시 적용, 반환 없음.
   setZoomFactor(factor: number): void;
+  setDockBadge?(n: number): void; // #1345
   getRuntimePaths(): Promise<{ claudeCode?: string; codex?: string; opencode?: string }>;
   setRuntimePaths(paths: { claudeCode?: string; codex?: string; opencode?: string }): Promise<{ ok: boolean; saved: Record<string, string> }>;
   // #1171 에이전트 CLI 상태 — status: ok(설치·실행됨) / broken(찾았는데 실행 실패) / missing, auth: authenticated / unauthenticated / unknown
