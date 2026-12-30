@@ -5,7 +5,7 @@ const { readFileSync, existsSync, readdirSync, statSync, realpathSync, renameSyn
 const { join, dirname, basename } = require("node:path");
 const { homedir } = require("node:os");
 const { execFile } = require("node:child_process");
-const { writeAtomic, NAME: OWN } = require("./mustard-mcp-install.cjs");
+const { writeAtomic, cliEnv, NAME: OWN } = require("./mustard-mcp-install.cjs");
 
 const NAME_RE = /^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$/, ENV_RE = /^[A-Za-z_][A-Za-z0-9_]*$/, HEADER_RE = /^[A-Za-z0-9-]+$/;
 const isObj = (x) => !!x && typeof x === "object" && !Array.isArray(x);
@@ -107,7 +107,7 @@ function brief(d) {
 const ctxOf = (o = {}) => ({ home: o.home ?? homedir(), env: o.env ?? process.env, clis: o.clis ?? {}, run: o.run ?? runCli });
 // 오류 글은 자르지 않고 줌(가린 다음 자름). err.message에는 명령줄이 통째로 들어 있어 안 씀
 function runCli(cmd, args, home) {
-  return new Promise((res) => execFile(cmd, args, { timeout: 30_000, cwd: home }, (err, _o, stderr) => res({ ok: !err, out: String(stderr || "").trim() || (err?.killed ? "timeout" : `exit ${err?.code ?? "?"}`) })));
+  return new Promise((res) => execFile(cmd, args, { timeout: 30_000, cwd: home, env: cliEnv(cmd) }, (err, _o, stderr) => res({ ok: !err, out: String(stderr || "").trim() || (err?.killed ? "timeout" : `exit ${err?.code ?? "?"}`) })));
 }
 
 function listMcp(o) {
