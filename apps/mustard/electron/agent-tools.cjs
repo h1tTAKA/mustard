@@ -143,7 +143,7 @@ function editJson(a, c, edit) {
 function cliAdd(id, name, d) {
   const env = Object.entries(d.env ?? {}).map(([k, v]) => `${k}=${v}`), heads = Object.entries(d.headers ?? {}).map(([k, v]) => `${k}: ${v}`);
   if (id === "codex") {
-    if (d.url) { if (heads.length || d.sse) throw new Error("headers-unsupported"); return ["mcp", "add", name, "--url", d.url]; }
+    if (d.url) { if (d.sse) throw new Error("sse-unsupported"); if (heads.length) throw new Error("headers-unsupported"); return ["mcp", "add", name, "--url", d.url]; }
     return ["mcp", "add", name, ...env.flatMap((e) => ["--env", e]), "--", d.command, ...d.args];
   }
   const s = ["mcp", "add", "-s", "user"]; // -e·-H는 뒤의 값을 여러 개 먹음(#1041) → 이름 뒤에

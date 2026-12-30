@@ -64,7 +64,7 @@ const T = require("./agent-tools.cjs");
   await leak({ command: "x", args: [], env: { DB: "postgres://me:sk-hunter@h/db" } }, "auth failed for sk-hunter");
   await assert.rejects(T.addMcp(o, { name: "__proto__", agent: "cursor", def: { command: "x", args: [] } }), /bad name/);
   put(".gemini/settings.json", JSON.stringify({ mcpServers: { ev: { url: "https://a.b/sse" }, ht: { httpUrl: "https://a.b/mcp" } } }));
-  await T.copyMcp(o, { name: "ev", agent: "claude" }); assert.ok(calls.at(-1).join(" ").includes("--transport sse ev"), "Gemini의 url은 SSE"); await T.copyMcp(o, { name: "ht", agent: "claude" }); assert.ok(calls.at(-1).join(" ").includes("--transport http ht"));
+  await T.copyMcp(o, { name: "ev", agent: "claude" }); assert.ok(calls.at(-1).join(" ").includes("--transport sse ev"), "Gemini의 url은 SSE"); await assert.rejects(T.copyMcp(o, { name: "ev", agent: "codex" }), /sse-unsupported/); await T.copyMcp(o, { name: "ht", agent: "claude" }); assert.ok(calls.at(-1).join(" ").includes("--transport http ht"));
   const quiet = await T.addMcp({ ...o, run: undefined, clis: { claude: "/usr/bin/false" } }, { name: "z", agent: "claude", def: { command: "x", args: ["sk-abcdef"] } }).catch((e) => e.message); assert.strictEqual(quiet, "cli: exit 1", "명령줄이 오류 글에 안 나옴");
   // PATH에 없는 자리의 node로 도는 CLI(Dock에서 켠 앱) — 옆에 있는 것을 찾음
   assert.ok(!require("./mustard-mcp-install.cjs").cliEnv("codex").PATH.startsWith("."), "경로 없는 이름이면 지금 폴더를 PATH에 넣지 않음");
