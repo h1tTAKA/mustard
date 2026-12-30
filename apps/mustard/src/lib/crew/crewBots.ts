@@ -1,11 +1,12 @@
 // 봇(#1394, 에픽 #1391 재정의 2) — 봇 = "설치된" 역할 + 봇 정보(색·만든 시각·출처·임무) + 봇 폴더. 서버 전용.
 // 역할(실행 설정)은 crewRoleStore 그대로 두고, roles.json의 bots 칸이 "화면에 보이는 봇 목록"을 정한다.
 // 실행 엔진(listRoles)은 설치 여부와 무관하게 전 역할을 계속 본다 — 파이프라인이 안 깨지게.
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { homedir } from "node:os";
 import { BOT_COLORS, builtinRoles, CREW_PROVIDERS, type CrewProvider, type CrewRole } from "./crewRoleDefaults.ts";
 import { applyRoleOp, listRoles, readStored, writeStored, type BotMeta, type Stored } from "./crewRoleStore.ts";
+import { tooBroad } from "../tooBroad.ts";
 import { catalogItem, type L10n } from "./crewCatalog.ts";
 import { CATALOG_AGENTS } from "./crewCatalogAgents.ts";
 
@@ -70,16 +71,16 @@ export function listBots(): Bot[] {
     .sort((a, b) => b.createdAt - a.createdAt); // 새 봇이 위
 }
 
-// 기본 레포(#1505) — 위치만 알려 줌(권한은 그대로). 빈 글 = 없음. 너무 넓은 폴더 거절은 라우트가(여기선 순환 참조).
-const isDir = (p: string) => { try { return statSync(p).isDirectory(); } catch { return false; } };
+// 기본 레포(#1505) — 위치만 알려 줌(권한은 그대로). 빈 글 = 없음. 홈·시스템·숨김 폴더는 거절 — 저장할 때와 쓸 때마다 링크를 푼 실제 경로로 봄(나중에 링크를 바꿔 비켜 가지 않게, 리뷰).
+const usableRepo = (p: string) => { try { return isAbsolute(p) && statSync(p).isDirectory() && !tooBroad(realpathSync.native(p)); } catch { return false; } };
 function cleanRepo(v: unknown): string | undefined {
   const p = typeof v === "string" ? v.trim() : "";
   if (!p) return undefined;
-  if (!isAbsolute(p) || p.length > 1000 || !isDir(p)) throw new Error("repo folder not found");
+  if (p.length > 1000 || !usableRepo(p)) throw new Error("bad repo folder");
   return p.replace(/(.)\/+$/, "$1");
 }
 // 지금 쓸 수 있는 기본 레포 — 없어졌으면 없는 것으로(봇이 없는 폴더를 찾아 헤매지 않게)
-export const repoOf = (b: BotMeta | undefined): string => (typeof b?.repo === "string" && isDir(b.repo) ? b.repo : "");
+export const repoOf = (b: BotMeta | undefined): string => (typeof b?.repo === "string" && usableRepo(b.repo) ? b.repo : "");
 
 export type BotOp =
   | { op: "install"; catalog: string; color?: string; locale?: keyof L10n }  // 카탈로그 id. 외부 항목은 그 언어 이름으로 커스텀 역할 복사

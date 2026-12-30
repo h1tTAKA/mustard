@@ -12,7 +12,7 @@ import { botHome, listBots } from "@/lib/crew/crewBots";
 import { sendAndStart } from "@/lib/crew/crewBotRequestRun";
 import { startBotScheduler } from "@/lib/crew/crewBotScheduler";
 import { crossSite } from "@/lib/crew/crewPolicy";
-import { tooBroad } from "@/lib/chat/chatSessions";
+import { tooBroad } from "@/lib/tooBroad";
 
 export const runtime = "nodejs";
 const run = promisify(execFile);

@@ -21,6 +21,7 @@ import { applyEvent, itemsFromClaudeTranscript, takeCursor, type ChatItem, type 
 import { projectDirFor } from "@/lib/subagents";
 import { observeChat } from "./chatNarrate";
 import { ASK_MAX, askTooBig, parseQuestions, pickAnswers, type Answers } from "@/lib/chat/askQuestion";
+import { tooBroad } from "@/lib/tooBroad";
 import { botFilesNote, botFilesNow, botSystemPrompt, isBotHome, touchedOwn, type BotFiles } from "@/lib/crew/crewBotPrompt";
 import { takeResultHeader } from "@/lib/crew/crewBotAutomations";
 import { searchIn } from "./chatSearch";
@@ -191,14 +192,6 @@ export function createChat(root: string, provider: ChatProvider, opts: { model?:
   return metaOf(c);
 }
 // 레포 대화 폴더로 안 되는 곳 — /, 홈과 그 위, 시스템 폴더, 홈 바로 아래 숨김 폴더(.ssh 등)와 그 안
-const SYSTEM = ["/bin", "/sbin", "/usr", "/etc", "/var", "/tmp", "/private", "/opt", "/System", "/Library", "/Applications", "/cores", "/dev"];
-export function tooBroad(r: string): boolean { // #1442 넘기기 라우트도 씀
-  const home = realpathSync.native(homedir());
-  if (r === "/" || r === home || home.startsWith(`${r}/`)) return true;
-  if (SYSTEM.some((d) => r === d || r.startsWith(`${d}/`))) return true;
-  if (r === `${home}/Library` || r.startsWith(`${home}/Library/`)) return true; // 키체인·메일·앱 데이터(리뷰)
-  return r.startsWith(`${home}/`) && r.slice(home.length + 1).split("/")[0].startsWith(".");
-}
 // 한계: 앱이 연 레포 목록과 대조하지 않음(목록은 화면 쪽에 있음) — 같은 앱 화면(crossSite 확인)이 보낸 절대 경로의 있는 폴더면 받음
 function repoDir(root: string, cwd: string): string {
   if (!isBotHome(root) || !isAbsolute(cwd)) throw new Error("repo chats need a bot home and an absolute folder");
@@ -622,7 +615,7 @@ export async function sendChat(root: string, id: string, text: string, images: {
   c.updatedAt = Date.now(); c.archived = false;
   if (!c.title) c.title = text.replace(/\s+/g, " ").trim().slice(0, 40) || "image";
   setBusy(c, true);
-  persist(c, true);
+  try { persist(c, true); } catch (e) { setBusy(c, false); return { ok: false, error: String((e as Error)?.message ?? e).slice(0, 400), kept: true }; } // 디스크 꽉 참 등 — 글은 이미 대화에 있음
   let pre: ReturnType<typeof takeResultHeader> = null;
   const taken = c.declined ?? []; c.declined = undefined; if (taken.length) (c.declinedSending ??= new Set()).add(taken); // #1465 거절 이유는 기다리기 전에 꺼냄 — 겹친 보내기가 같은 이유를 두 번 싣지 않게(리뷰). 실패하면 되돌림
   try {
@@ -632,7 +625,7 @@ export async function sendChat(root: string, id: string, text: string, images: {
     }
     await ensureAgent(c, origin);
     const files = isBotHome(c.root) ? botFilesNow(c.root) : null; // #1472 대화 중 바뀐 기억·정체성(시작 직후면 같아서 빈 글)
-    const note = files ? botFilesNote(c.bf, files) : "";
+    const note = files ? botFilesNote(c.bf, c.cwd !== c.root ? { ...files, bf: { ...files.bf, r: c.bf?.r } } : files) : ""; // 레포 대화는 일하는 폴더가 따로 있음 — 기본 레포 바뀜은 안 알림(#1505)
     const dec = taken.length ? `[Mustard: the user declined ${taken.length === 1 ? "an action" : "actions"} and said:]\n${taken.join("\n")}\n\n` : ""; // #1465
     await (await getSnaClient()).agent.send(c.sid!, note + dec + (pre?.text ?? "") + (text || "(image)"), images.length ? { images: images.map((im) => ({ base64: im.base64, mimeType: im.mime })) } : undefined);
     if (files && note) { c.bf = files.bf; persist(c); }

@@ -20,8 +20,8 @@ applyAutomationOp(bot, { op: "add", name: "아침 확인", prompt: "PR 확인", 
 const a = makePack(bot, { memory: false }, now);
 assert.ok(a.removed === 1 && !a.pack.about.includes("ghp_") && a.pack.about.includes("I review PRs") && !a.pack.memory, "비밀 뺌, 기억 기본 없음");
 assert.ok(a.pack.bot.name === "Pack Bot" && a.pack.bot.color === "#aabbcc" && a.pack.automations.length === 1);
-applyBotOp({ op: "update", id: bot, repo: process.env.MUSTARD_CREW_DIR! }); // #1505 기본 레포 경로(사용자 이름이 들어 있음)는 파일에 안 나감
-assert.ok(!JSON.stringify(makePack(bot, { memory: true }, now)).includes(process.env.MUSTARD_CREW_DIR!), "로컬 경로 없음");
+applyBotOp({ op: "update", id: bot, repo: import.meta.dirname }); // #1505 기본 레포 경로(사용자 이름이 들어 있음)는 파일에 안 나감
+assert.ok(!JSON.stringify(makePack(bot, { memory: true }, now)).includes(import.meta.dirname), "로컬 경로 없음");
 const b = makePack(bot, { memory: true }, now);
 assert.ok(b.pack.memory?.main.includes("short answers") && b.pack.memory.topics[0].name === "repo");
 

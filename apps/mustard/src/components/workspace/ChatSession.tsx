@@ -192,6 +192,8 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
 
   const queueOn = useSetting<boolean>(CHATKEYS.queueWhileBusy, CHAT_DEFAULTS.queueWhileBusy); // 설정 > 채팅
   const scrollOn = useSetting<boolean>(CHATKEYS.scrollOnSend, CHAT_DEFAULTS.scrollOnSend);
+  const alive = useRef(true);
+  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   const sendNow = useCallback(async (text: string, images: Img[]) => {
     if (scrollOn) stick.current = true;
     setNote("");
@@ -199,7 +201,11 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
     if (r?.ok) return;
     setNote(r?.error === "handed-off" ? t("achat.handedOff") : r?.error === "hidden-only" ? t("achat.hiddenOnly") : r?.error ? String(r.error) : t("achat.notSent"));
     // #1505 서버가 받기 전에 막힘(연결 끊김·넘긴 대화) — 글이 어디에도 안 남으므로 대기열 맨 앞에 붙잡아 둠(다시 보내기·고치기는 대기열 버튼으로)
-    if (!r?.kept && r?.error !== "hidden-only") { setQueue((q) => [{ id: ++qid.current, text, images }, ...q]); setPaused(true); }
+    if (!r?.kept && r?.error !== "hidden-only") {
+      const back = { id: Date.now(), text, images }; // 순번(작은 수)과 안 겹침
+      if (alive.current) { setQueue((q) => [back, ...q]); setPaused(true); }
+      else stash(id, { queue: [back, ...stashOf(id).queue], paused: true }); // 보내는 사이 다른 대화로 감 — 돌아오면 대기열에 있게
+    }
   }, [root, id, scrollOn, t]);
   // 일하는 중이면 대기열(⌘Enter면 바로) — 쉬게 되면 맨 앞 하나를 보냄
   const onSend = (text: string, images: Img[], immediate: boolean) => {

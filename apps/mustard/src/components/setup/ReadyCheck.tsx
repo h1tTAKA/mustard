@@ -69,7 +69,7 @@ export default function ReadyCheck({ onInstalled, onRunning }: { onInstalled?: (
     const term = nd.terminal, { id, row } = run;
     let stop = false, sent = false, ended = false, shell = "", idle = 0, wasBusy = false, tries = 0, tail = "", cut = false, timer: ReturnType<typeof setTimeout>;
     const end = () => { if (ended || stop) return; ended = true; setLive(false); void check(true); };
-    const off = term.onData((p) => { if (p.id !== id || !sent || ended) return; tail = (tail + p.data).slice(-400); if (p.data.includes("^C")) cut = true; if (sawDone(tail)) end(); });
+    const off = term.onData((p) => { if (p.id !== id || !sent || ended) return; tail = (tail + p.data).slice(-400); if (tail.includes("^C")) cut = true; if (cut) idle = 0; /* 아직 뭔가 찍히면 도는 중 */ if (sawDone(tail)) end(); });
     const offExit = term.onExit((p) => { if (p.id === id) { sent = true; end(); } }); // 셸이 닫힘(exit) — 끝 표시가 안 찍힘
     const proc = async () => (await term.list({ setup: true }).catch(() => []))?.find((x) => x.id === id)?.process?.trim();
     const tick = async () => {
