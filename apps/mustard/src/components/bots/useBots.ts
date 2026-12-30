@@ -4,7 +4,8 @@ import type { Bot, BotOp } from "@/lib/crew/crewBots";
 import { readJson } from "./botRead";
 
 export type { Bot };
-export type OpResult = { bots: Bot[]; created?: string; trashed?: string } | "rejected" | "unknown"; // trashed = 삭제로 비켜 둔 봇 폴더(#1399)
+export type OpResult = { bots: Bot[]; created?: string; trashed?: string } | "rejected" | "badRepo" | "unknown"; // badRepo = 기본 레포로 못 쓰는 폴더(#1505)
+// // trashed = 삭제로 비켜 둔 봇 폴더(#1399)
 type T = (k: string, v?: Record<string, string | number>) => string;
 
 // 기본 역할은 role.name이 비어 있어 i18n 이름. 봇 이름을 바꿨으면(meta.name) listBots가 이미 덮어 줌.
@@ -34,7 +35,7 @@ export function useBots(active: boolean) {
     const run = async (): Promise<OpResult> => {
       try {
         const j = await fetch("/api/crew/bots", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(15_000) }).then((r) => r.json()); // 멈춘 요청이 뒤 줄을 막지 않게(리뷰)
-        if (!j?.ok) { reload(); return "rejected"; } // 서버가 거절(다른 창이 이미 바꿈 등) → 목록 다시 맞춤(리뷰)
+        if (!j?.ok) { reload(); return /repo folder/.test(String(j?.error)) ? "badRepo" : "rejected"; } // 서버가 거절(다른 창이 이미 바꿈 등) → 목록 다시 맞춤(리뷰)
         gen.current++;
         setBots(j.bots); setError(false);
         return { bots: j.bots as Bot[], created: typeof j.created === "string" ? j.created : undefined, trashed: typeof j.trashed === "string" ? j.trashed : undefined };

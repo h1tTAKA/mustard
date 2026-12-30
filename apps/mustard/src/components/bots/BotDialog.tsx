@@ -10,9 +10,10 @@ import type { Provider } from "@/components/workspace/ChatComposer";
 import type { Bot } from "./useBots";
 import AgentModelPicker from "./AgentModelPicker";
 import BotAvatar from "./BotAvatar";
+import RepoPick from "./RepoPick";
 
-export type CreateResult = "ok" | "rejected" | "unknown";
-export type BotFields = { name?: string; mission?: string; provider?: CrewProvider; model?: string; color?: string };
+export type CreateResult = "ok" | "rejected" | "badRepo" | "unknown";
+export type BotFields = { name?: string; mission?: string; provider?: CrewProvider; model?: string; color?: string; repo?: string }; // repo "" = 없음
 const NAME_MAX = 24; // 자동 이름 길이(목록 한 줄에 들어가게)
 
 // 정체성 첫 줄 → 이름. 코드포인트 단위로 자름(한글은 안 깨짐, 합친 이모지는 끝에서 갈릴 수 있음 — 이름이라 감수). 잘렸으면 "…".
@@ -26,10 +27,11 @@ const composing = (e: KeyboardEvent<HTMLElement>) => e.nativeEvent.isComposing |
 const FIELD = "w-full rounded-lg border border-zinc-200 bg-white px-3 text-[13px] text-zinc-900 outline-none transition placeholder:text-zinc-400 focus:border-mustard-400/70 focus:ring-4 focus:ring-mustard-400/10 dark:border-zinc-700 dark:bg-zinc-900/60 dark:text-zinc-100 dark:placeholder:text-zinc-500";
 const LABEL = "mb-1.5 block text-[12px] font-medium text-zinc-600 dark:text-zinc-300";
 
-export default function BotDialog({ bot, nameHint, note, onClose, submit }: {
+export default function BotDialog({ bot, nameHint, note, initialRepo = "", onClose, submit }: {
   bot?: Bot;          // 있으면 설정 창
   nameHint?: string;  // 설정 창 이름 칸 자리 글(기본 역할은 이름이 비어 있고 화면 이름은 i18n)
   note?: string;      // #1501 이름 칸 위 안내(만들면 이어서 할 일)
+  initialRepo?: string; // #1505 새 봇 창에 미리 고를 레포(레포에서 넘기며 만들 때)
   onClose: () => void;
   submit: (b: BotFields) => Promise<CreateResult>; // 새 봇 = 전 칸, 설정 = 바뀐 칸만
 }) {
@@ -40,6 +42,7 @@ export default function BotDialog({ bot, nameHint, note, onClose, submit }: {
   const [mission, setMission] = useState(bot?.instructions ?? "");
   const [provider, setProvider] = useState<Provider>(bot?.provider ?? "claude-code");
   const [model, setModel] = useState(bot?.model ?? "");
+  const [repo, setRepo] = useState(bot ? bot.repo ?? "" : initialRepo);
   // 실행 AI·모델은 고르기 메뉴가 스스로 맞추기도 함(목록 받으면 첫 모델) → 설정 창은 사람이 고른 때만 바뀐 걸로 침
   const [agentTouched, setAgentTouched] = useState(false);
   const pickAgent = useCallback((p: Provider, m: string, byUser?: boolean) => { setProvider(p); setModel(m); if (byUser) setAgentTouched(true); }, []);
@@ -73,12 +76,13 @@ export default function BotDialog({ bot, nameHint, note, onClose, submit }: {
     const m = mission.trim();
     if (!m || busy || hasAgent !== true) return;
     let fields: BotFields;
-    if (!bot) fields = { name: shownName, mission: m, provider, model: model || undefined, color }; // 채팅 AI id = 봇 실행 AI id(같은 5개)
+    if (!bot) fields = { name: shownName, mission: m, provider, model: model || undefined, color, ...(repo ? { repo } : {}) }; // 채팅 AI id = 봇 실행 AI id(같은 5개)
     else {
       fields = {};
       if (name.trim() && name.trim() !== bot.name) fields.name = name.trim(); // 비우면 그대로
       if (m !== bot.instructions.trim()) fields.mission = m;
       if (color !== bot.color) fields.color = color;
+      if (repo !== (bot.repo ?? "")) fields.repo = repo;
       if (agentTouched && (provider !== bot.provider || model !== (bot.model ?? ""))) { fields.provider = provider; fields.model = model; }
       if (!Object.keys(fields).length) { onClose(); return; } // 바뀐 게 없으면 그냥 닫음
     }
@@ -87,7 +91,7 @@ export default function BotDialog({ bot, nameHint, note, onClose, submit }: {
     setBusy(false);
     if (r === "ok") { onClose(); return; }
     // 거절 = 못 함. 늦음(unknown) = 됐는지 모름 → 창·글은 그대로 두고 확인 안내(새 봇은 "목록에 없을 때만 다시")
-    toast(t(r === "rejected" ? (bot ? "bots.settings.failed" : "bots.new.failed") : (bot ? "bots.settings.slow" : "bots.new.slow")), "error");
+    toast(t(r === "badRepo" ? "bots.repo.bad" : r === "rejected" ? (bot ? "bots.settings.failed" : "bots.new.failed") : (bot ? "bots.settings.slow" : "bots.new.slow")), "error");
   };
   const title = t(bot ? "bots.settings.title" : "bots.new.title");
 
@@ -132,6 +136,7 @@ export default function BotDialog({ bot, nameHint, note, onClose, submit }: {
                 onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !composing(e)) { e.preventDefault(); void onSubmit(); } }}
                 className={`${FIELD} resize-none py-2 leading-relaxed`} />
             </label>
+            <RepoPick value={repo} onChange={setRepo} gone={!!bot?.repoGone && repo === bot.repo} className={FIELD} />
             {/* 실행 줄 — 문장 안에 AI·모델 알약 */}
             <div className="flex flex-wrap items-center gap-1.5 text-[12.5px] text-zinc-500 dark:text-zinc-400">
               <span>{t("bots.new.runsOn")}</span>
