@@ -327,7 +327,7 @@ const pair = (keys: object, defaults: object): [string, unknown][] => Object.ent
 export const SETTING_DEFAULTS: Record<string, unknown> = Object.fromEntries([
   ...pair(TKEYS, TERMINAL_DEFAULTS), ...pair(BROWSER_KEYS, BROWSER_DEFAULTS), ...pair(AKEYS, AGENT_DEFAULTS), ...pair(CHATKEYS, CHAT_DEFAULTS), ...pair(VOICEKEYS, VOICE_DEFAULTS), ...pair(NKEYS, NOTIF_DEFAULTS), ...pair(WKEYS, WORKSPACE_DEFAULTS),
   ...pair(EKEYS, EDITOR_DEFAULTS), ...pair(CKEYS, CONFIRM_DEFAULTS), ...pair(APKEYS, APPEARANCE_DEFAULTS), ...pair(GKEYS, GIT_DEFAULTS), ...pair(CUKEYS, CATCHUP_DEFAULTS), ...pair(ARCHKEYS, ARCH_DEFAULTS),
-  [UPDATE_KEYS.auto, true], [TKEYS.gpuMode, "auto"], [TKEYS.macOptionAsAlt, "auto"], [NKEYS.sound, "default"], [TKEYS.themeSeparateLight, false],
+  [UPDATE_KEYS.auto, true], [TKEYS.gpuMode, "auto"], [TKEYS.macOptionAsAlt, "auto"], [NKEYS.sound, "default"],
 ]);
 export function isChanged(all: Record<string, unknown>, key: string): boolean {
   if (!(key in all)) return false;

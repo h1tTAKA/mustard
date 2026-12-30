@@ -25,6 +25,9 @@ assert.strictEqual(isChanged({ [core.CUKEYS.explainProvider]: "" }, core.CUKEYS.
 assert.strictEqual(isChanged({ [core.TKEYS.colorOverridesDark]: {} }, core.TKEYS.colorOverridesDark), false);
 assert.strictEqual(isChanged({ [core.NKEYS.agentAsk]: false }, core.NKEYS.agentAsk), true, "끔도 정한 것");
 
+assert.strictEqual(isChanged({ [core.TKEYS.themeSeparateLight]: false }, core.TKEYS.themeSeparateLight), true, "정한 적 없으면 켬이라 끔은 바꾼 것");
+assert.ok(settingOf("settings.catchupDiff")!.also?.includes(core.GKEYS.autoExplainCommits));
+
 // 되돌리기 = 키 지움, 돌려준 함수로 취소
 const mem = new Map<string, string>();
 (globalThis as { localStorage?: unknown }).localStorage = { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v) };

@@ -122,7 +122,21 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
   useEffect(() => { if (paused && !queue.length) setPaused(false); }, [paused, queue.length]); // eslint-disable-line react-hooks/set-state-in-effect -- 비면 붙잡기도 풂(다음에 쌓인 건 보통처럼)
   const [draft, setDraft] = useState<string | { text: string; images: Img[] } | undefined>(undefined);
   // 고쳐 쓰기 — 그림도 같이, 입력창에 쓰던 글·그림은 뒤에 남김
-  const edit = (text: string, images: Img[] = []) => { const cur = stashOf(id); setDraft({ text: cur.text.startsWith(text) ? cur.text : [text, cur.text].filter((x) => x.trim()).join("\n"), images: [...images, ...cur.images] }); };
+  const edit = (text: string, images: Img[] = []) => { const cur = stashOf(id); setDraft({ text: [text, cur.text].filter((x) => x.trim()).join("\n"), images: [...images, ...cur.images] }); };
+  // 보낸 글 고쳐 쓰기 — 붙였던 그림은 서버에 있어 다시 읽어 옴(지워진 그림은 빠짐). 읽는 동안 또 누르면 넘김(글이 두 번 들어가지 않게)
+  const editing = useRef(false);
+  const editSent = async (text: string, names: string[] = []) => {
+    if (editing.current) return;
+    editing.current = true;
+    const imgs = await Promise.all(names.map(async (n) => {
+      const b = await fetch(imgUrl(n)).then((r) => (r.ok ? r.blob() : null)).catch(() => null);
+      if (!b) return null;
+      const url = await new Promise<string>((ok) => { const rd = new FileReader(); rd.onload = () => ok(String(rd.result)); rd.onerror = () => ok(""); rd.readAsDataURL(b); });
+      return url ? { url, mime: b.type, base64: url.slice(url.indexOf(",") + 1) } : null;
+    }));
+    editing.current = false;
+    edit(text, imgs.filter((x) => x !== null));
+  };
   const tookSeq = useRef(0); // 같은 글을 두 번 보내지 않게
   // send(#1501 시작 화면에서 맡기기) = 대기열에 넣음 — 기록을 다 읽고 쉬고 있을 때 나감(일하는 중이면 끝난 뒤)
   useEffect(() => { if (!prefill || tookSeq.current === prefill.seq) return; tookSeq.current = prefill.seq; if (prefill.send) setQueue((q) => [...q, { id: ++qid.current, text: prefill.text, images: [] }]); else setDraft(prefill.text); onPrefillTaken?.(); }, [prefill?.seq]); // eslint-disable-line react-hooks/exhaustive-deps, react-hooks/set-state-in-effect -- seq가 바뀔 때만 한 번
@@ -339,7 +353,7 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
           {it.text && <div className="max-w-[80%] whitespace-pre-wrap break-words rounded-xl border border-black/[.07] bg-black/[.04] px-3.5 py-2.5 text-sm leading-relaxed text-zinc-800 dark:border-white/[.08] dark:bg-white/[.06] dark:text-zinc-100">{it.text}</div>}
           <div className="flex gap-0.5 opacity-0 transition group-hover/msg:opacity-100 focus-within:opacity-100">
             <button type="button" className={iconBtn} title={t("achat.copy")} aria-label={t("achat.copy")} onClick={() => copy(`u${i}`, it.text)}>{copied === `u${i}` ? <IconCheck size={14} stroke={2} /> : <IconCopy size={14} stroke={1.8} />}</button>
-            <button type="button" className={iconBtn} title={t("achat.edit")} aria-label={t("achat.edit")} onClick={() => edit(it.text)}><IconPencil size={14} stroke={1.8} /></button>
+            <button type="button" className={iconBtn} title={t("achat.edit")} aria-label={t("achat.edit")} onClick={() => void editSent(it.text, it.images)}><IconPencil size={14} stroke={1.8} /></button>
             <button type="button" className={iconBtn} title={t("achat.retry")} aria-label={t("achat.retry")} onClick={() => onSend(it.text, [], false)}><IconRefresh size={14} stroke={1.8} /></button>
           </div>
         </div>);

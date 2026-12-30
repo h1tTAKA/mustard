@@ -30,6 +30,7 @@ import IntegrationsSection from "./IntegrationsSection";
 import LearningSection from "./LearningSection";
 import ExclusionSection from "./ExclusionSection";
 import ChangedSection, { changedSettings } from "./ChangedSection";
+import { changedAgents } from "./settingsKeys";
 
 interface SettingsDrawerProps {
   isOpen: boolean;
@@ -101,6 +102,15 @@ export default function SettingsDrawer({
   const [sel, setSel] = useState(0);
   const [jump, setJump] = useState<{ label: string; n: number } | null>(null); // 이동 후 찾을 항목 이름(n = 같은 항목 다시 눌러도 다시 강조)
   const [menu, setMenu] = useState(false); // #1507 좁은 창(720px 아래)에서 왼쪽 메뉴를 펼쳤나 — 넓은 창에서는 늘 보임
+  const navRef = useRef<HTMLElement>(null), menuBtn = useRef<HTMLButtonElement>(null), toSearch = useRef(false);
+  useEffect(() => { // 펼치면 메뉴 안으로 포커스, Esc = 접고 버튼으로 돌아감
+    if (!menu) return;
+    if (toSearch.current) { toSearch.current = false; searchRef.current?.focus(); }
+    else if (!navRef.current?.contains(document.activeElement)) (navRef.current?.querySelector<HTMLElement>('[aria-current="true"]') ?? navRef.current?.querySelector("button"))?.focus();
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") { setMenu(false); menuBtn.current?.focus(); } };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [menu]);
   const go = (id: string) => { setActiveSection(id); setMenu(false); };
   const searchRef = useRef<HTMLInputElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
@@ -113,7 +123,8 @@ export default function SettingsDrawer({
       if ((e.key.toLowerCase() !== "f" && e.code !== "KeyF") || e.shiftKey || e.altKey || (mac ? !e.metaKey || e.ctrlKey : !e.ctrlKey || e.metaKey)) return;
       const tg = e.target as HTMLElement | null;
       if (tg && tg !== searchRef.current && (tg.closest("input:not([type=checkbox]):not([type=radio]):not([type=range]), textarea, [contenteditable='true']"))) return;
-      e.preventDefault(); setMenu(true); requestAnimationFrame(() => { searchRef.current?.focus(); searchRef.current?.select(); }); // 접힌 메뉴면 펴진 뒤에
+      e.preventDefault(); searchRef.current?.focus(); searchRef.current?.select();
+      if (document.activeElement !== searchRef.current) { toSearch.current = true; setMenu(true); } // 접힌 메뉴라 포커스가 안 감 — 펴진 뒤에
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -191,7 +202,7 @@ export default function SettingsDrawer({
       {/* 좌측 섹션 사이드바 — 상단 titlebar 공간(pt) 확보(macOS 신호등 버튼 겹침 방지) + 창 이동 드래그. */}
       {/* 좁은 창에서는 접어 두고 [메뉴]로 내용 위에 펼침(#1507) */}
       {menu && <div className="absolute inset-0 z-10 bg-black/40 min-[720px]:hidden" onClick={() => setMenu(false)} aria-hidden />}
-      <nav onKeyDown={(e) => { if (e.key === "Escape" && menu) setMenu(false); }}
+      <nav ref={navRef} onBlur={(e) => { if (menu && e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) setMenu(false); }}
         className={`titlebar-drag flex w-56 shrink-0 flex-col gap-0.5 border-r border-zinc-200 px-3 pb-3 pt-10 dark:border-zinc-800 max-[719px]:absolute max-[719px]:inset-y-0 max-[719px]:left-0 max-[719px]:z-20 max-[719px]:bg-white max-[719px]:shadow-xl max-[719px]:dark:bg-[var(--ink)] ${menu ? "" : "max-[719px]:hidden"}`}>
         <button type="button" onClick={onClose} className="mb-2 flex items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[13px] font-medium text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-700 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-200">
           <IconArrowLeft size={16} stroke={2} aria-hidden /> {t("settings.backToApp")}
@@ -242,7 +253,7 @@ export default function SettingsDrawer({
           )
         ) : <div className="nunopi-scroll -mx-1 flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-1">{/* 창이 낮으면 메뉴만 스크롤 */}
         {/* #1507 바꾼 것만 모아 보기 — 있을 때만(보고 있는 중에는 0이 돼도 남김) */}
-        {(changed > 0 || activeSection === "set-changed") && (
+        {(changed > 0 || changedAgents(all).length > 0 || activeSection === "set-changed") && (
           <button type="button" aria-current={activeSection === "set-changed"} onClick={() => go("set-changed")}
             className={`mb-1 flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] font-medium transition ${activeSection === "set-changed" ? "bg-zinc-100 text-zinc-900 dark:bg-zinc-800 dark:text-zinc-50" : "text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-zinc-50"}`}>
             <IconAdjustments size={16} stroke={1.75} className={`shrink-0 ${activeSection === "set-changed" ? "text-mustard-500" : "text-zinc-400 dark:text-zinc-500"}`} aria-hidden /> <span className="min-w-0 flex-1 truncate">{t("settings.changed")}</span>
@@ -268,7 +279,7 @@ export default function SettingsDrawer({
       {/* 우측 내용 */}
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="titlebar-drag flex items-center justify-between gap-2 border-b border-zinc-200 px-6 py-4 dark:border-zinc-800 max-[719px]:px-4 max-[719px]:pt-10">
-          <button type="button" onClick={() => setMenu(true)} aria-label={t("settings.menu")} title={t("settings.menu")} aria-expanded={menu}
+          <button ref={menuBtn} type="button" onClick={() => setMenu(true)} aria-label={t("settings.menu")} title={t("settings.menu")} aria-expanded={menu}
             className="rounded-lg p-1 text-zinc-500 hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-200 min-[720px]:hidden"><IconMenu2 size={16} stroke={2} aria-hidden /></button>
           <h2 className="min-w-0 flex-1 text-sm font-semibold text-zinc-900 dark:text-zinc-50">
             {t("settings.title")}

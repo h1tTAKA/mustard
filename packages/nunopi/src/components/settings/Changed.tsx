@@ -21,9 +21,10 @@ export function useReset() {
 export default function Changed({ name }: { name: string }) {
   const t = useT(), all = useAllSettings(), reset = useReset();
   const s = settingOf(name);
-  if (!s || !s.keys.some((k) => isChanged(all, k))) return null;
+  const keys = s ? [...s.keys, ...(s.also ?? [])] : [];
+  if (!s || !keys.some((k) => isChanged(all, k))) return null;
   const label = t(s.label), tip = t("settings.changedReset", { name: label });
-  const go = (e: { preventDefault(): void; stopPropagation(): void }) => { e.preventDefault(); e.stopPropagation(); reset(s.keys, t("settings.changedDone", { name: label })); };
+  const go = (e: { preventDefault(): void; stopPropagation(): void }) => { e.preventDefault(); e.stopPropagation(); reset(keys, t("settings.changedDone", { name: label })); };
   return (
     <span role="button" tabIndex={0} title={tip} aria-label={tip} onClick={go} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") go(e); }}
       className="group/changed ml-1.5 inline-grid size-5 cursor-pointer place-items-center rounded align-middle text-zinc-500 transition hover:bg-zinc-100 focus-visible:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:focus-visible:bg-zinc-800">

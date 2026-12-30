@@ -3,7 +3,8 @@
 // 다른 곳에 저장되는 것(테마·언어·AI 주소·역할 권한·코드 그래프 상한·단축키)은 여기 없음.
 import { TKEYS, BROWSER_KEYS, UPDATE_KEYS, AKEYS, CHATKEYS, VOICEKEYS, NKEYS, WKEYS, EKEYS, CKEYS, APKEYS, GKEYS, CUKEYS, ARCHKEYS } from "@mustard/core/settings";
 
-export type KnownSetting = { section: string; label: string; keys: string[] };
+// also = 다른 줄의 키인데 이 줄에서도 바꿀 수 있는 것 — 줄의 점·되돌리기에만 씀(모아 보기에는 제 줄로 한 번만).
+export type KnownSetting = { section: string; label: string; keys: string[]; also?: string[] };
 const of = (section: string, rows: Record<string, string | string[]>): KnownSetting[] => Object.entries(rows).map(([label, k]) => ({ section, label, keys: Array.isArray(k) ? k : [k] }));
 export const KNOWN_SETTINGS: KnownSetting[] = [
   ...of("set-appearance", { "settings.uiZoom": APKEYS.uiZoom, "settings.uiFont": APKEYS.uiFont }),
@@ -38,6 +39,7 @@ export const KNOWN_SETTINGS: KnownSetting[] = [
 // 설정이 아니라 기록·모아 둔 것 — 표시하지 않음
 export const NOT_SETTINGS: string[] = [AKEYS.argsLifted, AKEYS.fullOk, UPDATE_KEYS.lastAt, TKEYS.customThemes, CUKEYS.knownTerms, CUKEYS.termsShow, CUKEYS.termsAnalyze, NKEYS.terminalBell, NKEYS.crew];
 export const settingOf = (name: string): KnownSetting | undefined => KNOWN_SETTINGS.find((s) => s.label === name || s.keys[0] === name);
+settingOf("settings.catchupDiff")!.also = [GKEYS.autoExplainCommits]; // 캐치업 Diff의 "분석" = Git의 커밋 자동 설명
 
 // 에이전트마다의 설정(agent.args.<id> 등) — 바꾼 에이전트 id. 값(인자·환경변수)은 비밀이 있을 수 있어 화면에 안 보임.
 export function changedAgents(all: Record<string, unknown>): string[] {
