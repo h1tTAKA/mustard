@@ -2,11 +2,13 @@
 // PR 생성 폼(#944) — title/body/base/head/draft. base·head 비우면 gh 기본(현재 브랜치→origin default).
 // 성공 시 stdout(PR URL)서 번호 파싱해 onCreated(number)로 상세 열기 트리거.
 import { useState } from "react";
+import DraftWithAi, { type DraftAgent } from "@/components/workspace/DraftWithAi";
+import { joinDraft, splitDraft } from "@/lib/gitDraft";
 import MetaRow, { useMetaDraft } from "@/components/workspace/github/MetaRow";
 import { IconLoader2, IconX } from "@tabler/icons-react";
 import { useT, useToast, getSetting, GKEYS, GIT_DEFAULTS } from "@mustard/core";
 
-export default function PrCompose({ root, onCreated, onCancel }: { root: string; onCreated: (n: number) => void; onCancel: () => void }) {
+export default function PrCompose({ root, agent, onCreated, onCancel }: { root: string; agent?: DraftAgent; onCreated: (n: number) => void; onCancel: () => void }) {
   const t = useT();
   const toast = useToast();
   const [title, setTitle] = useState("");
@@ -50,6 +52,7 @@ export default function PrCompose({ root, onCreated, onCancel }: { root: string;
         </button>
       </div>
       <div className="min-h-0 flex-1 space-y-2.5 overflow-auto p-3">
+        {agent && <DraftWithAi root={root} kind="pr" base={base} head={head} value={joinDraft(title, body)} onChange={(v) => { const d = splitDraft(v); setTitle(d.title); setBody(d.body); }} agent={agent} disabled={busy} />}
         <input type="text" value={title} onChange={(e) => setTitle(e.target.value)} placeholder={t("github.prTitle")}
           className="w-full rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-1.5 text-[13px] text-zinc-900 outline-none focus:border-zinc-400 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-50" />
         <textarea value={body} onChange={(e) => setBody(e.target.value)} placeholder={t("github.prBody")} rows={6}

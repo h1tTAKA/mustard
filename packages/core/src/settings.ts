@@ -215,7 +215,7 @@ export const APPEARANCE_DEFAULTS = { uiZoom: 1.0, uiFont: "default" as UiFontPre
 export const APKEYS = { uiZoom: "appearance.uiZoom", uiFont: "appearance.uiFont", themeMode: "appearance.themeMode", themeLight: "appearance.themeLight", themeDark: "appearance.themeDark" } as const;
 
 // git/소스컨트롤(#954, 에픽 #943 마무리) — PR 기본값·자동 fetch·브랜치 prefix.
-export const GIT_DEFAULTS = { prBaseDefault: "", prDraftDefault: false, autoFetch: false, branchPrefix: "", autoExplainCommits: true };
+export const GIT_DEFAULTS = { prBaseDefault: "", prDraftDefault: false, autoFetch: false, branchPrefix: "", autoExplainCommits: true, commitRules: "", prRules: "", autoBranchName: true };
 export const GKEYS = {
   prBaseDefault: "git.prBaseDefault",
   prDraftDefault: "git.prDraftDefault",
@@ -224,6 +224,9 @@ export const GKEYS = {
   autoExplainCommits: "git.autoExplainCommits", // #1054 커밋 diff 변경 구간 자동 설명
   // #1127 PR 에이전트 리뷰 AI·모델 — "" = 워크스페이스 기본 AI / 그 AI 기본 모델
   prReviewProvider: "git.prReviewProvider", prReviewModel: "git.prReviewModel",
+  // #1344 커밋 메시지·PR 글 초안 AI·모델 + 덧붙일 지시문
+  draftProvider: "git.draftProvider", draftModel: "git.draftModel", commitRules: "git.commitRules", prRules: "git.prRules",
+  autoBranchName: "git.autoBranchName", // #1307 이름 없이 만든 작업공간의 브랜치를 첫 지시로 이름 짓기
 } as const;
 
 // 캐치업(#1049) — 해설 카드·용어집 켜고 끄기(#1373 명령어 해설은 없앰).

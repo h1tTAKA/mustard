@@ -125,6 +125,10 @@ export default function WorkspaceView({ path, active = true, agentWorking = fals
   const prPid = (prReviewProvider || providerId) as AgentProviderKind;
   const prPs = useMemo(() => withModel(providerSettings, prPid, prReviewModel), [providerSettings, prPid, prReviewModel]);
   const prAgent = useMemo(() => ({ providerId: prPid, providerSettings: prPs }), [prPid, prPs]);
+  // #1344 커밋·PR 글 초안 AI·모델(설정 > Git)
+  const draftProvider = useSetting<string>(GKEYS.draftProvider, ""), draftModel = useSetting<string>(GKEYS.draftModel, "");
+  const draftPid = (draftProvider || providerId) as AgentProviderKind;
+  const draftAgent = useMemo(() => ({ providerId: draftPid, providerSettings: withModel(providerSettings, draftPid, draftModel) }), [providerSettings, draftPid, draftModel]);
   const { locale } = useLocale(); // #1091 실시간 해설·용어도 앱 언어로(서버가 localStorage 못 읽음)
   const beginner = useSetting<boolean>(CUKEYS.beginner, CATCHUP_DEFAULTS.beginner); // #1359 해설 용어 수준·아는 용어
   const knownTerms = useSetting<string[]>(CUKEYS.knownTerms, []);
@@ -907,7 +911,7 @@ export default function WorkspaceView({ path, active = true, agentWorking = fals
           {gitOpen && (
             <>
               {leftFill !== "git" && <div onMouseDown={startDrag("gitH", gitH)} className="h-1 shrink-0 cursor-row-resize transition hover:bg-mustard-500/40 dark:hover:bg-mustard-400/40" />}
-              <div style={leftFill === "git" ? undefined : { height: gitH }} className={`overflow-hidden border-t border-zinc-200 dark:border-zinc-800 ${leftFill === "git" ? "min-h-0 flex-1" : "shrink-0"}`}><GitGraph root={path} onOpenDiff={(hash, file) => openCodeTab({ kind: "diff", hash, file })} onFocusBranch={(b) => askChat(`branch:${b}`, "branch", b)} onOpenChange={(file, worktree) => openCodeTab({ kind: "diff", file, worktree })} onRefreshed={handleGitRefreshed} refreshNonce={gitNonce} focus={gitFocus ?? undefined} onFocusResult={(found) => { if (!found) toast(t("learn.focusCommitMissing")); }} /></div>
+              <div style={leftFill === "git" ? undefined : { height: gitH }} className={`overflow-hidden border-t border-zinc-200 dark:border-zinc-800 ${leftFill === "git" ? "min-h-0 flex-1" : "shrink-0"}`}><GitGraph agent={draftAgent} root={path} onOpenDiff={(hash, file) => openCodeTab({ kind: "diff", hash, file })} onFocusBranch={(b) => askChat(`branch:${b}`, "branch", b)} onOpenChange={(file, worktree) => openCodeTab({ kind: "diff", file, worktree })} onRefreshed={handleGitRefreshed} refreshNonce={gitNonce} focus={gitFocus ?? undefined} onFocusResult={(found) => { if (!found) toast(t("learn.focusCommitMissing")); }} /></div>
             </>
           )}
           {/* 문서 폴더 브라우저(#693) — .md/.txt 클릭 시 뷰어에 표시(뷰어는 커밋2). */}
@@ -985,7 +989,7 @@ export default function WorkspaceView({ path, active = true, agentWorking = fals
             <aside style={{ width: chatW }} className="flex shrink-0 flex-col border-l border-zinc-200 dark:border-zinc-800">
               {/* 우측 패널 모드(#811·#855) — 질문(Chat) ↔ GitHub ↔ 캐치업 배타 렌더. 토글은 상단 헤더. */}
               {rightMode === "github" ? (
-                <GithubPanel root={path} ciDot={ciDot} onOpenPrDiff={(pr, file) => openCodeTab({ kind: "diff", pr, file })} agent={prAgent} />
+                <GithubPanel root={path} ciDot={ciDot} onOpenPrDiff={(pr, file) => openCodeTab({ kind: "diff", pr, file })} agent={prAgent} draftAgent={draftAgent} />
               ) : rightMode === "crew" ? (
                 <CrewInbox key={path} root={path} /> /* #1392 대화 목록 → 방 */
               ) : rightMode === "learn" ? (

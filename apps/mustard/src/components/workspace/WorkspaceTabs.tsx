@@ -1,8 +1,9 @@
 "use client";
 
+import { autoNameBranch, PROMPT_EVENT } from "@/lib/autoBranch";
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { IconFiles, IconPlus, IconX, IconMessages, IconFileCode, IconFileText, IconCards, IconBell, IconBellOff, IconCopy, IconRobot } from "@tabler/icons-react";
-import { useT, useShortcut } from "@mustard/core";
+import { GKEYS, withModel, useT, useShortcut } from "@mustard/core";
 import { agentNotifyOn, getSetting, setSetting, subscribeSettings, useSetting, AKEYS, AGENT_DEFAULTS, UPDATE_KEYS, BROWSER_KEYS, BROWSER_DEFAULTS, NKEYS, NOTIF_DEFAULTS, CKEYS, desktopNotify, WKEYS, WORKSPACE_DEFAULTS } from "@mustard/core";
 import { crewRoomOpen } from "./crew/crewUi";
 import { useToast } from "@mustard/core";
@@ -218,9 +219,10 @@ const WorkspaceTabs = forwardRef<WorkspaceTabsHandle, WorkspaceTabsProps>(functi
       Promise.all(repoPaths.map(async (p) => {
         try {
           const r = await fetch(`/api/agent/status?root=${encodeURIComponent(p)}`); const j = await r.json();
-          const raw: { sessionId: string; state: string; silent?: boolean }[] = j?.ok ? (j.statuses ?? []) : [];
+          const raw: { sessionId: string; state: string; silent?: boolean; prompt?: string }[] = j?.ok ? (j.statuses ?? []) : [];
           const openIds = openTermIds(p); // #968 유령 제외 — 열린 터미널 탭 세션만 집계(호버와 일관)
           const shown = openIds ? raw.filter((s) => openIds.has(s.sessionId)) : raw;
+          for (const s of shown) if (s.prompt) nameBranchRef.current(p, s.prompt); // #1307
           publishRepoSessions(p, shown); // #1036 터미널 탭 아이콘용(같은 폴링 결과 공유)
           return [p, aggregate(shown.map((s) => s.state)), shown] as const;
         }
@@ -287,6 +289,20 @@ const WorkspaceTabs = forwardRef<WorkspaceTabsHandle, WorkspaceTabsProps>(functi
     const ivFast = setInterval(() => { if (!sseOk) void poll(); }, 3000); // SSE 다운 시에만 촘촘히
     return () => { alive = false; clearInterval(iv); clearInterval(ivFast); es?.close(); };
   }, [mounted, active, tabs]);
+
+  // #1307 이름 없이 만든 작업공간 — 첫 지시(터미널 훅·채팅)를 보고 브랜치 이름을 지음
+  const nameBranchRef = useRef<(dir: string, text: string) => void>(() => {});
+  useEffect(() => {
+    nameBranchRef.current = (dir, text) => {
+      const pid = (getSetting<string>(GKEYS.draftProvider, "") || providerId) as AgentProviderKind;
+      void autoNameBranch(dir, text, pid, withModel(providerSettings, pid, getSetting<string>(GKEYS.draftModel, ""))).then((b) => { if (b) toast(tRef.current("draft.branchNamed", { branch: b })); });
+    };
+  });
+  useEffect(() => {
+    const on = (e: Event) => { const d = (e as CustomEvent<{ root: string; text: string }>).detail; nameBranchRef.current(d.root, d.text); };
+    window.addEventListener(PROMPT_EVENT, on);
+    return () => window.removeEventListener(PROMPT_EVENT, on);
+  }, []);
 
   // #1167 Crew가 나를 부르면(@you — 질문·권한 요청·관문·막힘) 데스크톱 알림. 대화방을 안 열어 둬도 레포 탭마다 5초 확인.
   // 처음 본 레포는 기준점만(지금 시각) — 앱 켤 때 옛 글로 알림이 쏟아지지 않게. 같은 ms 글은 id로 한 번만.

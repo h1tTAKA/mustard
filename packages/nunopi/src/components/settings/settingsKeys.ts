@@ -24,7 +24,7 @@ export const KNOWN_SETTINGS: KnownSetting[] = [
   }),
   ...of("set-workspace", { "settings.startMode": WKEYS.startMode, "settings.defaultFolder": WKEYS.defaultFolder }),
   ...of("set-code", { "codeDiff.diffView": EKEYS.diffView, "codeDiff.fold": EKEYS.diffFold, "codeDiff.foldContext": EKEYS.diffFoldContext, "codeDiff.wordWrap": EKEYS.wordWrap, "codeDiff.showWhitespace": EKEYS.showWhitespace, "codeDiff.fontFamily": EKEYS.fontFamily, "codeDiff.fontSize": EKEYS.fontSize, "codeDiff.showIgnored": EKEYS.showIgnored }),
-  ...of("set-git", { "settings.gitPrBase": GKEYS.prBaseDefault, "settings.gitBranchPrefix": GKEYS.branchPrefix, "settings.gitPrDraft": GKEYS.prDraftDefault, "settings.gitAutoFetch": GKEYS.autoFetch, "settings.gitAutoExplain": GKEYS.autoExplainCommits }),
+  ...of("set-git", { "settings.gitPrBase": GKEYS.prBaseDefault, "settings.gitBranchPrefix": GKEYS.branchPrefix, "settings.gitPrDraft": GKEYS.prDraftDefault, "settings.gitAutoFetch": GKEYS.autoFetch, "settings.gitAutoExplain": GKEYS.autoExplainCommits, "settings.draftAi": [GKEYS.draftProvider, GKEYS.draftModel], "settings.autoBranchName": GKEYS.autoBranchName, "settings.commitRules": GKEYS.commitRules, "settings.prRules": GKEYS.prRules }),
   ...of("set-browser", { "browser.agentControl": BROWSER_KEYS.agentControl, "browser.homePage": BROWSER_KEYS.homePage, "browser.linkBackground": BROWSER_KEYS.linkBackground, "browser.userAgent": BROWSER_KEYS.userAgent, "browser.searchEngine": BROWSER_KEYS.searchEngine, "browser.defaultZoom": BROWSER_KEYS.defaultZoom }),
   ...of("set-agents", { "settings.defaultAgent": AKEYS.default, "agents.permTitle": AKEYS.perm, "agents.awakeTitle": AKEYS.keepAwake, "agents.trustTitle": AKEYS.trustFolder }),
   ...of("set-catchup", {

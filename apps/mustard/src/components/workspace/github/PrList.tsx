@@ -6,6 +6,7 @@ import { IconLoader2, IconAlertTriangle, IconPlus } from "@tabler/icons-react";
 import { useT } from "@mustard/core";
 import { relTime } from "@/lib/relTime";
 import { ChecksSummary } from "@/components/workspace/github/ChecksView";
+import type { DraftAgent } from "@/components/workspace/DraftWithAi";
 import PrCompose from "@/components/workspace/github/PrCompose";
 
 type Filter = "open" | "closed" | "all";
@@ -21,7 +22,7 @@ function prColor(pr: GhPr): string {
   return "bg-emerald-500"; // OPEN
 }
 
-export default function PrList({ root, reloadKey, host = "github", onOpen }: { root: string; reloadKey: number; host?: "github" | "gitlab" | "other"; onOpen: (n: number) => void }) {
+export default function PrList({ root, reloadKey, host = "github", draftAgent, onOpen }: { root: string; reloadKey: number; host?: "github" | "gitlab" | "other"; draftAgent?: DraftAgent; onOpen: (n: number) => void }) {
   const t = useT();
   const [filter, setFilter] = useState<Filter>("open");
   const [who, setWho] = useState<Who>("all");
@@ -77,7 +78,7 @@ export default function PrList({ root, reloadKey, host = "github", onOpen }: { r
 
   const FILTERS: Filter[] = ["open", "closed", "all"];
   if (composing) {
-    return <PrCompose root={root} onCancel={() => setComposing(false)}
+    return <PrCompose root={root} agent={draftAgent} onCancel={() => setComposing(false)}
       onCreated={(n) => { setComposing(false); setLocalReload((x) => x + 1); onOpen(n); }} />;
   }
   return (

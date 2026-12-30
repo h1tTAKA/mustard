@@ -1468,7 +1468,7 @@ function updateAwake() {
   if (want && awakeId === null) awakeId = powerSaveBlocker.start("prevent-app-suspension");
   else if (!want && awakeId !== null) { powerSaveBlocker.stop(awakeId); awakeId = null; }
 }
-// #1345 Dock 숫자 — 나를 기다리는 레포·봇 수. [레포|봇] 버튼과 같은 수를 화면이 알려 줌
+// #1345 Dock 숫자 — 나를 기다리는 레포 수 + 봇들이 기다리는 일 수. 화면이 세서 알려 줌
 ipcMain.on("dock:badge", (e, n) => { if (win && e.sender === win.webContents) app.setBadgeCount(Number.isInteger(n) && n > 0 ? Math.min(n, 999) : 0); });
 ipcMain.on("power:keep-awake", (_e, mode) => { keepAwakeMode = mode === "working" || mode === "always" ? mode : "off"; updateAwake(); });
 setInterval(updateAwake, 60000).unref?.(); // 갱신이 끊긴 working을 시간으로 정리
