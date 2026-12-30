@@ -1,8 +1,9 @@
 // crewBots 점검 — MUSTARD_CREW_DIR=<임시> MUSTARD_BOTS_DIR=<임시> node --experimental-strip-types src/lib/crew/crewBots.check.ts
 import assert from "node:assert";
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { applyBotOp, botHome, deleteBot, deletedFolders, listBots } from "./crewBots.ts";
+import { applyBotOp, botHome, deleteBot, deletedFolders, listBots, repoOf } from "./crewBots.ts";
 import { applyRoleOp, listRoles, readStored } from "./crewRoleStore.ts";
 import { CATALOG } from "./crewCatalog.ts";
 import { CATALOG_AGENTS } from "./crewCatalogAgents.ts";
@@ -137,6 +138,19 @@ assert.doesNotThrow(() => listBots(), "custom 안의 null 칸은 버림");
   applyBotOp({ op: "pause", id, on: false });
   assert.strictEqual(me().paused, undefined);
   assert.throws(() => applyBotOp({ op: "pause", id: "nope", on: true }), /not a bot/);
+}
+
+// #1505 기본 레포 — 저장·바꾸기·비우기, 없는 폴더는 거절(봇도 안 생김), 폴더가 사라지면 repoGone
+{
+  const dir = mkdtempSync(join(tmpdir(), "bot-repo-")), n0 = listBots().length;
+  assert.throws(() => applyBotOp({ op: "create", name: "No Repo", mission: "m", repo: join(dir, "nope") }), /repo folder not found/);
+  assert.throws(() => applyBotOp({ op: "create", name: "No Repo", mission: "m", repo: "relative" }), /repo folder not found/);
+  assert.strictEqual(listBots().length, n0, "거절되면 봇도 안 생김");
+  const id = applyBotOp({ op: "create", name: "Repo Bot", mission: "m", repo: `${dir}/` }).find((b) => b.name === "Repo Bot")!.id, me = () => listBots().find((b) => b.id === id)!;
+  assert.deepStrictEqual([me().repo, me().repoGone, repoOf(me())], [dir, undefined, dir]);
+  applyBotOp({ op: "update", id, name: "Repo Bot 2" }); assert.strictEqual(me().repo, dir, "다른 칸만 바꾸면 그대로");
+  rmSync(dir, { recursive: true }); assert.deepStrictEqual([me().repo, me().repoGone, repoOf(me())], [dir, true, ""]);
+  applyBotOp({ op: "update", id, repo: "" }); assert.deepStrictEqual([me().repo, me().repoGone], [undefined, undefined]);
 }
 
 // 못 읽는 roles.json(권한)은 빈 값으로 덮어쓰지 않음 — root는 권한을 무시하므로 건너뜀

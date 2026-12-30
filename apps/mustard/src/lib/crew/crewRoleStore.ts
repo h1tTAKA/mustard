@@ -12,7 +12,7 @@ const baseDir = () => process.env.MUSTARD_CREW_DIR || join(homedir(), ".nunopi",
 const file = () => join(baseDir(), "roles.json");
 
 // bots(#1394): 설치된 봇 정보 — 칸이 없으면(옛 파일) crewBots가 한 번 이전한다. 역할 저장 때 그대로 보존.
-export type BotMeta = { color: string; createdAt: number; name?: string; catalog?: string; mission?: string; paused?: number }; // paused = 멈춘 때(#1488)
+export type BotMeta = { color: string; createdAt: number; name?: string; catalog?: string; mission?: string; paused?: number; repo?: string }; // paused = 멈춘 때(#1488), repo = 기본 레포(#1505, 절대 경로 — 내보내기엔 안 들어감)
 export type Stored = { overrides: Record<string, Partial<CrewRole>>; custom: CrewRole[]; bots?: Record<string, BotMeta> };
 
 function clean(x: unknown, builtin: boolean): Partial<CrewRole> | null {

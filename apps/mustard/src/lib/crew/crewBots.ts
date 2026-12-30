@@ -1,15 +1,15 @@
 // 봇(#1394, 에픽 #1391 재정의 2) — 봇 = "설치된" 역할 + 봇 정보(색·만든 시각·출처·임무) + 봇 폴더. 서버 전용.
 // 역할(실행 설정)은 crewRoleStore 그대로 두고, roles.json의 bots 칸이 "화면에 보이는 봇 목록"을 정한다.
 // 실행 엔진(listRoles)은 설치 여부와 무관하게 전 역할을 계속 본다 — 파이프라인이 안 깨지게.
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { isAbsolute, join } from "node:path";
 import { homedir } from "node:os";
 import { BOT_COLORS, builtinRoles, CREW_PROVIDERS, type CrewProvider, type CrewRole } from "./crewRoleDefaults.ts";
 import { applyRoleOp, listRoles, readStored, writeStored, type BotMeta, type Stored } from "./crewRoleStore.ts";
 import { catalogItem, type L10n } from "./crewCatalog.ts";
 import { CATALOG_AGENTS } from "./crewCatalogAgents.ts";
 
-export type Bot = CrewRole & BotMeta & { home: string };
+export type Bot = CrewRole & BotMeta & { home: string; repoGone?: boolean }; // repoGone = 기본 레포 폴더가 없어짐
 
 // 봇 아바타 바탕색 — 지정 안 하면 id로 고정 배정(색 목록은 crewRoleDefaults, 화면과 공용).
 const pickColor = (id: string) => BOT_COLORS[[...id].reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 7) % BOT_COLORS.length];
@@ -66,14 +66,25 @@ export function listBots(): Bot[] {
   const bots = stored().bots!;
   return listRoles()
     .filter((r) => has(bots, r.id))
-    .map((r) => ({ ...r, ...bots[r.id], name: bots[r.id].name || r.name, home: botHome(r.id) }))
+    .map((r) => ({ ...r, ...bots[r.id], name: bots[r.id].name || r.name, home: botHome(r.id), ...(bots[r.id].repo && !repoOf(bots[r.id]) ? { repoGone: true } : {}) }))
     .sort((a, b) => b.createdAt - a.createdAt); // 새 봇이 위
 }
 
+// 기본 레포(#1505) — 위치만 알려 줌(권한은 그대로). 빈 글 = 없음. 너무 넓은 폴더 거절은 라우트가(여기선 순환 참조).
+const isDir = (p: string) => { try { return statSync(p).isDirectory(); } catch { return false; } };
+function cleanRepo(v: unknown): string | undefined {
+  const p = typeof v === "string" ? v.trim() : "";
+  if (!p) return undefined;
+  if (!isAbsolute(p) || p.length > 1000 || !isDir(p)) throw new Error("repo folder not found");
+  return p.replace(/(.)\/+$/, "$1");
+}
+// 지금 쓸 수 있는 기본 레포 — 없어졌으면 없는 것으로(봇이 없는 폴더를 찾아 헤매지 않게)
+export const repoOf = (b: BotMeta | undefined): string => (typeof b?.repo === "string" && isDir(b.repo) ? b.repo : "");
+
 export type BotOp =
   | { op: "install"; catalog: string; color?: string; locale?: keyof L10n }  // 카탈로그 id. 외부 항목은 그 언어 이름으로 커스텀 역할 복사
-  | { op: "create"; name: string; mission: string; provider?: CrewProvider; model?: string; color?: string } // model 비우면 그 AI 기본
-  | { op: "update"; id: string; name?: string; color?: string; mission?: string; provider?: CrewProvider; model?: string } // 바뀐 칸만(#1399 설정 창). model "" = 그 AI 기본
+  | { op: "create"; name: string; mission: string; provider?: CrewProvider; model?: string; color?: string; repo?: string } // model 비우면 그 AI 기본
+  | { op: "update"; id: string; name?: string; color?: string; mission?: string; provider?: CrewProvider; model?: string; repo?: string } // 바뀐 칸만(repo "" = 없음)(#1399 설정 창). model "" = 그 AI 기본
   | { op: "pause"; id: string; on: boolean }                                 // 멈춤·다시 시작(#1488) — 봇이 스스로 하는 일만 쉼(주인과의 대화·지금 실행은 됨)
   | { op: "uninstall"; id: string }                                           // 목록에서만 뺌(역할·폴더 유지) — 화면은 안 씀(#1399 삭제로 바뀜)
   | { op: "delete"; id: string };                                            // 삭제(#1399) — deleteBot
@@ -109,6 +120,7 @@ export function applyBotOp(op: BotOp, now = Date.now()): Bot[] {
     const mission = typeof op.mission === "string" ? op.mission.trim().slice(0, 4000) : "";
     if (!name) throw new Error("name required");
     if (!mission) throw new Error("mission required");
+    const repo = cleanRepo(op.repo); // 역할을 만들기 전에 검사
     const provider = op.provider && CREW_PROVIDERS.includes(op.provider) ? op.provider : "claude-code";
     const before = new Set(listRoles().map((r) => r.id));
     const role = applyRoleOp({ op: "save", role: { name, description: mission.split("\n")[0].slice(0, 200), instructions: mission, provider, model: typeof op.model === "string" ? op.model : undefined, access: "write" } }) // model은 역할 저장이 다듬음(80자)
@@ -119,7 +131,7 @@ export function applyBotOp(op: BotOp, now = Date.now()): Bot[] {
     try {
       ensureHome(role.id, name, mission);
       const s2 = readStored(); // applyRoleOp가 방금 쓴 파일(bots 칸 보존)
-      s2.bots = { ...s2.bots, [role.id]: { color: cleanColor(op.color) ?? pickColor(role.id), createdAt: now, mission } };
+      s2.bots = { ...s2.bots, [role.id]: { color: cleanColor(op.color) ?? pickColor(role.id), createdAt: now, mission, ...(repo ? { repo } : {}) } };
       writeStored(s2);
     } catch (e) {
       try { applyRoleOp({ op: "delete", id: role.id }); } catch (e2) { console.warn(`[bots] 되돌리기 실패 — 남은 역할 ${role.id}`, e2); }
@@ -133,6 +145,7 @@ export function applyBotOp(op: BotOp, now = Date.now()): Bot[] {
   } else if (op.op === "update") {
     if (!has(bots, op.id)) throw new Error("not a bot");
     const b = bots[op.id];
+    if (op.repo !== undefined) { const r = cleanRepo(op.repo); if (r) b.repo = r; else delete b.repo; }
     if (op.name !== undefined) {
       const n = String(op.name).trim().slice(0, 60);
       if (!n) throw new Error("name required");
