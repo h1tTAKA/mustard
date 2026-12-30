@@ -26,7 +26,7 @@ export function useRepoConfig(root: string, drafts?: Map<string, RepoCfg>) {
     }).catch(() => { if (alive) setFailed(true); });
     return () => { alive = false; };
   }, [root, n, drafts]);
-  const change = (p: Partial<RepoCfg>) => { if (!cfg) return; const v = { ...cfg, ...p }; setCfg(v); drafts?.set(root, v); };
+  const change = (p: Partial<RepoCfg>) => { if (!cfg) return; const v = { ...cfg, ...p }; setCfg(v); if (JSON.stringify(v) === JSON.stringify(saved)) drafts?.delete(root); else drafts?.set(root, v); }; // 원래대로 고쳤으면 초안이 아님(남기면 나중에 바뀐 파일을 옛 글이 가림)
   const save = async (): Promise<boolean> => {
     if (!cfg || busy) return false;
     setBusy(true);
