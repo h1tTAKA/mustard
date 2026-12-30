@@ -16,6 +16,8 @@ interface GhMilestone { title: string }
 interface GhIssueDetail extends GhIssue { assignees: GhActor[]; milestone: GhMilestone | null; body: string; comments: GhComment[]; url: string; reactionGroups?: GhReactionGroup[] }
 // PR(#814). statusCheckRollup 항목은 CheckRun|StatusContext 혼재 — 필드 옵셔널로 흡수(정규화는 렌더러 checks.ts).
 interface GhCheckRaw { __typename?: string; name?: string; context?: string; status?: string; conclusion?: string; state?: string; detailsUrl?: string; targetUrl?: string; workflowName?: string; startedAt?: string; completedAt?: string; description?: string }
+interface McpList { agents: { id: string; label: string; ok: boolean; unreadable: boolean }[]; servers: { name: string; own: boolean; remote: boolean; brief: string; agents: string[]; movable: boolean }[] }
+interface SkillRow { name: string; dir: string; on: boolean; description: string; where: string[] }
 interface GhPr { number: number; title: string; state: string; isDraft: boolean; author: GhActor; createdAt: string; updatedAt: string; statusCheckRollup: GhCheckRaw[]; headRefName?: string; headRefOid?: string }
 interface GhReview { author: GhActor; state: string; body: string; submittedAt: string } // state = APPROVED | CHANGES_REQUESTED | COMMENTED | DISMISSED | PENDING
 interface GhPrDetail extends GhPr { assignees: GhActor[]; body: string; comments: GhComment[]; mergeStateStatus: string; url: string; reactionGroups?: GhReactionGroup[]; reviews?: GhReview[]; reviewRequests?: { login?: string; name?: string; slug?: string }[]; viewerLogin?: string | null; labels?: GhLabel[]; milestone?: GhMilestone | null; headRefOid?: string; headRefName?: string; isCrossRepository?: boolean }
@@ -88,6 +90,9 @@ interface NunopiDesktopApi {
     openSettings(which: "mic" | "speech"): Promise<void>;
     onEvent(cb: (e: { type: "ready" | "level" | "partial" | "final" | "error" | "end"; text?: string; v?: number; code?: string | number; signal?: string; message?: string; sid?: number }) => void): () => void;
   };
+  agentTools?(op: "mcp"): Promise<{ ok: true; data: McpList } | { ok: false; error: string }>; // #1517 MCP 서버·스킬 관리
+  agentTools?(op: "skills"): Promise<{ ok: true; data: SkillRow[] } | { ok: false; error: string }>;
+  agentTools?(op: "mcp-add" | "mcp-copy" | "mcp-remove" | "skill-set" | "skill-open", a: { name?: string; agent?: string; def?: { command: string; args: string[]; env: Record<string, string> } | { url: string; headers: Record<string, string> }; dir?: string; on?: boolean }): Promise<{ ok: true } | { ok: false; error: string }>;
   detectAgents?(force?: boolean): Promise<{ ok: true; list: AgentDetect[] } | { ok: false; error: string }>;
   liftAgentArgs?(agent: string, args: string): Promise<{ choice: string; rest: string } | null>; // #1184
   relaunch(): Promise<void>;

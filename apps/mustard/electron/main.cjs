@@ -655,14 +655,11 @@ app.whenReady().then(() => browserControl.listen(BROWSER_TOKEN)).then(({ port })
   // 유저 에이전트들에 Mustard MCP 자동 등록(이미 같으면 건너뜀). 안 깔린 에이전트는 건너뜀.
   // 패키징 앱에서만 — dev 실행이 등록을 dev 바이너리·dev userData로 덮어 패키징 앱과 번갈아 깨지지 않게(#1041 리뷰).
   if (!app.isPackaged) return;
-  const rp = loadSavedRuntimePaths();
-  const grok = join(require("node:os").homedir(), ".grok", "bin", "grok");
+  const clis = agentClis();
   return require("./mustard-mcp-install.cjs").installMustardMcp({ // #1070 깔린 에이전트 전부(Claude·Codex·Grok·OpenCode·Cursor·Gemini)
     userData: app.getPath("userData"),
     execPath: process.execPath,
-    claudePath: rp.claudeCode || process.env.NUNOPI_CLAUDE_COMMAND?.trim() || safeResolve(resolveClaudeCli),
-    codexPath: rp.codex || process.env.NUNOPI_CODEX_COMMAND?.trim() || safeResolve(resolveCodexCli),
-    grokPath: existsSync(grok) ? grok : null,
+    claudePath: clis.claude, codexPath: clis.codex, grokPath: clis.grok,
   }).then((r) => console.log("[mustard-mcp]", JSON.stringify(r)));
 }).catch((err) => console.warn("[browser-control] setup failed:", String(err?.message || err)));
 ipcMain.on("browser:set-chords", (e, list) => { trackChordHost(e.sender); setAppChords(e.sender.id, list); });
@@ -678,6 +675,25 @@ ipcMain.handle("runtime-paths:get", () => loadSavedRuntimePaths());
 // #1171 에이전트 상태 — force면 로그인 셸 PATH부터 다시(설정의 "다시 확인"). 결과: [{id,label,status,path,version,auth,install,tried}]
 // #1184 인자 속 알려진 권한 플래그 → 권한 선택. 렌더러가 옛 추가 인자 옮기기·인자 칸 저장 때 부름.
 ipcMain.handle("agents:lift", (_e, { agent, args }) => (agentCatalog.BY_ID.has(agent) ? agentCatalog.liftPermission(agent, String(args || "")) : null));
+// 에이전트 CLI 자리 — Mustard MCP 등록과 MCP 관리가 같이 씀
+function agentClis() {
+  const rp = loadSavedRuntimePaths(), grok = join(require("node:os").homedir(), ".grok", "bin", "grok");
+  return { claude: rp.claudeCode || process.env.NUNOPI_CLAUDE_COMMAND?.trim() || safeResolve(resolveClaudeCli), codex: rp.codex || process.env.NUNOPI_CODEX_COMMAND?.trim() || safeResolve(resolveCodexCli), grok: existsSync(grok) ? grok : null };
+}
+// #1517 MCP 서버·스킬 관리 — 비밀 값은 돌려주지 않음(agent-tools.cjs)
+ipcMain.handle("agent-tools", async (_e, { op, ...a } = {}) => {
+  const T = require("./agent-tools.cjs"), o = { clis: agentClis() };
+  try {
+    if (op === "mcp") return { ok: true, data: T.listMcp(o) };
+    if (op === "mcp-add") { await T.addMcp(o, a); return { ok: true }; }
+    if (op === "mcp-copy") { await T.copyMcp(o, a); return { ok: true }; }
+    if (op === "mcp-remove") { await T.removeMcp(o, a); return { ok: true }; }
+    if (op === "skills") return { ok: true, data: T.listSkills(o) };
+    if (op === "skill-set") { T.setSkill(o, a); return { ok: true }; }
+    if (op === "skill-open") { shell.showItemInFolder(join(T.findSkill(o, a.dir).dir, T.findSkill(o, a.dir).on ? "SKILL.md" : "SKILL.md.off")); return { ok: true }; }
+    return { ok: false, error: "bad op" };
+  } catch (e) { return { ok: false, error: String(e?.message ?? e).slice(0, 300) }; }
+});
 ipcMain.handle("agents:detect", async (_e, force) => { try { return { ok: true, list: await detectAgents(!!force) }; } catch (e) { return { ok: false, error: String(e?.message ?? e) }; } });
 ipcMain.handle("runtime-paths:set", (_e, paths) => { const saved = saveRuntimePaths(paths); if (lastDetect) { lastDetect.custom = customIds(); writeDetect(); } void detectAgents(true).catch(() => {}); return { ok: true, saved }; }); // #1171 사용자 지정 경로(custom)가 바로 감지 기록에(Crew가 옛 기록으로 막지 않게)
 // GitHub 패널(#810) — gh 경로는 설정값 우선, 없으면 PATH의 gh. IPC로 인증 상태 진단(서브3~5가 데이터 IPC 추가).
