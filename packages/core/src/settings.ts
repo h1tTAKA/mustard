@@ -350,3 +350,6 @@ export function useSetting<T>(key: keyof MustardSettings & string, fallback: T):
 // #1359 설정 창을 특정 섹션으로 열기(토스트 "설정에서 빼기" 등) — 홈이 열고, 설정 창이 그 섹션으로 감. detail = 섹션 id(예: "set-catchup")
 export const OPEN_SETTINGS_EVENT = "mustard:open-settings";
 export function openSettings(section: string) { if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent(OPEN_SETTINGS_EVENT, { detail: section })); }
+// #1503 처음 설정(준비 확인) 다시 열기 — mustard 홈이 받음
+export const OPEN_SETUP_EVENT = "mustard:open-setup";
+export function openSetup() { if (typeof window !== "undefined") window.dispatchEvent(new Event(OPEN_SETUP_EVENT)); }

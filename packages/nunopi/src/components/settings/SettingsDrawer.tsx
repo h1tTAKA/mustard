@@ -24,7 +24,7 @@ import VoiceSection from "./VoiceSection";
 import QuickCommandsSection from "./QuickCommandsSection";
 import { searchSettings } from "./settingsSearchIndex";
 import AgentCatalogSection from "./AgentCatalogSection";
-import { useLocale, useT, useToast, OPEN_SETTINGS_EVENT } from "@mustard/core";
+import { useLocale, useT, useToast, openSetup, OPEN_SETTINGS_EVENT } from "@mustard/core";
 import { LOCALES, type Locale } from "@mustard/core";
 import { THEMES, type ThemeId } from "@mustard/core";
 // 테마 미리보기 스와치(배경/도트) — 피커 버튼용. 실제 색은 globals.css [data-theme] 블록서 온다.
@@ -895,6 +895,16 @@ export default function SettingsDrawer({
           {/* 프로바이더 카드 — OpenAI-Compatible / Claude / Codex 소제목+구분선으로 */}
           {activeSection === "set-agents" && (
           <section id="set-agents" className="scroll-mt-4 space-y-5 rounded-2xl border border-zinc-200 p-4 dark:border-zinc-800">
+            {/* #1503 처음 설정 다시 열기 — 설치·로그인을 그 자리에서 */}
+            {workspaceSettings && !!desktop && (
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <span className="text-sm font-medium text-zinc-700 dark:text-zinc-300">{t("setup.reopen")}</span>
+                  <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">{t("setup.reopenDesc")}</p>
+                </div>
+                <button type="button" onClick={openSetup} className="shrink-0 rounded-lg border border-zinc-200 px-3 py-1.5 text-xs font-medium text-zinc-700 transition hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800">{t("setup.open")}</button>
+              </div>
+            )}
 
             {/* #1184 에이전트 — 기본 에이전트·권한·설치됨/설치 가능·줄마다 켜기·인자·경로 지정. 데스크톱(감지 있음)만 */}
             {statusList && (<>

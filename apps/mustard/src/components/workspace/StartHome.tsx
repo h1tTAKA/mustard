@@ -1,12 +1,14 @@
 "use client";
 // 레포가 없을 때 시작 화면(#1501) — 위: 봇에게 바로 맡기기(레포 없이도 시작) / 가운데: 폴더 열기·주소로 받기·새로 만들기 / 아래: 최근 레포.
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { IconArrowUp, IconCheck, IconChevronDown, IconCloudDownload, IconFolderOpen, IconFolderPlus, IconRobot, IconX } from "@tabler/icons-react";
-import { useShortcutHint, useT } from "@mustard/core";
+import { IconArrowUp, IconCheck, IconChevronDown, IconCloudDownload, IconFolderOpen, IconFolderPlus, IconRobot, IconPlugConnectedX, IconX } from "@tabler/icons-react";
+import { openSetup, useShortcutHint, useT } from "@mustard/core";
 import MustardMark from "@/components/brand/MustardMark";
 import BotAvatar from "@/components/bots/BotAvatar";
 import { botName, type Bot } from "@/components/bots/useBots";
+import { PROVIDERS } from "@/components/workspace/ChatComposer";
 import RepoAvatar from "@/components/workspace/RepoAvatar";
+import { anyAgentUsable } from "@/lib/readiness";
 import { dropRecent, readRecent, shortPath, writeRecent, type RecentRepo } from "@/lib/recentRepos";
 import type { GetKind } from "./RepoGetDialog";
 
@@ -20,6 +22,14 @@ export default function StartHome({ active, picking, text, onText, onOpenFolder,
   const [failed, setFailed] = useState(false);
   const [botId, setBotId] = useState<string | null>(() => { try { return localStorage.getItem("nunopi:bots-selected"); } catch { return null; } });
   const [menu, setMenu] = useState(false);
+  const [noAi, setNoAi] = useState(false); // #1503 쓸 수 있는 AI가 하나도 없음(확인된 것만 — 못 읽었으면 안 알림)
+  useEffect(() => {
+    const look = () => void window.nunopiDesktop?.detectAgents?.(false).then((r) => { if (r.ok) setNoAi(!anyAgentUsable(r.list, PROVIDERS.map((p) => p.agent))); }).catch(() => {});
+    if (!active) return;
+    look();
+    window.addEventListener("focus", look);
+    return () => window.removeEventListener("focus", look);
+  }, [active]);
   const [recent, setRecent] = useState<RecentRepo[]>(readRecent);
   const [gone, setGone] = useState<Set<string>>(new Set()); // 없어진 폴더
   const [home, setHome] = useState("");
@@ -113,6 +123,14 @@ export default function StartHome({ active, picking, text, onText, onOpenFolder,
             </button>
           </div>
         </div>
+
+        {noAi && (
+          <div role="status" className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-amber-500/30 bg-amber-500/[.07] px-3.5 py-2.5">
+            <IconPlugConnectedX size={16} stroke={1.8} className="shrink-0 text-amber-600 dark:text-amber-400" aria-hidden />
+            <span className="min-w-0 flex-1 text-[12.5px] text-zinc-700 dark:text-zinc-200">{t("setup.noAi")}</span>
+            <button type="button" onClick={openSetup} className="h-7 shrink-0 rounded-lg bg-mustard-500 px-3 text-[12px] font-semibold text-brown-900 transition hover:bg-mustard-400">{t("setup.fix")}</button>
+          </div>
+        )}
 
         <section className="mt-7" aria-label={t("home.repo")}>
           <h2 className={head}>{t("home.repo")}</h2>
