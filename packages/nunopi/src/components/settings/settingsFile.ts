@@ -24,6 +24,7 @@ const ONE_OF: Record<string, readonly string[]> = { ...Object.fromEntries(AI_KEY
 const OBJECTS: string[] = [TKEYS.customThemes, TKEYS.colorOverridesDark, TKEYS.colorOverridesLight]; // 읽는 쪽이 항목마다 다시 확인함
 
 function fits(k: string, v: unknown): boolean {
+  if (k === TKEYS.themeDark || k === TKEYS.themeLight) return !!readStoredTheme(v); // 고른 터미널 테마 {name, colors}
   if (OBJECTS.includes(k)) return typeof v === "object" && v !== null && Array.isArray(v) === (k === TKEYS.customThemes);
   if (typeof v === "string" ? v.length > 20_000 : typeof v === "number" ? !Number.isFinite(v) : typeof v !== "boolean") return false;
   if (k in RANGE) return typeof v === "number" && v >= RANGE[k][0] && v <= RANGE[k][1];
@@ -34,8 +35,8 @@ function fits(k: string, v: unknown): boolean {
 
 type Visible = (section: string) => boolean;
 export function exportSettings(all: Record<string, unknown>, visible: Visible): { text: string; n: number } {
-  const settings = Object.fromEntries([...portable(visible).keys()].filter((k) => isChanged(all, k)).map((k) => [k, all[k]]));
-  return { text: JSON.stringify({ kind: KIND, version: 1, settings }, null, 2) + "\n", n: Object.keys(settings).length };
+  const rows = [...portable(visible)].filter(([k]) => isChanged(all, k));
+  return { text: JSON.stringify({ kind: KIND, version: 1, settings: Object.fromEntries(rows.map(([k]) => [k, all[k]])) }, null, 2) + "\n", n: new Set(rows.map(([, label]) => label)).size }; // 가져올 때처럼 설정 이름으로 셈
 }
 // null = 우리 설정 파일이 아님. values = 지금과 다른 것만, labels = 그 설정들의 이름(문구 키, 묻는 창에 보임), skipped = 파일에 있지만 안 쓰는 것
 export function readSettingsFile(text: string, now: Record<string, unknown>, visible: Visible): { values: Record<string, unknown>; labels: string[]; skipped: number } | null {
@@ -43,14 +44,18 @@ export function readSettingsFile(text: string, now: Record<string, unknown>, vis
   try { j = JSON.parse(text.replace(/^\uFEFF/, "")); } catch { return null; }
   if (!j || j.kind !== KIND || typeof j.settings !== "object" || !j.settings || Array.isArray(j.settings)) return null;
   const can = portable(visible), rows = Object.entries(j.settings as Record<string, unknown>), fit = rows.filter(([k, v]) => can.has(k) && fits(k, v));
+  let skipped = rows.length - fit.length;
   const ok = fit.filter((r) => {
+    if (r[0] === TKEYS.themeDark || r[0] === TKEYS.themeLight) r[1] = readStoredTheme(r[1]); // 이름을 자르고 모르는 칸을 뺀 모양으로 저장
     if (r[0] !== TKEYS.customThemes) return true;
-    // 내 테마에 더함 — 이름이 같으면 내 것을 둠
-    const mine = addCustomThemes(now[r[0]], []), more = addCustomThemes([], (r[1] as unknown[]).flatMap((x) => readStoredTheme(x) ?? [])).filter((x) => !mine.some((m) => m.name === x.name));
-    r[1] = [...mine, ...more].slice(0, CUSTOM_THEMES_MAX);
-    return (r[1] as unknown[]).length > mine.length; // 더할 것이 없으면 건너뛴 것으로 셈
+    // 내 테마에 더함 — 이름이 같으면 내 것을 둠. 못 넣은 것(모양이 틀림, 이름만 같고 색이 다름, 개수 넘침)이 있으면 건너뛴 것으로 셈
+    const mine = addCustomThemes(now[r[0]], []), from = (r[1] as unknown[]).map(readStoredTheme), more = addCustomThemes([], from.flatMap((x) => x ?? [])).filter((x) => !mine.some((m) => m.name === x.name));
+    const all = [...mine, ...more].slice(0, CUSTOM_THEMES_MAX), has = new Set(all.map((x) => JSON.stringify(x)));
+    if (from.some((x) => !x || !has.has(JSON.stringify(x)))) skipped++;
+    r[1] = all;
+    return all.length > mine.length;
   });
   const cur = (k: string) => JSON.stringify(k in now ? now[k] : SETTING_DEFAULTS[k]);
   const diff = ok.filter(([k, v]) => JSON.stringify(v) !== cur(k));
-  return { values: Object.fromEntries(diff), labels: [...new Set(diff.map(([k]) => can.get(k)!))], skipped: rows.length - ok.length };
+  return { values: Object.fromEntries(diff), labels: [...new Set(diff.map(([k]) => can.get(k)!))], skipped };
 }
