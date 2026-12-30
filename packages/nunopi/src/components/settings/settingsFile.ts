@@ -15,7 +15,7 @@ const portable = (visible: (section: string) => boolean): Map<string, string> =>
 // 설정 화면이 고르게 하는 범위·값과 같게
 const RANGE: Record<string, [number, number]> = { [APKEYS.uiZoom]: [0.8, 1.4], [TKEYS.fontSize]: [9, 28], [TKEYS.lineHeight]: [0.8, 2], [TKEYS.scrollback]: [100, 100_000], [CHATKEYS.textScale]: [0.8, 1.8], [CHATKEYS.codeScale]: [0.8, 1.6], [EKEYS.fontSize]: [9, 24], [EKEYS.diffFoldContext]: [1, 20], [NKEYS.volume]: [0, 100],
   [BROWSER_KEYS.defaultZoom]: [25, 500], [TKEYS.scrollSensitivity]: [0.5, 3], [TKEYS.fastScrollSensitivity]: [1, 10], [TKEYS.tuiScrollSensitivity]: [1, 10], [TKEYS.paddingX]: [0, 40], [TKEYS.paddingY]: [0, 40], [TKEYS.cursorOpacity]: [0.1, 1], [TKEYS.fontWeight]: [100, 900], [TKEYS.fontWeightBold]: [100, 900] };
-const AIS: AgentProviderKind[] = ["claude-agent", "codex-agent", "opencode-agent", "openai-app-server", "openai-api-key", "hermes-local", "openai-compatible"];
+const AIS = Object.keys({ "claude-agent": 1, "codex-agent": 1, "opencode-agent": 1, "openai-app-server": 1, "openai-api-key": 1, "hermes-local": 1, "openai-compatible": 1, mock: 1 } satisfies Record<AgentProviderKind, 1>); // 새 AI를 더하면 여기서 타입 오류
 const AI_KEYS = [GKEYS.prReviewProvider, GKEYS.draftProvider, CUKEYS.sessionsProvider, CUKEYS.explainProvider, CUKEYS.diffProvider, CUKEYS.chatProvider, ARCHKEYS.provider];
 const ONE_OF: Record<string, readonly string[]> = { ...Object.fromEntries(AI_KEYS.map((k) => [k, ["", ...AIS]])), // "" = 기본 AI
   [APKEYS.uiFont]: ["default", "system", "mono"], [TKEYS.gpuMode]: ["auto", "on", "off"], [TKEYS.macOptionAsAlt]: ["auto", "both", "left", "right", "off"], [NKEYS.sound]: ["default", "none", ...NOTIF_SOUNDS], [BROWSER_KEYS.searchEngine]: ["google", "duckduckgo", "bing", "kagi"], [ARCHKEYS.defaultDepth]: ARCH_DEPTHS,
@@ -42,11 +42,14 @@ export function readSettingsFile(text: string, now: Record<string, unknown>, vis
   let j: { kind?: unknown; settings?: unknown };
   try { j = JSON.parse(text.replace(/^\uFEFF/, "")); } catch { return null; }
   if (!j || j.kind !== KIND || typeof j.settings !== "object" || !j.settings || Array.isArray(j.settings)) return null;
-  const can = portable(visible), rows = Object.entries(j.settings as Record<string, unknown>), ok = rows.filter(([k, v]) => can.has(k) && fits(k, v));
-  for (const r of ok) if (r[0] === TKEYS.customThemes) { // 내 테마에 더함 — 이름이 같으면 내 것을 둠
+  const can = portable(visible), rows = Object.entries(j.settings as Record<string, unknown>), fit = rows.filter(([k, v]) => can.has(k) && fits(k, v));
+  const ok = fit.filter((r) => {
+    if (r[0] !== TKEYS.customThemes) return true;
+    // 내 테마에 더함 — 이름이 같으면 내 것을 둠
     const mine = addCustomThemes(now[r[0]], []), more = addCustomThemes([], (r[1] as unknown[]).flatMap((x) => readStoredTheme(x) ?? [])).filter((x) => !mine.some((m) => m.name === x.name));
     r[1] = [...mine, ...more].slice(0, CUSTOM_THEMES_MAX);
-  }
+    return (r[1] as unknown[]).length > mine.length; // 더할 것이 없으면 건너뛴 것으로 셈
+  });
   const cur = (k: string) => JSON.stringify(k in now ? now[k] : SETTING_DEFAULTS[k]);
   const diff = ok.filter(([k, v]) => JSON.stringify(v) !== cur(k));
   return { values: Object.fromEntries(diff), labels: [...new Set(diff.map(([k]) => can.get(k)!))], skipped: rows.length - ok.length };

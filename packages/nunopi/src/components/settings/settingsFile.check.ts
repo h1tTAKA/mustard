@@ -31,6 +31,7 @@ const { BUILTIN_TERMINAL_THEMES } = await import("@mustard/core/terminalThemes")
 const th = (name: string, i: number) => ({ ...BUILTIN_TERMINAL_THEMES[i], name });
 const got = readSettingsFile(file({ [TKEYS.customThemes]: [th("Mine", 1), th("New", 1)] }), { [TKEYS.customThemes]: [th("Mine", 0)] })!.values[TKEYS.customThemes] as { name: string; colors: unknown }[];
 assert.deepStrictEqual(got.map((x) => x.name), ["Mine", "New"]); assert.deepStrictEqual(got[0].colors, BUILTIN_TERMINAL_THEMES[0].colors);
+assert.deepStrictEqual(readSettingsFile(file({ [TKEYS.customThemes]: [th("Mine", 1)] }), { [TKEYS.customThemes]: [th("Mine", 0)] }), { values: {}, skipped: 1 }, "더할 테마가 없으면 바뀐다고 안 함");
 // 화면에 없는 섹션은 안 바꿈, 이름을 돌려줌
 assert.deepStrictEqual(F.readSettingsFile(file({ [TKEYS.fontSize]: 14, [APKEYS.uiZoom]: 1.2 }), {}, (s) => s === "set-appearance"), { values: { [APKEYS.uiZoom]: 1.2 }, labels: ["settings.uiZoom"], skipped: 1 });
 // 기본값을 그대로 내보낸 파일은 전부 받아들여야 함(범위·값 표가 실제 기본값과 어긋나면 여기서 걸림)
