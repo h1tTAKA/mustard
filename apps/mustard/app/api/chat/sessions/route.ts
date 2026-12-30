@@ -1,11 +1,20 @@
 // 채팅 탭·기록(#1341) — GET ?root= 열린 탭 / ?root=&history=1 기록(최근 순) / ?root=&cli=1 터미널에서 했던 Claude 대화 / ?root=&q= 본문 검색(#1436)
 // POST {root, op, ...}: create{provider,model?,effort?,mode?} · options{id,provider?,model?,effort?,mode?} · close{id}(보관) · reopen{id} · delete{id}
 //   · import{cc}(CLI 대화 가져오기) · handoff{id}(터미널로 넘기기 — 채팅 에이전트를 끄고 CLI 대화 id를 돌려줌)
-import { isAbsolute } from "node:path";
+import { basename, isAbsolute } from "node:path";
+import { isBotHome } from "@/lib/crew/crewBotPrompt";
+import { listRequests } from "@/lib/crew/crewBotRequests";
 import { crossSite } from "@/lib/crew/crewPolicy";
-import { asProvider, openRepoChat, resumeHere, searchChats, closeChat, createChat, deleteChat, handoffChat, historyChats, importCliSession, listChats, listCliSessions, reopenChat, setOptions, cancelCont } from "@/lib/chat/chatSessions";
+import { asProvider, openRepoChat, resumeHere, searchChats, closeChat, createChat, deleteChat, handoffChat, historyChats, importCliSession, listChats, listCliSessions, reopenChat, setOptions, cancelCont, type ChatMeta } from "@/lib/chat/chatSessions";
 
 export const runtime = "nodejs";
+
+// #1505 봇 대화가 다루는 레포 — 레포 대화는 일하는 폴더, 넘겨받은 요청은 보낸 레포(화면이 "레포 열기"를 띄움)
+function withRepo(root: string, chats: ChatMeta[]): (ChatMeta & { repo?: string })[] {
+  const by = new Map<string, string>();
+  try { for (const r of listRequests(basename(root))) if (r.chatId && "term" in r.from && isAbsolute(r.from.term)) by.set(r.chatId, r.from.term); } catch { /* 지운 봇·못 읽음 — 없이 */ }
+  return chats.map((c) => { const repo = c.origin === "repo" ? c.cwd : by.get(c.id); return repo ? { ...c, repo } : c; });
+}
 
 export async function GET(request: Request): Promise<Response> {
   const sp = new URL(request.url).searchParams;
@@ -16,7 +25,8 @@ export async function GET(request: Request): Promise<Response> {
     if (crossSite(request)) return Response.json({ ok: false, error: "cross-site" }, { status: 403 });
     return Response.json({ ok: true, ...searchChats(root, sp.get("q") ?? "") });
   }
-  return Response.json({ ok: true, chats: sp.get("history") ? historyChats(root) : listChats(root) });
+  const chats = sp.get("history") ? historyChats(root) : listChats(root);
+  return Response.json({ ok: true, chats: isBotHome(root) ? withRepo(root, chats) : chats });
 }
 
 export async function POST(request: Request): Promise<Response> {
