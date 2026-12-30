@@ -12,7 +12,8 @@ export const changedSettings = (all: Record<string, unknown>, visible: (section:
 export default function ChangedSection({ sections, onOpen }: { sections: { id: string; label: string; show: boolean }[]; onOpen: (section: string, label: string) => void }) {
   const t = useT(), all = useAllSettings(), reset = useReset(), confirm = useConfirm(), toast = useToast();
   const fileRef = useRef<HTMLInputElement>(null);
-  const list = changedSettings(all, (id) => !!sections.find((s) => s.id === id)?.show);
+  const visible = (id: string) => !!sections.find((s) => s.id === id)?.show;
+  const list = changedSettings(all, visible);
   const agents = changedAgents(all);
   const groups = sections.map((s) => ({ ...s, items: list.filter((x) => x.section === s.id) })).filter((g) => g.items.length);
   const btn = "inline-flex shrink-0 items-center gap-1 rounded-lg border border-zinc-200 px-2.5 py-1 text-xs font-medium text-zinc-700 transition hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800";
@@ -21,7 +22,7 @@ export default function ChangedSection({ sections, onOpen }: { sections: { id: s
     reset(list.flatMap((s) => s.keys), t("settings.changedAllDone", { n: list.length }));
   };
   const save = () => {
-    const { text, n } = exportSettings(all);
+    const { text, n } = exportSettings(all, visible);
     const url = URL.createObjectURL(new Blob([text], { type: "application/json" })), a = document.createElement("a");
     a.href = url; a.download = "mustard-settings.json"; a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
@@ -30,11 +31,11 @@ export default function ChangedSection({ sections, onOpen }: { sections: { id: s
   const load = async (f: File | undefined) => {
     if (fileRef.current) fileRef.current.value = ""; // 같은 파일을 다시 골라도 되게
     if (!f) return;
-    const r = f.size > FILE_MAX ? null : readSettingsFile(await f.text(), readSettings());
+    const r = f.size > FILE_MAX ? null : readSettingsFile(await f.text(), readSettings(), visible);
     if (!r) { toast(t("settings.fileBad"), "error"); return; }
-    const n = Object.keys(r.values).length, skipped = r.skipped ? ` ${t("settings.fileSkipped", { n: r.skipped })}` : "";
+    const n = r.labels.length, skipped = r.skipped ? ` ${t("settings.fileSkipped", { n: r.skipped })}` : "";
     if (!n) { toast(t("settings.fileSame") + skipped); return; }
-    if (!(await confirm({ title: t("settings.fileLoad"), message: t("settings.fileConfirm", { n }) + skipped, confirmText: t("settings.fileLoad") }))) return;
+    if (!(await confirm({ title: t("settings.fileLoad"), message: `${t("settings.fileConfirm", { n })}${skipped}\n\n${r.labels.map((l) => t(l)).join(" · ")}`, confirmText: t("settings.fileLoad") }))) return;
     const undo = applySettings(r.values);
     applyStoredAppearance();
     toast(t("settings.fileLoaded", { n }), "success", { label: t("agents.undo"), onClick: () => { undo(); applyStoredAppearance(); } });

@@ -1,34 +1,45 @@
 // 설정 옮기기 — 바꾼 설정만 파일로 내보내고 가져옴. 설정 표(KNOWN_SETTINGS)에 있는 것 중에서만(허용 목록)이라 새로 생긴 비밀이 말없이 새지 않음.
-// 안 옮기는 것: 권한·폴더 신뢰·셸(남이 준 파일로 "전부 허용"이 켜지거나 다른 프로그램이 돌면 안 됨), 폴더·마이크·받아 둔 음성 모델(컴퓨터마다 다름),
+// 안 옮기는 것: 권한·폴더 신뢰·확인 창 끄기·탭 닫을 때 터미널 끄기·에이전트의 브라우저 조작·셸(남이 준 파일로 "전부 허용"이 켜지거나 다른 프로그램이 돌면 안 됨), 폴더·마이크·받아 둔 음성 모델(컴퓨터마다 다름),
 // 표에 없는 것(API 키, 에이전트 인자·환경변수, 하나로 고정한 테마·언어·단축키).
-import { AKEYS, APKEYS, CHATKEYS, EKEYS, NKEYS, SETTING_DEFAULTS, TKEYS, VOICEKEYS, WKEYS, isChanged } from "@mustard/core/settings";
+import { AKEYS, APKEYS, BROWSER_KEYS, CHATKEYS, CKEYS, EKEYS, NKEYS, SETTING_DEFAULTS, TKEYS, VOICEKEYS, WKEYS, isChanged } from "@mustard/core/settings";
+import { addCustomThemes, readStoredTheme } from "@mustard/core/terminalThemes";
 import { KNOWN_SETTINGS } from "./settingsKeys.ts";
 
 const KIND = "mustard-settings";
 export const FILE_MAX = 1_000_000;
-export const LOCAL_ONLY: string[] = [AKEYS.perm, AKEYS.trustFolder, CHATKEYS.newChatMode, TKEYS.shell, TKEYS.shellArgs, WKEYS.defaultFolder, WKEYS.worktreeRoot, WKEYS.mergedCleanup, VOICEKEYS.device, VOICEKEYS.engine, VOICEKEYS.modelId];
-const PORTABLE = [...KNOWN_SETTINGS.flatMap((s) => s.keys), TKEYS.customThemes].filter((k) => !LOCAL_ONLY.includes(k));
-// 화면을 못 쓰게 만들 수 있는 숫자만 범위를 봄 — 나머지는 읽는 쪽이 다룸
-const RANGE: Record<string, [number, number]> = { [APKEYS.uiZoom]: [0.8, 1.4], [TKEYS.fontSize]: [9, 28], [TKEYS.lineHeight]: [0.8, 2], [TKEYS.scrollback]: [100, 100_000], [CHATKEYS.textScale]: [0.8, 1.8], [CHATKEYS.codeScale]: [0.8, 1.6], [EKEYS.fontSize]: [9, 24], [EKEYS.diffFoldContext]: [1, 20], [NKEYS.volume]: [0, 100] };
+export const LOCAL_ONLY: string[] = [...Object.values(CKEYS), WKEYS.killTerminalsOnClose, BROWSER_KEYS.agentControl, AKEYS.perm, AKEYS.trustFolder, CHATKEYS.newChatMode, TKEYS.shell, TKEYS.shellArgs, WKEYS.defaultFolder, WKEYS.worktreeRoot, WKEYS.mergedCleanup, VOICEKEYS.device, VOICEKEYS.engine, VOICEKEYS.modelId];
+const THEMES = "settings.terminalTheme"; // 가져온 터미널 테마는 표에 없어 테마 줄에 붙임
+// visible = 이 앱에 보이는 섹션만 — 화면에 없는 설정을 파일이 바꾸지 않게
+const portable = (visible: (section: string) => boolean): Map<string, string> => new Map(KNOWN_SETTINGS.filter((s) => visible(s.section)).flatMap((s) => (s.label === THEMES ? [...s.keys, TKEYS.customThemes] : s.keys).filter((k) => !LOCAL_ONLY.includes(k)).map((k) => [k, s.label] as const)));
+// 설정 화면이 고르게 하는 범위·값과 같게
+const RANGE: Record<string, [number, number]> = { [APKEYS.uiZoom]: [0.8, 1.4], [TKEYS.fontSize]: [9, 28], [TKEYS.lineHeight]: [0.8, 2], [TKEYS.scrollback]: [100, 100_000], [CHATKEYS.textScale]: [0.8, 1.8], [CHATKEYS.codeScale]: [0.8, 1.6], [EKEYS.fontSize]: [9, 24], [EKEYS.diffFoldContext]: [1, 20], [NKEYS.volume]: [0, 100],
+  [BROWSER_KEYS.defaultZoom]: [25, 500], [TKEYS.scrollSensitivity]: [0.5, 3], [TKEYS.fastScrollSensitivity]: [1, 10], [TKEYS.tuiScrollSensitivity]: [1, 10], [TKEYS.paddingX]: [0, 40], [TKEYS.paddingY]: [0, 40], [TKEYS.cursorOpacity]: [0.1, 1], [TKEYS.fontWeight]: [100, 900], [TKEYS.fontWeightBold]: [100, 900] };
+const ONE_OF: Record<string, string[]> = { [APKEYS.themeMode]: ["fixed", "system"], [CHATKEYS.defaultView]: ["ask", "term", "chat"], [CHATKEYS.sendKey]: ["enter", "mod"], [CHATKEYS.lineSpacing]: ["tight", "normal", "loose"], [CHATKEYS.width]: ["narrow", "normal", "wide", "full"], [EKEYS.diffView]: ["unified", "split"],
+  [VOICEKEYS.mode]: ["auto", "hold", "toggle"], [WKEYS.startMode]: ["last", "repo", "bots"], [AKEYS.keepAwake]: ["off", "working", "always"], [BROWSER_KEYS.userAgent]: ["clean", "default"], [TKEYS.cursorStyle]: ["bar", "block", "underline"], [TKEYS.linkTarget]: ["app", "external"], [TKEYS.linkClick]: ["open", "menu", "off"], [TKEYS.shortcutPriority]: ["app", "terminal"] };
 const OBJECTS: string[] = [TKEYS.customThemes, TKEYS.colorOverridesDark, TKEYS.colorOverridesLight]; // 읽는 쪽이 항목마다 다시 확인함
 
 function fits(k: string, v: unknown): boolean {
   if (OBJECTS.includes(k)) return typeof v === "object" && v !== null && Array.isArray(v) === (k === TKEYS.customThemes);
   if (typeof v === "string" ? v.length > 20_000 : typeof v === "number" ? !Number.isFinite(v) : typeof v !== "boolean") return false;
   if (k in RANGE) return typeof v === "number" && v >= RANGE[k][0] && v <= RANGE[k][1];
-  return !(k in SETTING_DEFAULTS) || typeof v === typeof SETTING_DEFAULTS[k] || (k === TKEYS.minContrast && typeof v === "number");
+  if (k in ONE_OF) return ONE_OF[k].includes(v as string);
+  if (k === TKEYS.minContrast && typeof v === "number") return v >= 1 && v <= 21;
+  return !(k in SETTING_DEFAULTS) || typeof v === typeof SETTING_DEFAULTS[k];
 }
 
-export function exportSettings(all: Record<string, unknown>): { text: string; n: number } {
-  const settings = Object.fromEntries(PORTABLE.filter((k) => isChanged(all, k)).map((k) => [k, all[k]]));
+type Visible = (section: string) => boolean;
+export function exportSettings(all: Record<string, unknown>, visible: Visible): { text: string; n: number } {
+  const settings = Object.fromEntries([...portable(visible).keys()].filter((k) => isChanged(all, k)).map((k) => [k, all[k]]));
   return { text: JSON.stringify({ kind: KIND, version: 1, settings }, null, 2) + "\n", n: Object.keys(settings).length };
 }
-// null = 우리 설정 파일이 아님. values = 지금과 다른 것만, skipped = 파일에 있지만 안 쓰는 것
-export function readSettingsFile(text: string, now: Record<string, unknown>): { values: Record<string, unknown>; skipped: number } | null {
+// null = 우리 설정 파일이 아님. values = 지금과 다른 것만, labels = 그 설정들의 이름(문구 키, 묻는 창에 보임), skipped = 파일에 있지만 안 쓰는 것
+export function readSettingsFile(text: string, now: Record<string, unknown>, visible: Visible): { values: Record<string, unknown>; labels: string[]; skipped: number } | null {
   let j: { kind?: unknown; settings?: unknown };
   try { j = JSON.parse(text.replace(/^\uFEFF/, "")); } catch { return null; }
   if (!j || j.kind !== KIND || typeof j.settings !== "object" || !j.settings || Array.isArray(j.settings)) return null;
-  const rows = Object.entries(j.settings as Record<string, unknown>), ok = rows.filter(([k, v]) => PORTABLE.includes(k) && fits(k, v));
+  const can = portable(visible), rows = Object.entries(j.settings as Record<string, unknown>), ok = rows.filter(([k, v]) => can.has(k) && fits(k, v));
+  for (const r of ok) if (r[0] === TKEYS.customThemes) r[1] = addCustomThemes(now[TKEYS.customThemes], (r[1] as unknown[]).flatMap((x) => readStoredTheme(x) ?? [])); // 내 테마에 더함(통째로 바꾸면 사라짐)
   const cur = (k: string) => JSON.stringify(k in now ? now[k] : SETTING_DEFAULTS[k]);
-  return { values: Object.fromEntries(ok.filter(([k, v]) => JSON.stringify(v) !== cur(k))), skipped: rows.length - ok.length };
+  const diff = ok.filter(([k, v]) => JSON.stringify(v) !== cur(k));
+  return { values: Object.fromEntries(diff), labels: [...new Set(diff.map(([k]) => can.get(k)!))], skipped: rows.length - ok.length };
 }
