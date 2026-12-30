@@ -10,6 +10,7 @@ contextBridge.exposeInMainWorld("nunopiDesktop", {
   setZoomFactor: (factor) => webFrame.setZoomFactor(factor),
   getRuntimePaths: () => ipcRenderer.invoke("runtime-paths:get"),
   setRuntimePaths: (paths) => ipcRenderer.invoke("runtime-paths:set", paths),
+  agentTools: (op, a) => ipcRenderer.invoke("agent-tools", { ...a, op }), // #1517
   detectAgents: (force) => ipcRenderer.invoke("agents:detect", !!force),
   // #1341 받아쓰기(macOS 음성 인식) — start(locale) 뒤 onEvent로 ready·level·partial·final·error·end
   dictation: {

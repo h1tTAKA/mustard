@@ -62,7 +62,7 @@ interface SettingsDrawerProps {
   // 에이전트 CLI 상태 목록의 브랜드 로고(#1171) — AgentLogo는 apps 소유(패키지 경계)라 주입. 없으면 이름만.
   agentLogo?: (id: string) => ReactNode;
   // 앱이 끼워 넣는 페이지(#1507 봇·레포별) — label = 문구 키. 상수로 넘길 것.
-  appPages?: { id: string; label: string; Icon: typeof IconPalette; Page: ComponentType }[];
+  appPages?: { id: string; label: string; Icon: typeof IconPalette; Page: ComponentType; group?: string; needs?: string }[]; // group = 문구 키(없으면 봇·레포), needs = 있어야 보이는 데스크톱 기능
 }
 
 export default function SettingsDrawer({
@@ -181,8 +181,9 @@ export default function SettingsDrawer({
     { id: "set-quick", label: t("quick.title"), Icon: IconBolt, show: workspaceSettings, group: t("settings.groupEnvironment") }, // #1194
     { id: "set-browser", label: t("browser.section"), Icon: IconWorld, show: workspaceSettings, group: t("settings.groupEnvironment") }, // #1209
     { id: "set-shortcuts", label: t("settings.shortcutsSection"), Icon: IconKeyboard, show: true, group: t("settings.groupEnvironment") }, // #1027
-    ...appPages.map((p) => ({ id: p.id, label: t(p.label), Icon: p.Icon, show: true, group: t("settings.groupBots") })),
+    ...appPages.filter((p) => !p.group).map((p) => ({ id: p.id, label: t(p.label), Icon: p.Icon, show: true, group: t("settings.groupBots") })),
     { id: "set-agents", label: t("settings.provider"), Icon: IconRobot, show: true, group: t("settings.groupAgents") },
+    ...appPages.filter((p) => p.group).map((p) => ({ id: p.id, label: t(p.label), Icon: p.Icon, show: !p.needs || (typeof window !== "undefined" && !!(window.nunopiDesktop as unknown as Record<string, unknown> | undefined)?.[p.needs]), group: t(p.group!) })), // #1517
     { id: "set-catchup", label: t("settings.catchupSection"), Icon: IconActivity, show: workspaceSettings, group: t("settings.groupAgents") }, // #1049
     { id: "set-arch", label: t("settings.archSection"), Icon: IconSitemap, show: workspaceSettings, group: t("settings.groupAgents") }, // #1322
     { id: "set-integrations", label: t("settings.integrations"), Icon: IconPlug, show: workspaceSettings, group: t("settings.groupAgents") },

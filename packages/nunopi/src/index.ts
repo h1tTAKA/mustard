@@ -141,6 +141,7 @@ export { default as CommandPalette } from "./components/ui/CommandPalette";
 export * from "./components/ui/CommandPalette";
 export { default as SettingsDrawer } from "./components/settings/SettingsDrawer";
 export * from "./components/settings/SettingsDrawer";
+export { Segmented, Switch } from "./components/settings/settingsControls";
 export { default as HistoryView } from "./components/history/HistoryView";
 export * from "./components/history/HistoryView";
 export { default as CodeAnalysisView } from "./components/analyze/CodeAnalysisView";
