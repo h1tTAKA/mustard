@@ -186,9 +186,9 @@ execFileSync("rm", ["-r", join(m1.dir, "assets")]); mkdirSync(join(root, "assets
 // 다른 곳에서 cd로 들어와 도는 프로그램
 assert.strictEqual(await runsIn(m1.dir), false); const p = spawn("sleep", ["30"], { cwd: m1.dir }); await new Promise((r) => setTimeout(r, 300)); assert.strictEqual(await runsIn(m1.dir), true); p.kill(); await new Promise((r) => p.once("exit", r));
 { // 목록 정리 — 앱 밖에서 지운 것은 빠지고, 뺀 외장 디스크의 것은 남음
-  const f = process.env.MUSTARD_WORKSPACES_FILE!, l = JSON.parse(readFileSync(f, "utf8")) as string[]; writeFileSync(f, JSON.stringify([...l, join(tmp, "gone"), "/Volumes/없는디스크/a/b"]));
+  const f = process.env.MUSTARD_WORKSPACES_FILE!, l = JSON.parse(readFileSync(f, "utf8")) as string[]; writeFileSync(f, JSON.stringify([...l, join(tmp, "gone"), "/Volumes/없는디스크/a/b", "/Volumes/없는디스크/c"]));
   const x = await createWorkspace(root, { name: "note", base: "main", where: other }), now = JSON.parse(readFileSync(f, "utf8")) as string[];
-  assert.ok(now.includes(m1.dir) && now.includes("/Volumes/없는디스크/a/b") && !now.includes(join(tmp, "gone"))); await removeWorkspace(root, x.dir, { force: true, deleteBranch: true, skipArchive: true });
+  assert.ok(now.includes(m1.dir) && now.includes("/Volumes/없는디스크/a/b") && now.includes("/Volumes/없는디스크/c") && !now.includes(join(tmp, "gone"))); await removeWorkspace(root, x.dir, { force: true, deleteBranch: true, skipArchive: true });
 }
 assert.deepStrictEqual(await removeMerged(root, m1.dir, good), { removed: true, branch: m1.branch });
 assert.ok(!JSON.parse(readFileSync(process.env.MUSTARD_WORKSPACES_FILE!, "utf8")).includes(m1.dir), "지우면 목록에서도 뺌");

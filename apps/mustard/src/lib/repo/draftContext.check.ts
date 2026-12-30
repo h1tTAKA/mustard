@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { draftContext, fairCut, isSecretPath } from "./draftContext.ts";
 
-for (const p of [".env", "a/.env.local", "k/server.pem", "id_rsa", ".npmrc", ".envrc", "config/prod.env", "secrets.yml", "k8s/app-secret.yaml", "prod.tfvars", "infra/terraform.tfstate", "credentials.yml", "AuthKey.p8", ".pgpass", ".my.cnf", ".s3cfg", "a.kdbx", ".env-prod", ".env_local", "x/.docker/config.json", "app/google-services.json", "prod.env.local", "app.env.production", "id_ed25519_work", "id_rsa_github", "db.credentials.json"]) assert.ok(isSecretPath(p), p);
+for (const p of [".env", "a/.env.local", "k/server.pem", "id_rsa", ".npmrc", ".envrc", "config/prod.env", "secrets.yml", "k8s/app-secret.yaml", "prod.tfvars", "infra/terraform.tfstate", "credentials.yml", "AuthKey.p8", ".pgpass", ".my.cnf", ".s3cfg", "a.kdbx", ".env-prod", ".env_local", "x/.docker/config.json", "app/google-services.json", "prod.env.local", "app.env.production", "id_ed25519_work", "id_rsa_github", "db.credentials.json", "kubeconfig", "kubeconfig.yaml", "prod.kubeconfig", "kube-config-prod.yaml"]) assert.ok(isSecretPath(p), p);
 for (const p of [".env.example", ".env-sample", "id_rsa.pub", "src/env.ts", "config.json", "src/env.ts", "src/secrets.ts", "secretary.json", "keyboard.ts", "a/keys.md"]) assert.ok(!isSecretPath(p), p);
 
 const cut = fairCut(`diff --git a/big b/big\n${"x".repeat(5000)}\ndiff --git a/small b/small\n+hello\n`, 1000);
