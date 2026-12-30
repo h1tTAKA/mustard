@@ -90,6 +90,14 @@ async function ensureSnaDaemon(opts) {
   throw new Error(`SNA daemon did not become ready (log: ${logPath})`);
 }
 
+// #1509 "완전히 종료"로 끊길 채팅 작업이 있나 — 데몬이 없으면 없음, 물어봤는데 답이 없으면 있는 것으로(busy)
+async function snaBusy(userData) {
+  const p = path.join(userData, "sna-daemon.json");
+  let st;
+  try { st = JSON.parse(fs.readFileSync(p, "utf8")); } catch { return false; }
+  return ours(st.pid) === false && !(process.platform === "win32" && alive(st.pid)) ? false : busy(st, p);
+}
+
 // "완전히 종료" — 데몬까지 끔(SIGTERM → 세션 정리). 우리 데몬이 확실할 때만: ps 명령줄이 우리 것이거나(확인 못 하면) 상태 파일 포트에서 답할 때(리뷰: 재부팅 뒤 같은 번호의 남의 프로세스를 끄지 않게).
 // 끈 뒤 상태 파일을 지움 — 정리하는 몇 초 사이 다시 켜도 죽어 가는 데몬에 붙지 않고 새로 띄움.
 async function stopSnaDaemon(userData) {
@@ -110,4 +118,4 @@ function detachSnaDaemon(userData) {
   try { const st = JSON.parse(fs.readFileSync(p, "utf8")); if (st.appPid === process.pid) fs.writeFileSync(p, JSON.stringify({ ...st, appPid: 0 }), { mode: 0o600 }); } catch { /* 없음 */ }
 }
 
-module.exports = { ensureSnaDaemon, stopSnaDaemon, detachSnaDaemon, decide, working, bgPath, SNA_DAEMON_VERSION };
+module.exports = { ensureSnaDaemon, stopSnaDaemon, snaBusy, detachSnaDaemon, decide, working, bgPath, SNA_DAEMON_VERSION };

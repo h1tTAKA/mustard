@@ -16,6 +16,10 @@ function mainLocale() {
 }
 
 const DICT = {
+  "quit.title": { ko: "채팅에서 일하는 중인 에이전트가 있어요", ja: "チャットで作業中のエージェントがいます", en: "An agent is still working in a chat" },
+  "quit.detail": { ko: "완전히 종료하면 그 작업이 중간에 멈춰요. 보통 종료(⌘Q)를 쓰면 앱을 꺼도 계속돼요. 터미널 작업은 어느 쪽이든 계속돼요.", ja: "完全に終了すると、その作業は途中で止まります。通常の終了（⌘Q）なら、アプリを閉じても続きます。ターミナルの作業はどちらでも続きます。", en: "Quitting completely stops that work midway. With a normal quit (⌘Q) it keeps going after the app closes. Terminal work continues either way." },
+  "quit.go": { ko: "멈추고 종료", ja: "止めて終了", en: "Stop and Quit" },
+  "quit.cancel": { ko: "취소", ja: "キャンセル", en: "Cancel" },
   "gh.notInstalled": { ko: "gh(GitHub CLI)를 찾을 수 없음", ja: "gh(GitHub CLI)が見つかりません", en: "gh (GitHub CLI) not found" },
   "gh.notAuthed": { ko: "인증 필요 — 터미널에서 `gh auth login` 또는 `glab auth login`", ja: "認証が必要です — ターミナルで `gh auth login` または `glab auth login`", en: "Authentication required — run `gh auth login` or `glab auth login` in a terminal" },
   "gh.offline": { ko: "서버가 응답하지 않아요 — 인터넷 연결을 확인하고 다시 시도", ja: "サーバーから応答がありません — インターネット接続を確認して再試行してください", en: "No response from the server — check your internet connection and retry" }, // #1151 gh·glab 공용, 시간 초과도(끊김만 단정 안 함, 리뷰)

@@ -18,7 +18,7 @@ export default function WorkspaceSection() {
   return (
     <section id="set-workspace" className="scroll-mt-4 space-y-4 rounded-2xl border border-zinc-200 p-4 dark:border-zinc-800">
       <SettingRow name="settings.startMode" title={t("settings.startMode")} desc={t("settings.startModeDesc")}>
-        <Segmented options={["last", "repo", "bots"] as const} value={start} label={t("settings.startMode")} render={(o) => t(`settings.startMode.${o}`)} onChange={(o) => setSetting(WKEYS.startMode, o)} />
+        <Segmented options={["last", "repo", "bots"] as const} value={start} label={t("settings.startMode")} render={(o) => t(o === "last" ? "settings.startMode.last" : o === "repo" ? "bots.modeRepo" : "bots.modeBots")} onChange={(o) => setSetting(WKEYS.startMode, o)} />
       </SettingRow>
       <div className="space-y-1.5">
         <span className="text-sm font-medium text-zinc-700 dark:text-zinc-300">{t("settings.defaultFolder")}<Changed name="settings.defaultFolder" /></span>

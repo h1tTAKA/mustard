@@ -132,6 +132,7 @@ contextBridge.exposeInMainWorld("nunopiDesktop", {
     disconnect: () => ipcRenderer.invoke("slack:disconnect"),
     status: () => ipcRenderer.invoke("slack:status"),
   },
+  setDockBadge: (n) => ipcRenderer.send("dock:badge", n), // #1345
   setKeepAwake: (mode) => ipcRenderer.send("power:keep-awake", mode), // #1197 잠자기 막기
   checkUpdate: () => ipcRenderer.invoke("update:check"), // #1200
   keyboardInputSource: () => ipcRenderer.invoke("keyboard:input-source"), // #1213 지금 입력 소스 ID(맥, 못 읽으면 null)

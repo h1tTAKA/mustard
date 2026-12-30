@@ -8,7 +8,7 @@ export type KnownSetting = { section: string; label: string; keys: string[]; als
 const of = (section: string, rows: Record<string, string | string[]>): KnownSetting[] => Object.entries(rows).map(([label, k]) => ({ section, label, keys: Array.isArray(k) ? k : [k] }));
 export const KNOWN_SETTINGS: KnownSetting[] = [
   ...of("set-appearance", { "settings.themeMode": [APKEYS.themeMode, APKEYS.themeLight, APKEYS.themeDark], "settings.uiZoom": APKEYS.uiZoom, "settings.uiFont": APKEYS.uiFont }),
-  ...of("set-notifications", { "settings.notifMaster": NKEYS.master, "settings.notifAgentDone": NKEYS.agentDone, "settings.notifAgentAsk": NKEYS.agentAsk, "settings.notifSuppress": NKEYS.suppressWhileWatching, "settings.notifSound": [NKEYS.sound, NKEYS.silent], "settings.notifVolume": NKEYS.volume }),
+  ...of("set-notifications", { "settings.dockBadge": NKEYS.dockBadge, "settings.notifMaster": NKEYS.master, "settings.notifAgentDone": NKEYS.agentDone, "settings.notifAgentAsk": NKEYS.agentAsk, "settings.notifSuppress": NKEYS.suppressWhileWatching, "settings.notifSound": [NKEYS.sound, NKEYS.silent], "settings.notifVolume": NKEYS.volume }),
   ...of("set-confirm", { "settings.confirmSkipDelete": CKEYS.skipDelete, "settings.confirmSkipDeleteChat": CKEYS.skipDeleteChat, "settings.confirmSkipDeleteAuto": CKEYS.skipDeleteAuto, "settings.confirmSkipCloseTab": CKEYS.skipCloseTab, "settings.confirmCloseTerminal": CKEYS.confirmCloseTerminal }),
   ...of("set-update", { "update.auto": UPDATE_KEYS.auto }),
   ...of("set-terminal", {
