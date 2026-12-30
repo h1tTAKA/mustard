@@ -13,7 +13,7 @@ assert.strictEqual(url("https://github.com/o/r/tree/main/src?tab=x#L1"), "https:
 assert.strictEqual(url("https://github.com/o/r/"), "https://github.com/o/r");
 assert.strictEqual(name("git@github.com:o/my.repo.git"), "my.repo");
 assert.strictEqual(name("ssh://git@host:22/o/r.git"), "r");
-for (const bad of ["", "-u", "--upload-pack=x", "ext::sh -c id", "file:///etc", "/etc/passwd", "../x", "./x", "a b/c", "https://", "https://github.com", "ssh://-oProxyCommand=x/a", "git@-host:a/b", "git@host:-x", "git@host::x", "owner/..", "ssh://%2doProxyCommand=x@h/a", "https://h/..", null, 3]) assert.strictEqual(r.parseRepoUrl(bad), null, `막혀야: ${bad}`);
+for (const bad of ["", "-u", "--upload-pack=x", "ext::sh -c id", "file:///etc", "/etc/passwd", "../x", "./x", "a b/c", "https://", "https://github.com", "ssh://-oProxyCommand=x/a", "git@-host:a/b", "git@host:-x", "git@host::x", "owner/..", "ssh://git:pw@h/a", "ssh://%2doProxyCommand=x@h/a", "https://h/..", null, 3]) assert.strictEqual(r.parseRepoUrl(bad), null, `막혀야: ${bad}`);
 for (const bad of ["", ".", "..", "a/b", "a\\b", "-x", " a", "a\n", "x".repeat(101)]) assert.ok(!r.validName(bad), `이름 막혀야: ${JSON.stringify(bad)}`);
 assert.ok(r.validName(".dotfiles") && r.validName("한글 이름"));
 assert.strictEqual(r.progressOf("Receiving objects:   0% (0/9)\rReceiving objects: 100% (9/9)"), 80);
@@ -62,6 +62,10 @@ assert.deepStrictEqual(["fatal: Could not resolve host: x", "remote: Repository 
     const tok = fake("git-tok", 'echo "$@" > "$(dirname "$0")/tokargs"');
     assert.ok((await r.cloneRepo({ id: "5", url: "https://u:secret@h/o/tok", parent: base }, null, tok)).ok);
     assert.ok(!readFileSync(join(base, "tokargs"), "utf8").includes("secret"));
+    // 끝내라는 신호를 무시해도 취소가 됨
+    const deaf = fake("git-deaf", "trap '' TERM; while :; do sleep 0.2; done");
+    const d = r.cloneRepo({ id: "8", url: "o/deaf", parent: base }, null, deaf); setTimeout(() => r.cancelClone("8"), 200);
+    assert.ok((await d).kind === "cancelled" && !existsSync(join(base, "deaf")));
     // 소식이 끊기면 스스로 끝남
     const idle = await r.cloneRepo({ id: "6", url: "git@h:o/idle", parent: base }, null, slow, 300);
     assert.ok(idle.kind === "offline" && !existsSync(join(base, "idle")), JSON.stringify(idle));

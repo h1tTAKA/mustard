@@ -14,6 +14,7 @@ function parseRepoUrl(input) {
   else if (/^(https?|ssh):\/\//i.test(s)) {
     let u; try { u = new URL(s); } catch { return null; }
     if (!u.hostname || u.hostname.startsWith("-") || /^(-|%2d)/i.test(u.username)) return null; // ssh에 옵션으로 넘어가는 호스트·사용자 막기
+    if (u.protocol === "ssh:" && u.password) return null; // ssh는 주소 속 비밀번호를 안 씀 — 설정 파일에 남기만 함
     if (/^https?:$/.test(u.protocol)) { u.search = ""; u.hash = ""; const m = /^\/([^/]+\/[^/]+)\/(tree|blob|pull|issues|commit|commits|releases|actions)(\/|$)/.exec(u.pathname); if (m && u.hostname === "github.com") u.pathname = `/${m[1]}`; } // 브라우저에서 복사한 안쪽 주소
     url = u.toString().replace(/\/+$/, ""); path = u.pathname;
   } else { // git@호스트:경로
@@ -83,19 +84,20 @@ function claim(parent, name) {
   return { dir };
 }
 
-function cloneRepo({ id, url, parent, name }, onProgress, git = "git", idleMs = 180_000) {
+function cloneRepo({ id, url, parent, name }, onProgress, git = "git", idleMs = 600_000) {
   const u = parseRepoUrl(url), login = u && splitLogin(u.url);
   if (!login) return Promise.resolve({ ok: false, kind: "badUrl" });
   if (typeof id !== "string" || !id || running.has(id)) return Promise.resolve({ ok: false, kind: "failed" });
   const c = claim(parent, name || u.name);
   if (c.error) return Promise.resolve({ ok: false, kind: c.error });
   return new Promise((res) => {
-    let err = "", last = -1, cancelled = false, done = false, child, idle;
+    let err = "", last = -1, cancelled = false, done = false, child, idle, force;
     // 아무 소식 없이 멈춘 받기는 끊음(ssh는 git에 멈춤 제한이 없음)
-    const alive = () => { clearTimeout(idle); idle = setTimeout(() => { err += "\nfatal: operation timed out"; stop("SIGTERM"); }, idleMs); };
+    const alive = () => { if (done) return; clearTimeout(idle); idle = setTimeout(() => { err += "\nfatal: operation timed out"; end(); }, idleMs); };
     const stop = (sig) => { try { process.kill(-child.pid, sig); } catch { /* 이미 끝남 */ } };
+    const end = () => { stop("SIGTERM"); clearTimeout(force); force = setTimeout(() => stop("SIGKILL"), 2_000); }; // 2초 안에 안 끝나면 강제로
     const finish = (code) => {
-      if (done) return; done = true; running.delete(id); clearTimeout(idle);
+      if (done) return; done = true; running.delete(id); clearTimeout(idle); clearTimeout(force);
       if (code === 0 && !cancelled) return res({ ok: true, path: c.dir });
       try { rmSync(c.dir, { recursive: true, force: true }); } catch { /* 못 지우면 남음 — 다음에 '이미 있음'으로 보임 */ }
       const kind = cancelled ? "cancelled" : cloneErrorKind(err);
@@ -105,7 +107,7 @@ function cloneRepo({ id, url, parent, name }, onProgress, git = "git", idleMs = 
     try { child = spawn(git, ["-c", "http.lowSpeedLimit=1", "-c", "http.lowSpeedTime=60", ...login.args, "clone", "--progress", "--", login.url, c.dir], { cwd: parent, env: { ...ENV(), ...login.env }, detached: true, stdio: ["ignore", "ignore", "pipe"] }); }
     catch { return finish(-1); }
     alive();
-    running.set(id, { dir: c.dir, cancel: () => { cancelled = true; stop("SIGTERM"); }, kill: () => { cancelled = true; stop("SIGKILL"); } });
+    running.set(id, { dir: c.dir, cancel: () => { cancelled = true; end(); }, kill: () => { cancelled = true; stop("SIGKILL"); } });
     child.stderr.on("data", (b) => {
       alive();
       err = (err + b).slice(-20_000);
