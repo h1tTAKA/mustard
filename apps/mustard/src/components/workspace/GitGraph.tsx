@@ -454,7 +454,7 @@ export default function GitGraph({ agent, root, onOpenDiff, onFocusBranch, onOpe
               {changesOpen && staged.length > 0 && (
                 <div className="shrink-0 space-y-1.5 border-t border-zinc-200 p-2 dark:border-zinc-800">
                   {agent && <DraftWithAi key={root} root={root} kind="commit" value={commitMsg} onChange={setCommitMsg} agent={agent} disabled={committing} />}
-                  <textarea value={commitMsg} onChange={(e) => setCommitMsg(e.target.value)} placeholder={t("workspace.gitCommitPlaceholder")} rows={2}
+                  <textarea value={commitMsg} onChange={(e) => setCommitMsg(e.target.value)} placeholder={t("workspace.gitCommitPlaceholder")} rows={Math.min(8, Math.max(2, commitMsg.split("\n").length + (commitMsg.includes("\n") ? 1 : 0)))}
                     onKeyDown={(e) => { if ((e.metaKey || e.ctrlKey) && e.key === "Enter") { e.preventDefault(); void doCommit(); } }}
                     className="w-full resize-none rounded border border-zinc-200 bg-zinc-50 px-2 py-1 text-[11px] text-zinc-900 outline-none focus:border-zinc-400 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-50" />
                   <button type="button" onClick={() => void doCommit()} disabled={!commitMsg.trim() || committing}
