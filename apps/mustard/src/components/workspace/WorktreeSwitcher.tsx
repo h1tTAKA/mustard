@@ -2,9 +2,10 @@
 
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { IconGitFork, IconChevronDown, IconCheck, IconPlus, IconLoader2, IconSettings } from "@tabler/icons-react";
+import { IconGitFork, IconChevronDown, IconCheck, IconPlus, IconLoader2, IconSettings, IconTrash } from "@tabler/icons-react";
 import { useT } from "@mustard/core";
-import { openNewWorkspace, openWorkspaceSettings } from "@/lib/repo/workspaceEvents";
+import { mergedPr, useMerged } from "@/lib/repo/mergedCleanup";
+import { openNewWorkspace, openRemoveWorkspace, openWorkspaceSettings } from "@/lib/repo/workspaceEvents";
 
 // 레포 탭 안 작업 폴더 전환(#1170, 유저 결정) — worktree를 따로 탭으로 열지 않고, 레포 탭 하나에서 메인 ↔ worktree를 바꿔 봄.
 // 활성 레포 탭 알약 안의 작은 칩 "⑂ 이름 ▾" → 목록(메인·사람용 worktree, Crew 것은 뺌) + "새 작업공간…".
@@ -35,6 +36,7 @@ export default function WorktreeSwitcher({ root, current, onPick }: { root: stri
     return () => { clearTimeout(id); window.removeEventListener("mousedown", close); window.removeEventListener("resize", close); window.removeEventListener("keydown", onKey); };
   }, [pos]);
 
+  const merged = useMerged(root); // #1343 머지된 작업공간 수
   const label = current ? base(current) : t("wt.main");
   return (
     <>
@@ -43,6 +45,7 @@ export default function WorktreeSwitcher({ root, current, onPick }: { root: stri
         className={`ml-0.5 inline-flex max-w-[10rem] shrink-0 items-center gap-0.5 rounded-md px-1 py-0.5 text-[11px] font-medium transition hover:bg-zinc-200/70 dark:hover:bg-zinc-700/70 ${current ? "text-mustard-700 dark:text-mustard-400" : "text-zinc-500 dark:text-zinc-400"}`}>
         <IconGitFork size={12} stroke={2} className="shrink-0" aria-hidden />
         <span className="truncate">{label}</span>
+        {merged > 0 && <span className="size-1.5 shrink-0 rounded-full bg-purple-500" aria-hidden />}
         <IconChevronDown size={11} stroke={2.5} className="shrink-0" aria-hidden />
       </button>
       {pos && createPortal(
@@ -52,10 +55,12 @@ export default function WorktreeSwitcher({ root, current, onPick }: { root: stri
           {list === null ? (
             <div className="flex items-center gap-1.5 px-2.5 py-2 text-[12px] text-zinc-400"><IconLoader2 size={13} className="animate-spin" aria-hidden /></div>
           ) : list.map((w, i) => {
+            const pr = i === 0 ? undefined : mergedPr(w.path);
             const isMain = i === 0, on = isMain ? !current : current === w.path;
             return (
-              <button key={w.path} type="button" role="menuitem" title={w.path} onClick={() => { onPick(isMain ? undefined : w.path); setPos(null); }}
-                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[12.5px] text-zinc-700 transition hover:bg-zinc-100 dark:text-zinc-200 dark:hover:bg-white/[0.08]">
+              <div key={w.path} className="flex items-center">
+              <button type="button" role="menuitem" title={w.path} onClick={() => { onPick(isMain ? undefined : w.path); setPos(null); }}
+                className="flex min-w-0 flex-1 items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[12.5px] text-zinc-700 transition hover:bg-zinc-100 dark:text-zinc-200 dark:hover:bg-white/[0.08]">
                 <IconGitFork size={14} stroke={1.75} className={`shrink-0 ${on ? "text-mustard-600 dark:text-mustard-400" : "text-zinc-400"}`} aria-hidden />
                 <span className="min-w-0 flex-1 truncate">
                   <span className="font-medium">{isMain ? t("wt.main") : base(w.path)}</span>
@@ -63,6 +68,13 @@ export default function WorktreeSwitcher({ root, current, onPick }: { root: stri
                 </span>
                 {on && <IconCheck size={13} stroke={2.5} className="shrink-0 text-mustard-600 dark:text-mustard-400" aria-hidden />}
               </button>
+              {pr && (
+                <button type="button" role="menuitem" onClick={() => { setPos(null); openRemoveWorkspace(root, w.path); }} title={t("merged.remove", { n: pr })} aria-label={t("merged.remove", { n: pr })}
+                  className="flex shrink-0 items-center gap-1 rounded-lg px-1.5 py-1.5 text-[11px] font-medium text-purple-600 transition hover:bg-zinc-100 dark:text-purple-400 dark:hover:bg-white/[0.08]">
+                  {t("merged.badge")}<IconTrash size={12} stroke={1.75} aria-hidden />
+                </button>
+              )}
+              </div>
             );
           })}
           <div className="my-1 h-px bg-zinc-100 dark:bg-white/5" />

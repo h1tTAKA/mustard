@@ -1,5 +1,6 @@
 "use client";
 
+import { useMergedCleanup } from "@/lib/repo/mergedCleanup";
 import { autoNameBranch, PROMPT_EVENT } from "@/lib/autoBranch";
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { IconFiles, IconPlus, IconX, IconMessages, IconFileCode, IconFileText, IconCards, IconBell, IconBellOff, IconCopy, IconRobot } from "@tabler/icons-react";
@@ -303,6 +304,9 @@ const WorkspaceTabs = forwardRef<WorkspaceTabsHandle, WorkspaceTabsProps>(functi
     window.addEventListener(PROMPT_EVENT, on);
     return () => window.removeEventListener(PROMPT_EVENT, on);
   }, []);
+
+  // #1343 PR이 머지된 작업공간 — 물어보거나 자동으로 정리
+  useMergedCleanup(mounted, tabs.flatMap((x) => (x.type === "repo" ? [{ root: x.path, seen: x.wt ?? x.path }] : [])));
 
   // #1167 Crew가 나를 부르면(@you — 질문·권한 요청·관문·막힘) 데스크톱 알림. 대화방을 안 열어 둬도 레포 탭마다 5초 확인.
   // 처음 본 레포는 기준점만(지금 시각) — 앱 켤 때 옛 글로 알림이 쏟아지지 않게. 같은 ms 글은 id로 한 번만.

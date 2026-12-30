@@ -16,7 +16,7 @@ interface GhMilestone { title: string }
 interface GhIssueDetail extends GhIssue { assignees: GhActor[]; milestone: GhMilestone | null; body: string; comments: GhComment[]; url: string; reactionGroups?: GhReactionGroup[] }
 // PR(#814). statusCheckRollup 항목은 CheckRun|StatusContext 혼재 — 필드 옵셔널로 흡수(정규화는 렌더러 checks.ts).
 interface GhCheckRaw { __typename?: string; name?: string; context?: string; status?: string; conclusion?: string; state?: string; detailsUrl?: string; targetUrl?: string; workflowName?: string; startedAt?: string; completedAt?: string; description?: string }
-interface GhPr { number: number; title: string; state: string; isDraft: boolean; author: GhActor; createdAt: string; updatedAt: string; statusCheckRollup: GhCheckRaw[] }
+interface GhPr { number: number; title: string; state: string; isDraft: boolean; author: GhActor; createdAt: string; updatedAt: string; statusCheckRollup: GhCheckRaw[]; headRefName?: string; headRefOid?: string }
 interface GhReview { author: GhActor; state: string; body: string; submittedAt: string } // state = APPROVED | CHANGES_REQUESTED | COMMENTED | DISMISSED | PENDING
 interface GhPrDetail extends GhPr { assignees: GhActor[]; body: string; comments: GhComment[]; mergeStateStatus: string; url: string; reactionGroups?: GhReactionGroup[]; reviews?: GhReview[]; reviewRequests?: { login?: string; name?: string; slug?: string }[]; viewerLogin?: string | null; labels?: GhLabel[]; milestone?: GhMilestone | null; headRefOid?: string; headRefName?: string; isCrossRepository?: boolean }
 // 현재 브랜치 CI(#812) — PR 있으면 checks, 없으면 { noPr:true }.

@@ -943,7 +943,7 @@ ipcMain.handle("github:pr-list", (_e, { cwd, state, limit, who }) => {
   const st = state === "closed" ? "closed" : state === "all" ? "all" : "open";
   const lim = Math.min(Math.max(Number(limit) || 50, 1), 1000);
   const w = typeof who === "string" && Object.hasOwn(PR_WHO, who) ? PR_WHO[who] : [];
-  return githubBridge.ghJson({ gh: ghExe(), cwd, env: ghEnv(), args: ["pr", "list", "--json", "number,title,state,isDraft,author,createdAt,updatedAt,statusCheckRollup", "--state", st, "--limit", String(lim), ...w] });
+  return githubBridge.ghJson({ gh: ghExe(), cwd, env: ghEnv(), args: ["pr", "list", "--json", "number,title,state,isDraft,author,createdAt,updatedAt,statusCheckRollup,headRefName,headRefOid", "--state", st, "--limit", String(lim), ...w] });
 });
 // #1143 PR 브랜치 체크아웃 — gh pr checkout N(셸 없음). 작업 중 변경이 있으면 git이 막음(자동 stash 안 함, #1025와 같은 원칙) → 오류 글 그대로.
 ipcMain.handle("github:pr-checkout", async (_e, { cwd, number }) => {

@@ -1,6 +1,7 @@
 import { existsSync, statSync } from "node:fs";
 import { isAbsolute } from "node:path";
-import { autoNamable, autoRename, checkWorkspace, createWorkspace, forceDeleteBranch, removeWorkspace, findWorktree, mainRoot, type PrStart } from "@/lib/repo/workspaces";
+import { autoNamable, autoRename, checkWorkspace, createWorkspace, forceDeleteBranch, removeWorkspace, findWorktree, mainRoot, mergedCheck, removeMerged, type PrStart } from "@/lib/repo/workspaces";
+import { chatState, listChats } from "@/lib/chat/chatSessions";
 import { crossSite } from "@/lib/crew/crewPolicy";
 import { markSetupDone, MAX_REVIEW, readRepoPrefs, readRepoScripts, runSetup, setupScriptFor, readConfig, trustScript, writeRepoPrefs, writeRepoScripts } from "@/lib/crew/worktreeBootstrap";
 
@@ -24,12 +25,17 @@ export async function POST(request: Request): Promise<Response> {
       case "create": {
         const pr = b.pr as Partial<PrStart> | undefined;
         const prStart = pr && typeof pr === "object" ? { number: Number(pr.number), headRefName: str(pr.headRefName), headRefOid: str(pr.headRefOid) || undefined, cross: !!pr.cross } : undefined;
-        const r = await createWorkspace(root, { name: str(b.name), base: str(b.base) || undefined, prefix: str(b.prefix), pr: prStart, autoName: b.autoName === true });
+        const r = await createWorkspace(root, { name: str(b.name), base: str(b.base) || undefined, prefix: str(b.prefix), pr: prStart, autoName: b.autoName === true, where: str(b.where) });
         return Response.json({ ok: true, ...r });
       }
       case "autoname": { // #1307 name 없으면 바꿔도 되는지만
         await findWorktree(root, dir); // 이 레포의 작업공간만(메인·Crew 거부)
         return Response.json({ ok: true, branch: str(b.name) ? await autoRename(dir, str(b.name)) : await autoNamable(dir) });
+      }
+      case "merged-check": case "merged-remove": { // #1343 머지된 PR의 작업공간 — 채팅이 일하는 중이면 안 건드림(터미널은 화면이 확인)
+        const pr = { headRefName: str(b.headRefName), headRefOid: str(b.headRefOid) };
+        if (listChats(dir).some((c) => chatState(dir, c.id)?.busy)) return Response.json({ ok: true, removed: false, why: "busy" });
+        return Response.json({ ok: true, ...(b.action === "merged-check" ? await mergedCheck(root, dir, pr) : await removeMerged(root, dir, pr)) });
       }
       case "check": return Response.json({ ok: true, ...(await checkWorkspace(root, dir)) });
       case "remove": return Response.json({ ok: true, ...(await removeWorkspace(root, dir, { force: !!b.force, expectDirty: Number(b.expectDirty) || 0, expectIgnored: Number(b.expectIgnored) || 0, deleteBranch: !!b.deleteBranch, skipArchive: !!b.skipArchive, allowFailedArchive: !!b.allowFailedArchive })) });

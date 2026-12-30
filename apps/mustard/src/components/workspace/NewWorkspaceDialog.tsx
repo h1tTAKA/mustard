@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { IconGitBranch, IconGitCommit, IconCircleDot, IconGitPullRequest, IconLoader2, IconFolder } from "@tabler/icons-react";
-import { useT, useToast, getSetting, GKEYS, GIT_DEFAULTS } from "@mustard/core";
+import { WKEYS, WORKSPACE_DEFAULTS, useT, useToast, getSetting, GKEYS, GIT_DEFAULTS } from "@mustard/core";
 import { branchFor, issueName, slugName } from "@/lib/repo/workspaceName";
 import { openRepoTab, openWorkspaceSettings, type NewWorkspaceInitial } from "@/lib/repo/workspaceEvents";
 
@@ -28,6 +28,7 @@ export default function NewWorkspaceDialog({ root, initial, onClose }: { root: s
   const [items, setItems] = useState<{ issue: { number: number; title: string }[]; pr: { number: number; title: string }[] }>({ issue: [], pr: [] }); // 열린 이슈·PR(번호 칸 목록)
   const [busy, setBusy] = useState(false);
   const [setup, setSetup] = useState<{ dir: string; script: string } | null>(null); // 승인 기다리는 setup
+  const where = getSetting<string>(WKEYS.worktreeRoot, WORKSPACE_DEFAULTS.worktreeRoot).trim(); // #1513 "" = ~/mustard/workspaces
   const prefix = getSetting<string>(GKEYS.branchPrefix, GIT_DEFAULTS.branchPrefix);
 
   // 시작점 후보(로컬·원격 브랜치) — 입력칸 자동완성
@@ -91,13 +92,13 @@ export default function NewWorkspaceDialog({ root, initial, onClose }: { root: s
     if (!ready) return;
     setBusy(true);
     // autoName = 정말 아무것도 안 적었을 때만 — 한글 이름은 slug가 비지만 사람이 지은 이름이라 AI가 바꾸면 안 됨(리뷰)
-    const body: Record<string, unknown> = { action: "create", path: root, name: finalName, prefix, autoName: !(nameTouched && name.trim()) && getSetting<boolean>(GKEYS.autoBranchName, GIT_DEFAULTS.autoBranchName) };
+    const body: Record<string, unknown> = { action: "create", path: root, name: finalName, prefix, autoName: !(nameTouched && name.trim()) && getSetting<boolean>(GKEYS.autoBranchName, GIT_DEFAULTS.autoBranchName), where };
     if (from === "branch" || from === "commit") body.base = base.trim();
     if (from === "pr" && ref) body.pr = { number: Number(num), headRefName: ref.headRefName, headRefOid: ref.headRefOid, cross: ref.cross };
     const r = await post(body).catch((e) => ({ ok: false, error: String(e) }));
     setBusy(false);
     if (!r.ok) {
-      const key = r.error === "name taken" ? "newWs.nameTaken" : r.error === "pr head moved" ? "newWs.prMoved" : null;
+      const key = r.error === "name taken" ? "newWs.nameTaken" : r.error === "pr head moved" ? "newWs.prMoved" : r.error === "place in repo" ? "newWs.placeInRepo" : r.error === "bad place" ? "newWs.badPlace" : null;
       toast(key ? t(key) : t("newWs.failed", { error: String(r.error ?? "") }), "error");
       return;
     }
@@ -180,7 +181,7 @@ export default function NewWorkspaceDialog({ root, initial, onClose }: { root: s
             )}
             <div className="space-y-0.5 rounded-lg bg-zinc-50 px-2.5 py-2 text-[11.5px] text-zinc-500 dark:bg-white/[0.03] dark:text-zinc-400">
               <div className="flex items-center gap-1.5"><IconGitBranch size={12} aria-hidden /><span className="truncate font-mono text-zinc-700 dark:text-zinc-200">{branch || "—"}</span></div>
-              <div className="flex items-center gap-1.5"><IconFolder size={12} aria-hidden /><span className="truncate font-mono">~/mustard/workspaces/…/{from === "pr" ? finalName || `pr-${num || "N"}` : finalName || "workspace"}</span></div>
+              <div className="flex items-center gap-1.5"><IconFolder size={12} aria-hidden /><span className="truncate font-mono">{(where || "~/mustard/workspaces").replace(/\/+$/, "")}/…/{from === "pr" ? finalName || `pr-${num || "N"}` : finalName || "workspace"}</span></div>
             </div>
           </div>
           <div className="flex items-center gap-2 rounded-b-2xl border-t border-zinc-100 bg-zinc-50/60 px-5 py-3 dark:border-white/5 dark:bg-white/[0.02]">
