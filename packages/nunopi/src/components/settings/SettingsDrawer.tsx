@@ -195,13 +195,13 @@ export default function SettingsDrawer({
   // #1195 검색 결과 — 섹션 이름은 SECTIONS에서, 안 보이는 섹션은 뺌. 결과는 싸서 매 렌더 계산(이 아래는 훅을 못 씀).
   const hits = q.trim() ? searchSettings(q, (k) => t(k), (id) => SECTIONS.find((x) => x.id === id)?.label ?? id, (id) => !!SECTIONS.find((x) => x.id === id)?.show) : [];
   const openHit = (h: { section: string; label: string }) => { go(h.section); setJump((p) => ({ label: h.label, n: (p?.n ?? 0) + 1 })); };
-  const changed = changedSettings(all, (id) => !!SECTIONS.find((x) => x.id === id)?.show).length; // #1507
+  const changed = changedSettings(all, (id) => !!SECTIONS.find((x) => x.id === id)?.show).length + changedAgents(all).length; // #1507
   void variant;
   return (
     <div className="fixed inset-0 z-[90] flex bg-white text-zinc-900 dark:bg-[var(--ink)] dark:text-zinc-100">
       {/* 좌측 섹션 사이드바 — 상단 titlebar 공간(pt) 확보(macOS 신호등 버튼 겹침 방지) + 창 이동 드래그. */}
       {/* 좁은 창에서는 접어 두고 [메뉴]로 내용 위에 펼침(#1507) */}
-      {menu && <div className="absolute inset-0 z-10 bg-black/40 min-[720px]:hidden" onClick={() => setMenu(false)} aria-hidden />}
+      {menu && <div className="absolute inset-0 z-10 bg-black/40 min-[720px]:hidden" onClick={() => { setMenu(false); menuBtn.current?.focus(); }} aria-hidden />}
       <nav ref={navRef} onBlur={(e) => { if (menu && e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) setMenu(false); }}
         className={`titlebar-drag flex w-56 shrink-0 flex-col gap-0.5 border-r border-zinc-200 px-3 pb-3 pt-10 dark:border-zinc-800 max-[719px]:absolute max-[719px]:inset-y-0 max-[719px]:left-0 max-[719px]:z-20 max-[719px]:bg-white max-[719px]:shadow-xl max-[719px]:dark:bg-[var(--ink)] ${menu ? "" : "max-[719px]:hidden"}`}>
         <button type="button" onClick={onClose} className="mb-2 flex items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[13px] font-medium text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-700 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-200">
@@ -253,7 +253,7 @@ export default function SettingsDrawer({
           )
         ) : <div className="nunopi-scroll -mx-1 flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-1">{/* 창이 낮으면 메뉴만 스크롤 */}
         {/* #1507 바꾼 것만 모아 보기 — 있을 때만(보고 있는 중에는 0이 돼도 남김) */}
-        {(changed > 0 || changedAgents(all).length > 0 || activeSection === "set-changed") && (
+        {(changed > 0 || activeSection === "set-changed") && (
           <button type="button" aria-current={activeSection === "set-changed"} onClick={() => go("set-changed")}
             className={`mb-1 flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] font-medium transition ${activeSection === "set-changed" ? "bg-zinc-100 text-zinc-900 dark:bg-zinc-800 dark:text-zinc-50" : "text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-zinc-50"}`}>
             <IconAdjustments size={16} stroke={1.75} className={`shrink-0 ${activeSection === "set-changed" ? "text-mustard-500" : "text-zinc-400 dark:text-zinc-500"}`} aria-hidden /> <span className="min-w-0 flex-1 truncate">{t("settings.changed")}</span>

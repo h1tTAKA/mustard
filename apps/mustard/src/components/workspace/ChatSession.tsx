@@ -8,7 +8,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import BotOfferCard from "@/components/bots/BotOfferCard";
 import { IconX, IconChevronRight, IconChevronDown, IconChevronUp, IconShieldQuestion, IconAlertTriangle, IconCopy, IconRefresh, IconPencil, IconCheck, IconSend, IconMessageCircle, IconTerminal2, IconFileText, IconPencilCode, IconWorld, IconTool, IconServer, IconFolder, IconGitBranch, IconArrowForwardUp, IconClockPlay } from "@tabler/icons-react";
 import { Skeleton } from "@/components/bots/botRead";
-import { useT, Markdown, useSetting, CHATKEYS, CHAT_DEFAULTS } from "@mustard/core";
+import { useT, useToast, Markdown, useSetting, CHATKEYS, CHAT_DEFAULTS } from "@mustard/core";
 import type { ChatItem } from "@/lib/chat/chatTimeline";
 import { editDiffOf, type EditDiff } from "@/lib/chat/editDiff";
 import ChatAskCard from "@/components/workspace/ChatAskCard";
@@ -31,6 +31,13 @@ const kindOf = (name: string): Kind =>
   : /^(Read|Grep|Glob|LS|NotebookRead)$/i.test(name) ? "read"
   : /^(WebFetch|WebSearch)$/i.test(name) || /browser_/.test(name) ? "web" : "other";
 const imgUrl = (name: string) => `/api/chat/image?name=${encodeURIComponent(name)}`;
+async function readImg(name: string): Promise<Img> {
+  const r = await fetch(imgUrl(name), { signal: AbortSignal.timeout(10_000) });
+  if (!r.ok) throw new Error(String(r.status));
+  const b = await r.blob();
+  const url = await new Promise<string>((ok, no) => { const rd = new FileReader(); rd.onload = () => ok(String(rd.result)); rd.onerror = no; rd.readAsDataURL(b); });
+  return { url, mime: b.type, base64: url.slice(url.indexOf(",") + 1) };
+}
 const COL = "mx-auto w-full max-w-[46rem] px-3 sm:px-4";
 const KIND_ICON = { run: IconTerminal2, edit: IconPencilCode, read: IconFileText, web: IconWorld, other: IconTool };
 // #1461 수정 diff — 줄마다 +/− 색, "@" 줄은 건너뛴 자리·파일 머리
@@ -106,7 +113,7 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
   // #1416 빈 채팅 가운데 문구(봇 대화는 실행 AI 이름 대신 봇 이름·설명)
   prefill?: { text: string; seq: number; send?: boolean }; onPrefillTaken?: () => void; // #1414 밖에서 입력창에 넣을 글(봇 제안 [시작]) — 넣으면 바로 비움(다시 그려져도 또 안 들어가게)
 }) {
-  const t = useT();
+  const t = useT(), toast = useToast();
   const id = meta.id;
   const [items, setItems] = useState<ChatItem[] | null>(null);
   const [streaming, setStreaming] = useState("");
@@ -123,19 +130,17 @@ export default function ChatSession({ root, meta, providers, onMeta, onAppComman
   const [draft, setDraft] = useState<string | { text: string; images: Img[] } | undefined>(undefined);
   // 고쳐 쓰기 — 그림도 같이, 입력창에 쓰던 글·그림은 뒤에 남김
   const edit = (text: string, images: Img[] = []) => { const cur = stashOf(id); setDraft({ text: [text, cur.text].filter((x) => x.trim()).join("\n"), images: [...images, ...cur.images] }); };
-  // 보낸 글 고쳐 쓰기 — 붙였던 그림은 서버에 있어 다시 읽어 옴(지워진 그림은 빠짐). 읽는 동안 또 누르면 넘김(글이 두 번 들어가지 않게)
-  const editing = useRef(false);
+  // 보낸 글 고쳐 쓰기 — 글은 바로 넣고, 붙였던 그림은 서버에서 다시 읽어 뒤따라 붙임(늦거나 실패해도 글은 남음). 이미 넣은 글이면 또 넣지 않음
+  const alive = useRef(true);
+  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   const editSent = async (text: string, names: string[] = []) => {
-    if (editing.current) return;
-    editing.current = true;
-    const imgs = await Promise.all(names.map(async (n) => {
-      const b = await fetch(imgUrl(n)).then((r) => (r.ok ? r.blob() : null)).catch(() => null);
-      if (!b) return null;
-      const url = await new Promise<string>((ok) => { const rd = new FileReader(); rd.onload = () => ok(String(rd.result)); rd.onerror = () => ok(""); rd.readAsDataURL(b); });
-      return url ? { url, mime: b.type, base64: url.slice(url.indexOf(",") + 1) } : null;
-    }));
-    editing.current = false;
-    edit(text, imgs.filter((x) => x !== null));
+    const cur = stashOf(id).text;
+    if (text && (cur === text || cur.startsWith(`${text}\n`))) return;
+    edit(text);
+    const imgs = (await Promise.all(names.map((n) => readImg(n).catch(() => null)))).filter((x) => x !== null);
+    if (imgs.length < names.length) toast(t("achat.editImageFailed", { n: names.length - imgs.length }), "error");
+    if (!imgs.length) return;
+    if (alive.current) edit("", imgs); else stash(id, { images: [...imgs, ...stashOf(id).images] }); // 그새 탭을 옮겼으면 돌아왔을 때 보이게
   };
   const tookSeq = useRef(0); // 같은 글을 두 번 보내지 않게
   // send(#1501 시작 화면에서 맡기기) = 대기열에 넣음 — 기록을 다 읽고 쉬고 있을 때 나감(일하는 중이면 끝난 뒤)
