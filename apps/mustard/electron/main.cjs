@@ -12,8 +12,8 @@ require("./claude-env.cjs").stripParentClaudeEnv(process.env);
 }
 const { app, BrowserWindow, Menu, shell, ipcMain, Notification, dialog, clipboard, safeStorage, webContents, WebContentsView, globalShortcut, powerSaveBlocker, nativeImage } = require("electron");
 // #1529 화면은 같은 서버에 동시에 6개까지만 연결됨 — 상태 알림·채팅처럼 열어 두는 연결과 커밋 자동 설명이 자리를 다 쓰면
-// 봇·채팅 요청이 줄을 서서 멈춘 것처럼 보임. 우리 서버(이 컴퓨터)에만 제한을 풂. 앱이 준비되기 전에 정해야 함.
-app.commandLine.appendSwitch("ignore-connections-limit", "127.0.0.1");
+// 봇·채팅 요청이 줄을 서서 멈춘 것처럼 보임. 이 컴퓨터 주소에만 제한을 풂(localhost = 개발 모드). 앱이 준비되기 전에 정해야 함.
+app.commandLine.appendSwitch("ignore-connections-limit", "127.0.0.1,localhost");
 const { readFileSync, writeFileSync, mkdirSync, existsSync, rmSync, cpSync, chmodSync, statSync } = require("node:fs");
 const {
   runtimePathsToEnv,
