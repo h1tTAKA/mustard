@@ -19,9 +19,11 @@ if (!existsSync(join(appOut, "server.js"))) {
 }
 
 // #1527 다른 앱 폴더가 섞이면(파일 추적이 넓어짐 — 옛 .app까지 들어와 서명 실패) 여기서 멈춤.
-const strays = readdirSync(dirname(appOut)).filter((n) => n !== basename(appOut));
+// 맨 위 폴더도 봄(레포의 다른 폴더가 들어오는 경우). 파일·점으로 시작하는 것(.DS_Store)은 뺌.
+const dirsBut = (dir, keep) => readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory() && !e.name.startsWith(".") && !keep.includes(e.name)).map((e) => relative(standalone, join(dir, e.name)));
+const strays = [...dirsBut(standalone, ["apps", "node_modules"]), ...dirsBut(dirname(appOut), [basename(appOut)])];
 if (strays.length) {
-  console.error(`[copy-standalone] 다른 앱 폴더가 빌드에 섞임: ${strays.join(", ")} — next build의 "unexpected file in NFT list" 경고에 나온 파일의 경로 계산(join(변수, "..", …) 등)을 확인`);
+  console.error(`[copy-standalone] 다른 폴더가 빌드에 섞임: ${strays.join(", ")} — next build의 "unexpected file in NFT list" 경고에 나온 파일의 경로 계산(join(변수, "..", …) 등)을 확인`);
   process.exit(1);
 }
 
