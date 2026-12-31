@@ -3,6 +3,7 @@
 // 표에 없는 것(API 키, 에이전트 인자·환경변수, 하나로 고정한 테마·언어·단축키).
 import { AKEYS, APKEYS, ARCHKEYS, ARCH_DEPTHS, BROWSER_KEYS, CHATKEYS, CKEYS, CUKEYS, EKEYS, GKEYS, NKEYS, NOTIF_SOUNDS, SETTING_DEFAULTS, TKEYS, VOICEKEYS, WKEYS, isChanged } from "@mustard/core/settings";
 import { addCustomThemes, CUSTOM_THEMES_MAX, readStoredTheme } from "@mustard/core/terminalThemes";
+import { readFontWeight } from "@mustard/core/terminalRender";
 import type { AgentProviderKind } from "@mustard/core";
 import { KNOWN_SETTINGS } from "./settingsKeys.ts";
 
@@ -22,6 +23,9 @@ const ONE_OF: Record<string, readonly string[]> = { ...Object.fromEntries(AI_KEY
   [APKEYS.themeMode]: ["fixed", "system"], [CHATKEYS.defaultView]: ["ask", "term", "chat"], [CHATKEYS.sendKey]: ["enter", "mod"], [CHATKEYS.lineSpacing]: ["tight", "normal", "loose"], [CHATKEYS.width]: ["narrow", "normal", "wide", "full"], [EKEYS.diffView]: ["unified", "split"],
   [VOICEKEYS.mode]: ["auto", "hold", "toggle"], [WKEYS.startMode]: ["last", "repo", "bots"], [AKEYS.keepAwake]: ["off", "working", "always"], [BROWSER_KEYS.userAgent]: ["clean", "default"], [TKEYS.cursorStyle]: ["bar", "block", "underline"], [TKEYS.linkTarget]: ["app", "external"], [TKEYS.linkClick]: ["open", "menu", "off"], [TKEYS.shortcutPriority]: ["app", "terminal"] };
 const OBJECTS: string[] = [TKEYS.customThemes, TKEYS.colorOverridesDark, TKEYS.colorOverridesLight]; // 읽는 쪽이 항목마다 다시 확인함
+
+// 글자 굵기는 앱이 읽는 것처럼(예전 normal·bold는 400·700, 450은 500). 범위 밖은 그대로 둬 거절됨 — 내보낸 파일에도 그대로 들어 있음
+const fresh = (k: string, v: unknown) => ((k === TKEYS.fontWeight || k === TKEYS.fontWeightBold) && (v === "normal" || v === "bold" || (typeof v === "number" && v >= 100 && v <= 900)) ? readFontWeight(v, 400) : v);
 
 function fits(k: string, v: unknown): boolean {
   if (k === TKEYS.themeDark || k === TKEYS.themeLight) return !!readStoredTheme(v); // 고른 터미널 테마 {name, colors}
@@ -43,7 +47,7 @@ export function readSettingsFile(text: string, now: Record<string, unknown>, vis
   let j: { kind?: unknown; settings?: unknown };
   try { j = JSON.parse(text.replace(/^\uFEFF/, "")); } catch { return null; }
   if (!j || j.kind !== KIND || typeof j.settings !== "object" || !j.settings || Array.isArray(j.settings)) return null;
-  const can = portable(visible), rows = Object.entries(j.settings as Record<string, unknown>), fit = rows.filter(([k, v]) => can.has(k) && fits(k, v));
+  const can = portable(visible), rows = Object.entries(j.settings as Record<string, unknown>).map(([k, v]): [string, unknown] => [k, fresh(k, v)]), fit = rows.filter(([k, v]) => can.has(k) && fits(k, v));
   let skipped = rows.length - fit.length;
   const ok = fit.filter((r) => {
     if (r[0] === TKEYS.themeDark || r[0] === TKEYS.themeLight) r[1] = readStoredTheme(r[1]); // 이름을 자르고 모르는 칸을 뺀 모양으로 저장
@@ -55,7 +59,7 @@ export function readSettingsFile(text: string, now: Record<string, unknown>, vis
     r[1] = all;
     return all.length > mine.length;
   });
-  const cur = (k: string) => JSON.stringify(k in now ? now[k] : SETTING_DEFAULTS[k]);
+  const cur = (k: string) => JSON.stringify(k in now ? fresh(k, now[k]) : SETTING_DEFAULTS[k]);
   const diff = ok.filter(([k, v]) => JSON.stringify(v) !== cur(k));
   return { values: Object.fromEntries(diff), labels: [...new Set(diff.map(([k]) => can.get(k)!))], skipped };
 }

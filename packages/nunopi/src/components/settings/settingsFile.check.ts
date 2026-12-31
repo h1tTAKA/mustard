@@ -39,6 +39,12 @@ assert.deepStrictEqual([(over.values[TKEYS.customThemes] as unknown[]).length, o
 const picked = { [TKEYS.themeDark]: th("Pick", 1), [TKEYS.themeLight]: th("Pick2", 0) };
 assert.deepStrictEqual(readSettingsFile(F.exportSettings(picked, () => true).text, {}), { values: picked, skipped: 0 }); assert.strictEqual(readSettingsFile(file({ [TKEYS.themeDark]: { name: "x" } }), {})!.skipped, 1);
 const big = readSettingsFile(file({ [TKEYS.themeDark]: { ...th("x".repeat(90_000), 0), junk: "y".repeat(90_000) } }), {})!; assert.ok(big.skipped === 0 && JSON.stringify(big.values).length < 2000, "긴 이름·모르는 칸은 저장하지 않음");
+// 예전 방식으로 저장된 글자 굵기 — 앱이 읽는 값(400·700)으로 받고, 자기 파일이면 바뀔 것 없음
+const old = { [TKEYS.fontWeight]: "bold", [TKEYS.fontWeightBold]: "normal" }, oldFile = exportSettings(old).text;
+assert.deepStrictEqual(readSettingsFile(oldFile, {}), { values: { [TKEYS.fontWeight]: 700, [TKEYS.fontWeightBold]: 400 }, skipped: 0 });
+assert.deepStrictEqual([readSettingsFile(oldFile, old), readSettingsFile(oldFile, { [TKEYS.fontWeight]: 700, [TKEYS.fontWeightBold]: 400 })], [{ values: {}, skipped: 0 }, { values: {}, skipped: 0 }]);
+for (const bad of ["heavy", 5000, 0]) assert.strictEqual(readSettingsFile(file({ [TKEYS.fontWeight]: bad }), {})!.skipped, 1, String(bad));
+assert.deepStrictEqual(readSettingsFile(file({ [TKEYS.fontWeight]: 450 }), { [TKEYS.fontWeight]: 500 }), { values: {}, skipped: 0 }, "화면에 같게 보이면 바뀐다고 안 함");
 // 화면에 없는 섹션은 안 바꿈, 이름을 돌려줌
 assert.deepStrictEqual(F.readSettingsFile(file({ [TKEYS.fontSize]: 14, [APKEYS.uiZoom]: 1.2 }), {}, (s) => s === "set-appearance"), { values: { [APKEYS.uiZoom]: 1.2 }, labels: ["settings.uiZoom"], skipped: 1 });
 // 기본값을 그대로 내보낸 파일은 전부 받아들여야 함(범위·값 표가 실제 기본값과 어긋나면 여기서 걸림)
