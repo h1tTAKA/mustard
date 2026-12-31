@@ -640,6 +640,7 @@ export async function sendChat(root: string, id: string, text: string, images: {
       pre = hs.length ? { text: stripHidden(hs.map((h) => h.text).join("")).text, mark: () => hs.forEach((h) => h.mark()), release: () => hs.forEach((h) => h.release()) } : null;
     }
     await ensureAgent(c, origin);
+    if (quitting()) throw new Error("quitting"); // 띄우는 사이 끄기 시작(#1535) — 멈춤은 settleForQuit이 이미 붙임. 보내지 않고 실었던 것만 되돌림
     const files = isBotHome(c.root) ? botFilesNow(c.root) : null; // #1472 대화 중 바뀐 기억·정체성(시작 직후면 같아서 빈 글)
     const note = files ? botFilesNote(c.bf, c.cwd !== c.root ? { ...files, bf: { ...files.bf, r: c.bf?.r } } : files) : ""; // 레포 대화는 일하는 폴더가 따로 있음 — 기본 레포 바뀜은 안 알림(#1505)
     const dec = taken.length ? `[Mustard: the user declined ${taken.length === 1 ? "an action" : "actions"} and said:]\n${taken.join("\n")}\n\n` : ""; // #1465
@@ -652,7 +653,8 @@ export async function sendChat(root: string, id: string, text: string, images: {
     pre?.release();
     if (taken.length) { c.declinedSending?.delete(taken); c.declined = [...taken, ...(c.declined ?? [])]; } // 못 보냈으면 다음에 다시
     const why = String((e as Error)?.message ?? e).slice(0, 400);
-    pushItem(c, { k: "error", text: why }); setBusy(c, false); persist(c);
+    if (!quitting()) pushItem(c, { k: "error", text: why });
+    setBusy(c, false); persist(c, quitting()); // 끄는 중이면 바로 저장
     return { ok: false, error: why, kept: true };
   }
 }
