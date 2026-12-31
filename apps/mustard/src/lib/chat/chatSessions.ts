@@ -64,7 +64,7 @@ interface Chat {
   starting?: Promise<void>; // 에이전트 띄우는 중(겹친 보내기가 세션을 또 만들지 않게)
   origin?: ChatOrigin; // #1406 봇 자동화가 만든 실행 대화 — Home Chat 고르기에서 빠지고, 결과 머리말·첫 실행 규칙을 안 붙임
 }
-type G = { chats: Map<string, Chat>; bySid: Map<string, string>; subs: Map<string, Set<(p: ChatPush) => void>>; loaded: Set<string>; flush: Map<string, ReturnType<typeof setTimeout>>; subscribed: Set<string>; wired: boolean; wiring?: Promise<void>; attach?: Map<string, Promise<void>>; cont?: Map<string, ReturnType<typeof setTimeout>> };
+type G = { quitAt?: number; /* 끄는 중(#1535) — 이 사이 보낸 말은 답을 못 받으니 안 받음(리뷰). 10초만: 개발 서버는 앱이 꺼져도 남음 */ chats: Map<string, Chat>; bySid: Map<string, string>; subs: Map<string, Set<(p: ChatPush) => void>>; loaded: Set<string>; flush: Map<string, ReturnType<typeof setTimeout>>; subscribed: Set<string>; wired: boolean; wiring?: Promise<void>; attach?: Map<string, Promise<void>>; cont?: Map<string, ReturnType<typeof setTimeout>> };
 const g = ((globalThis as unknown as { __mustardChat?: G }).__mustardChat ??= { chats: new Map(), bySid: new Map(), subs: new Map(), loaded: new Set(), flush: new Map(), subscribed: new Set(), wired: false } as G);
 
 const sha = (s: string) => createHash("sha256").update(s).digest("hex").slice(0, 32);
@@ -619,6 +619,7 @@ export async function sendChat(root: string, id: string, text: string, images: {
   load(root);
   const c = g.chats.get(id);
   if (!c || c.root !== root) return { ok: false, error: "unknown chat" };
+  if (Date.now() - (g.quitAt ?? 0) < 10_000) return { ok: false, error: "quitting" };
   if (c.handedOff) return { ok: false, error: "handed-off" }; // 터미널에서 이어 하는 중 — 같은 기록 파일에 둘이 쓰면 꼬임
   if (autoContinue !== undefined) c.noCont = !autoContinue;
   const hid = stripHidden(text); text = hid.text;
@@ -713,7 +714,7 @@ export function cancelCont(root: string, id: string): boolean {
 // #1535 완전히 종료 직전 — 답하던 채팅의 쓰던 글을 굳히고 멈춤을 붙여 바로 저장(조각 글은 SNA 기록에 없어 지금 아니면 사라짐).
 // 화면엔 안 알림: 바쁨이 풀렸다고 하면 대기열의 다음 말이 끄는 도중에 나감. 뒤늦게 오는 이벤트(에이전트가 죽으며 내는 오류)는 연결을 끊어 버림.
 export function settleForQuit(): number {
-  let n = 0;
+  let n = 0; g.quitAt = Date.now();
   for (const c of g.chats.values()) {
     if (!c.tl.busy) continue;
     if (c.sid) g.bySid.delete(c.sid);
