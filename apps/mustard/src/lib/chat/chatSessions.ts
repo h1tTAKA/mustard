@@ -619,7 +619,7 @@ export async function sendChat(root: string, id: string, text: string, images: {
   load(root);
   const c = g.chats.get(id);
   if (!c || c.root !== root) return { ok: false, error: "unknown chat" };
-  if (Date.now() - (g.quitAt ?? 0) < 10_000) return { ok: false, error: "quitting" };
+  if (quitting()) return { ok: false, error: "quitting" };
   if (c.handedOff) return { ok: false, error: "handed-off" }; // 터미널에서 이어 하는 중 — 같은 기록 파일에 둘이 쓰면 꼬임
   if (autoContinue !== undefined) c.noCont = !autoContinue;
   const hid = stripHidden(text); text = hid.text;
@@ -690,6 +690,7 @@ function armCont(c: Chat) {
 }
 async function fireCont(id: string) {
   g.cont?.delete(id);
+  if (quitting()) { (g.cont ??= new Map()).set(id, setTimeout(() => void fireCont(id), 11_000)); return; } // 끄는 중(#1535) — 카드는 기다림 그대로, 다음에 켜면 load가 다시 검(리뷰: "안 함"으로 굳지 않게)
   const c = g.chats.get(id);
   const a = c ? activeCont(c) : null;
   if (!c || !a || c.archived || c.handedOff || c.tl.busy) return;
@@ -713,6 +714,7 @@ export function cancelCont(root: string, id: string): boolean {
 
 // #1535 완전히 종료 직전 — 답하던 채팅의 쓰던 글을 굳히고 멈춤을 붙여 바로 저장(조각 글은 SNA 기록에 없어 지금 아니면 사라짐).
 // 화면엔 안 알림: 바쁨이 풀렸다고 하면 대기열의 다음 말이 끄는 도중에 나감. 뒤늦게 오는 이벤트(에이전트가 죽으며 내는 오류)는 연결을 끊어 버림.
+const quitting = () => Date.now() - (g.quitAt ?? 0) < 10_000;
 export function settleForQuit(): number {
   let n = 0; g.quitAt = Date.now();
   for (const c of g.chats.values()) {
