@@ -43,7 +43,8 @@ const big = readSettingsFile(file({ [TKEYS.themeDark]: { ...th("x".repeat(90_000
 const old = { [TKEYS.fontWeight]: "bold", [TKEYS.fontWeightBold]: "normal" }, oldFile = exportSettings(old).text;
 assert.deepStrictEqual(readSettingsFile(oldFile, {}), { values: { [TKEYS.fontWeight]: 700, [TKEYS.fontWeightBold]: 400 }, skipped: 0 });
 assert.deepStrictEqual([readSettingsFile(oldFile, old), readSettingsFile(oldFile, { [TKEYS.fontWeight]: 700, [TKEYS.fontWeightBold]: 400 })], [{ values: {}, skipped: 0 }, { values: {}, skipped: 0 }]);
-assert.strictEqual(readSettingsFile(file({ [TKEYS.fontWeight]: "heavy" }), {})!.skipped, 1);
+for (const bad of ["heavy", 5000, 0]) assert.strictEqual(readSettingsFile(file({ [TKEYS.fontWeight]: bad }), {})!.skipped, 1, String(bad));
+assert.deepStrictEqual(readSettingsFile(file({ [TKEYS.fontWeight]: 450 }), { [TKEYS.fontWeight]: 500 }), { values: {}, skipped: 0 }, "화면에 같게 보이면 바뀐다고 안 함");
 // 화면에 없는 섹션은 안 바꿈, 이름을 돌려줌
 assert.deepStrictEqual(F.readSettingsFile(file({ [TKEYS.fontSize]: 14, [APKEYS.uiZoom]: 1.2 }), {}, (s) => s === "set-appearance"), { values: { [APKEYS.uiZoom]: 1.2 }, labels: ["settings.uiZoom"], skipped: 1 });
 // 기본값을 그대로 내보낸 파일은 전부 받아들여야 함(범위·값 표가 실제 기본값과 어긋나면 여기서 걸림)

@@ -24,8 +24,8 @@ const ONE_OF: Record<string, readonly string[]> = { ...Object.fromEntries(AI_KEY
   [VOICEKEYS.mode]: ["auto", "hold", "toggle"], [WKEYS.startMode]: ["last", "repo", "bots"], [AKEYS.keepAwake]: ["off", "working", "always"], [BROWSER_KEYS.userAgent]: ["clean", "default"], [TKEYS.cursorStyle]: ["bar", "block", "underline"], [TKEYS.linkTarget]: ["app", "external"], [TKEYS.linkClick]: ["open", "menu", "off"], [TKEYS.shortcutPriority]: ["app", "terminal"] };
 const OBJECTS: string[] = [TKEYS.customThemes, TKEYS.colorOverridesDark, TKEYS.colorOverridesLight]; // 읽는 쪽이 항목마다 다시 확인함
 
-// 예전에 저장한 글자 굵기(normal·bold)는 앱이 읽는 것처럼 숫자로 — 내보낸 파일에도 그대로 들어 있음
-const fresh = (k: string, v: unknown) => ((k === TKEYS.fontWeight || k === TKEYS.fontWeightBold) && (v === "normal" || v === "bold") ? readFontWeight(v, 400) : v);
+// 글자 굵기는 앱이 읽는 것처럼(예전 normal·bold는 400·700, 450은 500). 범위 밖은 그대로 둬 거절됨 — 내보낸 파일에도 그대로 들어 있음
+const fresh = (k: string, v: unknown) => ((k === TKEYS.fontWeight || k === TKEYS.fontWeightBold) && (v === "normal" || v === "bold" || (typeof v === "number" && v >= 100 && v <= 900)) ? readFontWeight(v, 400) : v);
 
 function fits(k: string, v: unknown): boolean {
   if (k === TKEYS.themeDark || k === TKEYS.themeLight) return !!readStoredTheme(v); // 고른 터미널 테마 {name, colors}
