@@ -1440,6 +1440,12 @@ ipcMain.handle("repo:pickFolder", async (_e, opts) => {
   return { canceled: false, path: res.filePaths[0] };
 });
 
+// #1533 내보내기 — 저장 창을 띄우고 결과를 돌려줌
+ipcMain.handle("file:saveText", (e, o) => require("./save-file.cjs").saveText(o, (name) => {
+  const w = BrowserWindow.fromWebContents(e.sender);
+  return w ? dialog.showSaveDialog(w, { defaultPath: name }) : dialog.showSaveDialog({ defaultPath: name });
+}));
+
 // #1501 주소로 받기·새 레포·최근 레포 확인
 const repoCreate = require("./repo-create.cjs");
 ipcMain.handle("repo:clone", (e, o) => repoCreate.cloneRepo(o ?? {}, (pct) => { if (!e.sender.isDestroyed()) e.sender.send("repo:cloneProgress", { id: o?.id, pct }); }));

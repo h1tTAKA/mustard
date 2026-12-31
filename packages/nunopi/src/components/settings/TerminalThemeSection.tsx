@@ -4,7 +4,7 @@
 // 가져오기 = Ghostty·iTerm2·JSON·Warp YAML 파일(256KB까지), 내보내기 = 지금 테마 JSON.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { IconSearch, IconCheck, IconUpload, IconDownload, IconX, IconRotate } from "@tabler/icons-react";
-import { useT, useToast, useSetting, setSetting, getSetting, TKEYS, getTerminalThemePref, resolveTermThemes, unpackTheme, isLightColor, readStoredTheme, parseThemeFile, addCustomThemes, readOverrides, BUILTIN_TERMINAL_THEMES, ANSI_KEYS, BASE_KEYS, THEME_FILE_MAX, type TermTheme, type TermColorKey } from "@mustard/core";
+import { useT, useToast, saveTextFile, useSetting, setSetting, getSetting, TKEYS, getTerminalThemePref, resolveTermThemes, unpackTheme, isLightColor, readStoredTheme, parseThemeFile, addCustomThemes, readOverrides, BUILTIN_TERMINAL_THEMES, ANSI_KEYS, BASE_KEYS, THEME_FILE_MAX, type TermTheme, type TermColorKey } from "@mustard/core";
 import Changed from "./Changed";
 import { Segmented, SettingRow, Switch } from "./settingsControls";
 
@@ -86,12 +86,11 @@ export default function TerminalThemeSection() {
     setQ("");
     toast(t("settings.termTheme.imported", { n: got.length, name: got[0].name }));
   };
-  const exportCurrent = () => {
+  const exportCurrent = async () => {
     const colors = { ...current.colors, ...readOverrides(target === "dark" ? storedOverDark : storedOverLight) }; // 화면에 보이는 그대로(덮어쓰기 포함, 리뷰)
-    const url = URL.createObjectURL(new Blob([JSON.stringify({ name: current.name, colors }, null, 2)], { type: "application/json" }));
-    const a = document.createElement("a");
-    a.href = url; a.download = `${current.name.replace(/[^\p{L}\p{N}._-]+/gu, "-").replace(/^[.-]+/, "") || "theme"}.json`; a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    const file = `${current.name.replace(/[^\p{L}\p{N}._-]+/gu, "-").replace(/^[.-]+/, "") || "theme"}.json`;
+    try { await saveTextFile(file, JSON.stringify({ name: current.name, colors }, null, 2)); }
+    catch (e) { toast(t("common.saveFailed", { why: String((e as Error)?.message ?? e) }), "error"); }
   };
   const removeCustom = (name: string) => setSetting(TKEYS.customThemes, custom.filter((th) => th.name !== name));
   const pick = (th: TermTheme) => setSetting(target === "dark" ? TKEYS.themeDark : TKEYS.themeLight, { name: th.name, colors: th.colors });
@@ -108,7 +107,7 @@ export default function TerminalThemeSection() {
         <input ref={fileRef} type="file" multiple hidden onChange={(e) => void importFiles(e.target.files)} />
         <button type="button" onClick={() => fileRef.current?.click()} title={t("settings.termTheme.importHint")}
           className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 px-2.5 py-1 text-xs font-medium text-zinc-700 transition hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"><IconUpload size={13} stroke={2} aria-hidden />{t("settings.termTheme.import")}</button>
-        <button type="button" onClick={exportCurrent}
+        <button type="button" onClick={() => void exportCurrent()}
           className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 px-2.5 py-1 text-xs font-medium text-zinc-700 transition hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"><IconDownload size={13} stroke={2} aria-hidden />{t("settings.termTheme.export")}</button>
         <span className="text-[11px] text-zinc-400 dark:text-zinc-500">{t("settings.termTheme.importHint")}</span>
       </div>

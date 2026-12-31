@@ -27,6 +27,7 @@ export * from "./ghosttyConfig"; // #1224
 export * from "./terminalThemeCurrent";
 export * from "./appearance";
 export * from "./notify";
+export * from "./saveFile";
 export * from "./shortcuts";
 export * from "./shortcutRuntime";
 export * from "./quickCommands";
