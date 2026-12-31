@@ -2,7 +2,7 @@
 // 설정 > 바꾼 설정(#1507) — 기본값과 다른 것만 섹션별로. 이름을 누르면 그 줄로.
 import { useRef } from "react";
 import { IconArrowBackUp, IconDownload, IconUpload } from "@tabler/icons-react";
-import { applySettings, applyStoredAppearance, isChanged, readSettings, useAllSettings, useConfirm, useT, useToast } from "@mustard/core";
+import { applySettings, applyStoredAppearance, isChanged, readSettings, saveTextFile, useAllSettings, useConfirm, useT, useToast } from "@mustard/core";
 import { useReset } from "./Changed";
 import { exportSettings, FILE_MAX, readSettingsFile } from "./settingsFile";
 import { changedAgents, KNOWN_SETTINGS } from "./settingsKeys";
@@ -21,12 +21,10 @@ export default function ChangedSection({ sections, onOpen }: { sections: { id: s
     if (!(await confirm({ title: t("settings.changedAll"), message: t("settings.changedAllConfirm", { n: list.length }), confirmText: t("settings.changedAll"), tone: "warn" }))) return;
     reset(list.flatMap((s) => s.keys), t("settings.changedAllDone", { n: list.length }));
   };
-  const save = () => {
+  const save = async () => {
     const { text, n } = exportSettings(all, visible);
-    const url = URL.createObjectURL(new Blob([text], { type: "application/json" })), a = document.createElement("a");
-    a.href = url; a.download = "mustard-settings.json"; a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-    toast(t("settings.fileSaved", { n }));
+    try { if (await saveTextFile("mustard-settings.json", text)) toast(t("settings.fileSaved", { n })); } // 취소하면 조용히(#1533)
+    catch (e) { toast(t("common.saveFailed", { why: String((e as Error)?.message ?? e) }), "error"); }
   };
   const load = async (f: File | undefined) => {
     if (fileRef.current) fileRef.current.value = ""; // 같은 파일을 다시 골라도 되게
@@ -49,7 +47,7 @@ export default function ChangedSection({ sections, onOpen }: { sections: { id: s
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-zinc-200 px-4 py-3 dark:border-zinc-800">
         <span className="min-w-0 flex-1 basis-60"><span className="block text-sm text-zinc-700 dark:text-zinc-300">{t("settings.file")}</span><span className="block text-xs text-zinc-400 dark:text-zinc-500">{t("settings.fileDesc")}</span></span>
         <span className="flex gap-2">
-          <button type="button" onClick={save} className={btn}><IconDownload size={13} stroke={2} aria-hidden />{t("settings.fileSave")}</button>
+          <button type="button" onClick={() => void save()} className={btn}><IconDownload size={13} stroke={2} aria-hidden />{t("settings.fileSave")}</button>
           <button type="button" onClick={() => fileRef.current?.click()} className={btn}><IconUpload size={13} stroke={2} aria-hidden />{t("settings.fileLoad")}</button>
           <input ref={fileRef} type="file" accept=".json,application/json" hidden onChange={(e) => void load(e.target.files?.[0])} />
         </span>

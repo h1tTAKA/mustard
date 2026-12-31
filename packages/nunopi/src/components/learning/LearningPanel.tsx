@@ -36,7 +36,7 @@ import { conceptShort } from "./conceptDescriptions";
 import LineExplanationList from "./LineExplanationList";
 import ResizableBody from "./ResizableBody";
 import { useConfirm, CKEYS, relocalizeFailure } from "@mustard/core";
-import { useToast } from "@mustard/core";
+import { saveTextFile, useToast } from "@mustard/core";
 import { CARDS_CHANGED_EVENT } from "@mustard/core";
 import { useT, useLocale } from "@mustard/core";
 import TokenSection from "./TokenSection";
@@ -334,15 +334,8 @@ export default function LearningPanel({
       .replaceAll(/[\\/:*?"<>|]/g, "")
       .slice(0, 40);
     const filename = `nunopi-${titlePart}-${datePart}.html`;
-    const blob = new Blob([html], { type: "text/html;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    URL.revokeObjectURL(url);
+    try { await saveTextFile(filename, html, "text/html;charset=utf-8"); }
+    catch (e) { toast(t("common.saveFailed", { why: String((e as Error)?.message ?? e) }), "error"); }
   }
 
   useEffect(() => {

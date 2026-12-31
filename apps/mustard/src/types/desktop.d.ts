@@ -101,6 +101,7 @@ interface NunopiDesktopApi {
   // #989 알림 클릭 시 이동 대상. 해제 함수 반환.
   onNotifyActivate?(cb: (p: { repoPath: string; sessionId?: string }) => void): () => void;
   // 레포 폴더 선택(OS 네이티브 창). 취소 시 { canceled: true }. defaultPath=시작 경로(#939).
+  saveTextFile?(o: { name: string; text: string }): Promise<{ ok: boolean; canceled?: boolean; error?: string }>; // #1533
   pickRepoFolder(opts?: { defaultPath?: string }): Promise<{ canceled: boolean; path?: string }>;
   repoGet?: { // #1501
     clone(o: { id: string; url: string; parent: string; name?: string }): Promise<{ ok: true; path: string } | { ok: false; kind: string; detail?: string }>;

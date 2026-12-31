@@ -32,6 +32,7 @@ contextBridge.exposeInMainWorld("nunopiDesktop", {
   notifySound: (name, volume) => ipcRenderer.invoke("notify:sound", { name, volume }), // #1217 미리 듣기
   // #989 알림 클릭 → {repoPath, sessionId}. 해제 함수 반환.
   onNotifyActivate: (cb) => { const h = (_e, p) => cb(p); ipcRenderer.on("notify:activate", h); return () => ipcRenderer.removeListener("notify:activate", h); },
+  saveTextFile: (o) => ipcRenderer.invoke("file:saveText", o), // #1533
   pickRepoFolder: (opts) => ipcRenderer.invoke("repo:pickFolder", opts),
   // #1501 주소로 받기(진행 onProgress·취소)·새 레포·아직 있는 폴더만 고르기
   repoGet: {

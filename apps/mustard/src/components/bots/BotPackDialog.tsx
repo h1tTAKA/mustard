@@ -3,7 +3,7 @@
 // 가져오기: 파일 고르기 → 검토(이름·임무·자동화·기억, 플래그 "플래그 없음 ≠ 안전") → 실행 AI 고르기 → 만들기. 받은 자동화는 전부 꺼진 채.
 import { useEffect, useRef, useState } from "react";
 import { IconAlertTriangle, IconLoader2 } from "@tabler/icons-react";
-import { useT, useToast } from "@mustard/core";
+import { saveTextFile, useT, useToast } from "@mustard/core";
 import type { Provider } from "@/components/workspace/ChatComposer";
 import AgentModelPicker from "./AgentModelPicker";
 import type { Bot } from "./useBots";
@@ -39,10 +39,7 @@ export function BotExportDialog({ bot, name, onClose }: { bot: Bot; name: string
     try {
       const j = await fetch(`/api/crew/bots/pack?bot=${encodeURIComponent(bot.id)}${memory ? "&memory=1" : ""}`).then((r) => r.json());
       if (!j?.ok) throw new Error(j?.error);
-      const url = URL.createObjectURL(new Blob([JSON.stringify(j.pack)], { type: "application/json" }) /* 서버가 잰 크기 그대로(들여쓰면 1MB를 넘어 못 가져올 수 있음, 리뷰) */);
-      const a = document.createElement("a");
-      a.href = url; a.download = j.file; document.body.appendChild(a); a.click(); a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 10_000);
+      if (!(await saveTextFile(j.file, JSON.stringify(j.pack)))) return; // 서버가 잰 크기 그대로(들여쓰면 1MB를 넘어 못 가져올 수 있음, 리뷰). 취소하면 창을 그대로 둠(#1533)
       toast(`${j.removed ? t("bots.pack.savedRemoved", { n: j.removed }) : t("bots.pack.saved")}${j.skillsLeft ? ` · ${t("bots.pack.skillsLeft", { n: j.skillsLeft })}` : ""}`, "success"); // #1428 스킬이 커서 다 못 담으면 같이 알림
       onClose();
     } catch (e) { toast(t("bots.pack.failed", { why: String((e as Error)?.message ?? e) }), "error"); }
