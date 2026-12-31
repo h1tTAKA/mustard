@@ -1,6 +1,6 @@
 // chatTimeline 점검 — node --experimental-strip-types src/lib/chat/chatTimeline.check.ts
 import assert from "node:assert";
-import { applyEvent, extractImages, itemsFromClaudeTranscript, takeCursor, type Timeline } from "./chatTimeline.ts";
+import { applyEvent, extractImages, itemsFromClaudeTranscript, takeCursor, turnCut, type ChatItem, type Timeline } from "./chatTimeline.ts";
 
 const saved: string[] = [];
 const save = (b64: string, mime: string) => { saved.push(`${mime}:${b64.length}`); return `img${saved.length}`; };
@@ -112,4 +112,18 @@ console.log("chatTimeline.check ok");
   applyEvent(u, { type: "milestone", message: "m", data: { kind: "task_notification", status: "completed" } }, save);
   applyEvent(u, { type: "assistant", message: "앞 글 이어서" }, save);
   assert.deepStrictEqual(u.items, [{ k: "text", text: "앞 글 이어서" }, { k: "bg", text: "m" }]);
+}
+// #1535 꺼진 세션의 답이 끊겼나
+{
+  const u: ChatItem = { k: "user", text: "q" }, note: ChatItem = { k: "note", title: "", text: "1", at: 1, code: "cont" };
+  assert.ok(turnCut([u], "text"), "보낸 말만 남음");
+  assert.ok(turnCut([u, { k: "tool", id: "t", name: "Bash" }, { k: "bg", text: "b" }], "tool_result"), "도구 쓰던 중");
+  assert.ok(turnCut([u, { k: "done" }, u], "text"), "앞 턴은 끝났고 새 턴이 끊김");
+  assert.ok(!turnCut([u], "status"), "앱이 닫힌 사이 제대로 끝남");
+  assert.ok(turnCut([u], "error"), "앱이 닫힌 사이 오류로 끝남 — 화면엔 아무 줄이 없음");
+  assert.ok(!turnCut([u, { k: "error", text: "e" }], "error"), "오류 줄이 이미 보임");
+  assert.ok(!turnCut([u], undefined), "SNA 기록 없음 = 모름");
+  assert.ok(!turnCut([u, { k: "done" }, note], "text"), "끝난 뒤 노트");
+  assert.ok(!turnCut([u, { k: "stopped" }], "text"), "이미 표시됨");
+  assert.ok(!turnCut([], "text"), "빈 채팅");
 }

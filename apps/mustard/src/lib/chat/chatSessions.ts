@@ -17,7 +17,7 @@ import { decide, fromAgentRequest } from "@/lib/crew/crewPolicy";
 import { readPerms } from "@/lib/crew/crewPermStore";
 import { HOOK_SRC } from "@/lib/crew/crewRunner";
 import { limitResetAt, CONTINUE_MESSAGE } from "./usageLimit";
-import { applyEvent, itemsFromClaudeTranscript, takeCursor, type ChatItem, type Timeline } from "./chatTimeline";
+import { applyEvent, itemsFromClaudeTranscript, takeCursor, turnCut, type ChatItem, type Timeline } from "./chatTimeline";
 import { projectDirFor } from "@/lib/subagents";
 import { observeChat } from "./chatNarrate";
 import { ASK_MAX, askTooBig, parseQuestions, pickAnswers, type Answers } from "@/lib/chat/askQuestion";
@@ -64,7 +64,7 @@ interface Chat {
   starting?: Promise<void>; // 에이전트 띄우는 중(겹친 보내기가 세션을 또 만들지 않게)
   origin?: ChatOrigin; // #1406 봇 자동화가 만든 실행 대화 — Home Chat 고르기에서 빠지고, 결과 머리말·첫 실행 규칙을 안 붙임
 }
-type G = { chats: Map<string, Chat>; bySid: Map<string, string>; subs: Map<string, Set<(p: ChatPush) => void>>; loaded: Set<string>; flush: Map<string, ReturnType<typeof setTimeout>>; subscribed: Set<string>; wired: boolean; wiring?: Promise<void>; attach?: Map<string, Promise<void>>; cont?: Map<string, ReturnType<typeof setTimeout>> };
+type G = { quitAt?: number; /* 끄는 중(#1535) — 이 사이 보낸 말은 답을 못 받으니 안 받음(리뷰). 10초만: 개발 서버는 앱이 꺼져도 남음 */ chats: Map<string, Chat>; bySid: Map<string, string>; subs: Map<string, Set<(p: ChatPush) => void>>; loaded: Set<string>; flush: Map<string, ReturnType<typeof setTimeout>>; subscribed: Set<string>; wired: boolean; wiring?: Promise<void>; attach?: Map<string, Promise<void>>; cont?: Map<string, ReturnType<typeof setTimeout>> };
 const g = ((globalThis as unknown as { __mustardChat?: G }).__mustardChat ??= { chats: new Map(), bySid: new Map(), subs: new Map(), loaded: new Set(), flush: new Map(), subscribed: new Set(), wired: false } as G);
 
 const sha = (s: string) => createHash("sha256").update(s).digest("hex").slice(0, 32);
@@ -450,8 +450,10 @@ async function reattach(root: string) {
   await wire();
   const sna = await getSnaClient();
   for (const c of mine) {
-    const sid = c.sid!;
+    const sid = c.sid!, b0 = c.bg ?? 0;
     const st = await sna.agent.getStatus(sid).catch(() => null);
+    // #1535 답하던 중 꺼진 세션(완전히 종료·재부팅) — 멈췄다고 표시. 못 물었거나(null) 묻는 사이 새로 보냈으면 안 붙임
+    if (st && !st.alive && c.sid === sid && !c.tl.busy && !c.starting && (c.bg ?? 0) === b0 && turnCut(c.tl.items, st.lastMessage?.kind)) { pushItem(c, { k: "stopped" }); persist(c); }
     if (!st?.alive) { c.idleAt ??= Date.now(); continue; } // 꺼진 세션 — 다음 보내기 때 이어 시작(ensureAgent)
     if (!g.subscribed.has(sid)) { g.subscribed.add(sid); c.replaying = (c.replaying ?? 0) + 1; await sna.agent.subscribe(sid, sinceOf(c, st.eventCount)).catch(() => { g.subscribed.delete(sid); }).finally(() => { c.replaying = (c.replaying ?? 1) - 1; }); } // 지난 이벤트는 구독 응답 전에 옴
     const g0 = c.bg ?? 0, cur0 = c.cur;
@@ -617,6 +619,7 @@ export async function sendChat(root: string, id: string, text: string, images: {
   load(root);
   const c = g.chats.get(id);
   if (!c || c.root !== root) return { ok: false, error: "unknown chat" };
+  if (quitting()) return { ok: false, error: "quitting" };
   if (c.handedOff) return { ok: false, error: "handed-off" }; // 터미널에서 이어 하는 중 — 같은 기록 파일에 둘이 쓰면 꼬임
   if (autoContinue !== undefined) c.noCont = !autoContinue;
   const hid = stripHidden(text); text = hid.text;
@@ -637,6 +640,7 @@ export async function sendChat(root: string, id: string, text: string, images: {
       pre = hs.length ? { text: stripHidden(hs.map((h) => h.text).join("")).text, mark: () => hs.forEach((h) => h.mark()), release: () => hs.forEach((h) => h.release()) } : null;
     }
     await ensureAgent(c, origin);
+    if (quitting()) throw new Error("quitting"); // 띄우는 사이 끄기 시작(#1535) — 멈춤은 settleForQuit이 이미 붙임. 보내지 않고 실었던 것만 되돌림
     const files = isBotHome(c.root) ? botFilesNow(c.root) : null; // #1472 대화 중 바뀐 기억·정체성(시작 직후면 같아서 빈 글)
     const note = files ? botFilesNote(c.bf, c.cwd !== c.root ? { ...files, bf: { ...files.bf, r: c.bf?.r } } : files) : ""; // 레포 대화는 일하는 폴더가 따로 있음 — 기본 레포 바뀜은 안 알림(#1505)
     const dec = taken.length ? `[Mustard: the user declined ${taken.length === 1 ? "an action" : "actions"} and said:]\n${taken.join("\n")}\n\n` : ""; // #1465
@@ -649,7 +653,8 @@ export async function sendChat(root: string, id: string, text: string, images: {
     pre?.release();
     if (taken.length) { c.declinedSending?.delete(taken); c.declined = [...taken, ...(c.declined ?? [])]; } // 못 보냈으면 다음에 다시
     const why = String((e as Error)?.message ?? e).slice(0, 400);
-    pushItem(c, { k: "error", text: why }); setBusy(c, false); persist(c);
+    if (!quitting()) pushItem(c, { k: "error", text: why });
+    setBusy(c, false); persist(c, quitting()); // 끄는 중이면 바로 저장
     return { ok: false, error: why, kept: true };
   }
 }
@@ -687,6 +692,7 @@ function armCont(c: Chat) {
 }
 async function fireCont(id: string) {
   g.cont?.delete(id);
+  if (quitting()) { (g.cont ??= new Map()).set(id, setTimeout(() => void fireCont(id), 11_000)); return; } // 끄는 중(#1535) — 카드는 기다림 그대로, 다음에 켜면 load가 다시 검(리뷰: "안 함"으로 굳지 않게)
   const c = g.chats.get(id);
   const a = c ? activeCont(c) : null;
   if (!c || !a || c.archived || c.handedOff || c.tl.busy) return;
@@ -706,6 +712,20 @@ export function cancelCont(root: string, id: string): boolean {
   clearTimeout(g.cont?.get(id)); g.cont?.delete(id);
   offCont(c, a);
   return true;
+}
+
+// #1535 완전히 종료 직전 — 답하던 채팅의 쓰던 글을 굳히고 멈춤을 붙여 바로 저장(조각 글은 SNA 기록에 없어 지금 아니면 사라짐).
+// 화면엔 안 알림: 바쁨이 풀렸다고 하면 대기열의 다음 말이 끄는 도중에 나감. 뒤늦게 오는 이벤트(에이전트가 죽으며 내는 오류)는 연결을 끊어 버림.
+const quitting = () => Date.now() - (g.quitAt ?? 0) < 10_000;
+export function settleForQuit(): number {
+  let n = 0; g.quitAt = Date.now();
+  for (const c of g.chats.values()) {
+    if (!c.tl.busy) continue;
+    if (c.sid) g.bySid.delete(c.sid);
+    applyEvent(c.tl, { type: "interrupted" }, saveImage);
+    try { persist(c, true); n++; } catch { /* 디스크 문제 — 다음에 켤 때 reattach가 표시 */ }
+  }
+  return n;
 }
 
 export async function stopChat(root: string, id: string): Promise<boolean> {

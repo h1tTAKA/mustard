@@ -2152,6 +2152,11 @@ async function quitAll() {
     }
   } finally { quitAsking = false; }
   quitCompletely = true;
+  // #1535 채팅 서버를 끄기 전에 쓰던 답을 저장 — 못 해도 종료는 그대로(다음에 켤 때 멈춤 표시만 붙음)
+  if (appBase) try {
+    const r = await fetch(`${appBase}/api/chat/quit`, { method: "POST", headers: { Cookie: `mustard_ui=${UI_TOKEN}`, "Content-Type": "application/json" }, body: "{}", signal: AbortSignal.timeout(2000) }); // 쿠키 없으면 설치된 앱에서 403(리뷰)
+    if (!r.ok) console.error("[quit] 쓰던 답 저장 실패", r.status);
+  } catch (e) { console.error("[quit] 쓰던 답 저장 실패", e?.message || e); }
   try { await stopSnaDaemon(app.getPath("userData")); } catch { /* ignore */ }
   app.quit();
 }
