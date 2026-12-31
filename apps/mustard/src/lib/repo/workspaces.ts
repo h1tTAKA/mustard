@@ -2,7 +2,7 @@
 // 브랜치 접두 = Mustard 설정(branchPrefix), fork PR push 연결·squash 머지 판정 없음, setup은 터미널이 아니라 #1176 runSetup(환경변수 허용 목록).
 import { execFile } from "node:child_process";
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
-import { basename, join, relative, resolve, isAbsolute } from "node:path";
+import { basename, dirname, join, relative, resolve, isAbsolute } from "node:path";
 import { homedir } from "node:os";
 import { promisify } from "node:util";
 import { branchFor, slugName, sanitizeSegment } from "./workspaceName.ts";
@@ -248,7 +248,7 @@ export type KeepWhy = "not-ours" | "locked" | "moved" | "dirty" | "ignored" | "e
 const REMAKE = /^(node_modules|\.next|\.turbo|\.cache|\.parcel-cache|\.vite|__pycache__|\.pytest_cache|\.venv|venv|\.DS_Store|next-env\.d\.ts|.*\.tsbuildinfo)$/; // 다시 만들 수 있는 것
 // 흔한 이름(build·dist…)은 손으로 넣은 자료일 수도 있어, 옆에 빌드 설정이 있을 때만(리뷰)
 const BUILT = /^(dist|build|coverage|target)$/, MANIFEST = ["package.json", "Cargo.toml", "pyproject.toml", "setup.py", "go.mod", "pom.xml", "build.gradle", "build.gradle.kts", "CMakeLists.txt", "Makefile"];
-const remakable = (dir: string, p: string) => REMAKE.test(basename(p)) || (BUILT.test(basename(p)) && MANIFEST.some((m) => existsSync(join(dir, p, "..", m))));
+const remakable = (dir: string, p: string) => REMAKE.test(basename(p)) || (BUILT.test(basename(p)) && MANIFEST.some((m) => existsSync(join(dirname(join(dir, p)), m))));
 export async function mergedCheck(root: string, dir: string, pr: { headRefName: string; headRefOid: string }): Promise<{ why?: KeepWhy; branch: string; ignoredCount: number }> {
   const { branch, locked } = await findWorktree(root, dir);
   const keep = (why?: KeepWhy, ignoredCount = 0) => ({ ...(why ? { why } : {}), branch: branch ?? "", ignoredCount });

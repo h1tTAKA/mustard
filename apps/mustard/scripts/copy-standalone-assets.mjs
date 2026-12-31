@@ -5,7 +5,7 @@
 // 또한 standalone 안 심링크(예: .next/node_modules/shiki-<hash>)를 실복사로 materialize한다
 // — electron-builder 리소스 복사가 심링크에서 막히기 때문.
 import { cpSync, existsSync, lstatSync, rmSync, realpathSync, readdirSync } from "node:fs";
-import { join, relative } from "node:path";
+import { basename, dirname, join, relative } from "node:path";
 
 const root = process.cwd();               // 앱 디렉터리(apps/<app>)
 const repoRoot = join(root, "..", "..");  // 레포 루트(outputFileTracingRoot와 동일)
@@ -15,6 +15,13 @@ const appOut = join(standalone, appSub);  // standalone/apps/<app>
 
 if (!existsSync(join(appOut, "server.js"))) {
   console.error(`[copy-standalone] ${join(appOut, "server.js")} 없음 — 먼저 \`next build\`(output:standalone) 필요`);
+  process.exit(1);
+}
+
+// #1527 다른 앱 폴더가 섞이면(파일 추적이 넓어짐 — 옛 .app까지 들어와 서명 실패) 여기서 멈춤.
+const strays = readdirSync(dirname(appOut)).filter((n) => n !== basename(appOut));
+if (strays.length) {
+  console.error(`[copy-standalone] 다른 앱 폴더가 빌드에 섞임: ${strays.join(", ")} — next build의 "unexpected file in NFT list" 경고에 나온 파일의 경로 계산(join(변수, "..", …) 등)을 확인`);
   process.exit(1);
 }
 
