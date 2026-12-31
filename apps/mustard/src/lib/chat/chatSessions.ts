@@ -17,7 +17,7 @@ import { decide, fromAgentRequest } from "@/lib/crew/crewPolicy";
 import { readPerms } from "@/lib/crew/crewPermStore";
 import { HOOK_SRC } from "@/lib/crew/crewRunner";
 import { limitResetAt, CONTINUE_MESSAGE } from "./usageLimit";
-import { applyEvent, itemsFromClaudeTranscript, takeCursor, type ChatItem, type Timeline } from "./chatTimeline";
+import { applyEvent, itemsFromClaudeTranscript, takeCursor, turnCut, type ChatItem, type Timeline } from "./chatTimeline";
 import { projectDirFor } from "@/lib/subagents";
 import { observeChat } from "./chatNarrate";
 import { ASK_MAX, askTooBig, parseQuestions, pickAnswers, type Answers } from "@/lib/chat/askQuestion";
@@ -450,8 +450,10 @@ async function reattach(root: string) {
   await wire();
   const sna = await getSnaClient();
   for (const c of mine) {
-    const sid = c.sid!;
+    const sid = c.sid!, b0 = c.bg ?? 0;
     const st = await sna.agent.getStatus(sid).catch(() => null);
+    // #1535 답하던 중 꺼진 세션(완전히 종료·재부팅) — 멈췄다고 표시. 못 물었거나(null) 묻는 사이 새로 보냈으면 안 붙임
+    if (st && !st.alive && c.sid === sid && !c.tl.busy && !c.starting && (c.bg ?? 0) === b0 && turnCut(c.tl.items, st.lastMessage?.kind)) { pushItem(c, { k: "stopped" }); persist(c); }
     if (!st?.alive) { c.idleAt ??= Date.now(); continue; } // 꺼진 세션 — 다음 보내기 때 이어 시작(ensureAgent)
     if (!g.subscribed.has(sid)) { g.subscribed.add(sid); c.replaying = (c.replaying ?? 0) + 1; await sna.agent.subscribe(sid, sinceOf(c, st.eventCount)).catch(() => { g.subscribed.delete(sid); }).finally(() => { c.replaying = (c.replaying ?? 1) - 1; }); } // 지난 이벤트는 구독 응답 전에 옴
     const g0 = c.bg ?? 0, cur0 = c.cur;
@@ -706,6 +708,19 @@ export function cancelCont(root: string, id: string): boolean {
   clearTimeout(g.cont?.get(id)); g.cont?.delete(id);
   offCont(c, a);
   return true;
+}
+
+// #1535 완전히 종료 직전 — 답하던 채팅의 쓰던 글을 굳히고 멈춤을 붙여 바로 저장(조각 글은 SNA 기록에 없어 지금 아니면 사라짐).
+// 화면엔 안 알림: 바쁨이 풀렸다고 하면 대기열의 다음 말이 끄는 도중에 나감. 뒤늦게 오는 이벤트(에이전트가 죽으며 내는 오류)는 연결을 끊어 버림.
+export function settleForQuit(): number {
+  let n = 0;
+  for (const c of g.chats.values()) {
+    if (!c.tl.busy) continue;
+    if (c.sid) g.bySid.delete(c.sid);
+    applyEvent(c.tl, { type: "interrupted" }, saveImage);
+    try { persist(c, true); n++; } catch { /* 디스크 문제 — 다음에 켤 때 reattach가 표시 */ }
+  }
+  return n;
 }
 
 export async function stopChat(root: string, id: string): Promise<boolean> {

@@ -2152,6 +2152,8 @@ async function quitAll() {
     }
   } finally { quitAsking = false; }
   quitCompletely = true;
+  // #1535 채팅 서버를 끄기 전에 쓰던 답을 저장 — 못 해도 종료는 그대로(다음에 켤 때 멈춤 표시만 붙음)
+  if (appBase) try { await fetch(`${appBase}/api/chat/quit`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}", signal: AbortSignal.timeout(2000) }); } catch { /* ignore */ }
   try { await stopSnaDaemon(app.getPath("userData")); } catch { /* ignore */ }
   app.quit();
 }

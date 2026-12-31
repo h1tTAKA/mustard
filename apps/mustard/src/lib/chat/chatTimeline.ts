@@ -143,6 +143,14 @@ export function itemsFromClaudeTranscript(lines: string[], save: SaveImage): Cha
   return items;
 }
 
+// #1535 세션이 꺼졌을 때 답이 도중에 끊겼나 — 화면 기록에도 SNA 기록에도 턴의 끝이 없을 때만.
+// lastKind = SNA 기록 마지막 줄 종류(끝 = status·error). 앱이 닫힌 사이 답이 제대로 끝난 채팅은 화면 기록만 보면 끊긴 것과 같아 보임. 모르면(기록 없음) 끊겼다고 하지 않음.
+export function turnCut(items: ChatItem[], lastKind: string | undefined): boolean {
+  if (!lastKind || lastKind === "status" || lastKind === "error") return false;
+  const last = items.findLast((i) => i.k !== "note" && i.k !== "bg"); // 노트·백그라운드 알림은 턴이 끝난 뒤에도 붙음
+  return !!last && last.k !== "done" && last.k !== "error" && last.k !== "stopped";
+}
+
 // #1358 다시 붙을 때 이벤트 번호(cursor)로 중복 거르기 — 접어야 하면 true + 마지막 번호 갱신. 번호 없는 이벤트(-1: delta·도구 입력 갱신)는 늘 접음.
 export function takeCursor(st: { cur?: number }, cursor: number): boolean {
   if (!(cursor > 0)) return true;
